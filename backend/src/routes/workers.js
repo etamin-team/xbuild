@@ -1,0 +1,68 @@
+const express = require('express');
+const router = express.Router();
+const { authenticate } = require('../middleware/auth');
+const Worker = require('../models/Worker');
+const { success, created, paginated, notFound } = require('../utils/response');
+
+router.use(authenticate);
+
+router.get('/', async (req, res, next) => {
+  try {
+    const { page = 1, limit = 50, projectId, specialty, isActive, search } = req.query;
+    const filter = { tenantId: req.tenantId };
+    if (projectId) filter.assignedProject = projectId;
+    if (specialty) filter.specialty = { $regex: specialty, $options: 'i' };
+    if (isActive !== undefined) filter.isActive = isActive === 'true';
+    if (search) filter.$or = [{ firstName: { $regex: search, $options: 'i' } }, { lastName: { $regex: search, $options: 'i' } }, { phone: { $regex: search, $options: 'i' } }];
+    const [data, total] = await Promise.all([
+      Worker.find(filter).populate('assignedProject', 'name').sort({ firstName: 1 }).skip((page - 1) * limit).limit(Number(limit)),
+      Worker.countDocuments(filter),
+    ]);
+    return paginated(res, data, total, page, limit);
+  } catch (err) { next(err); }
+});
+
+router.post('/', async (req, res, next) => {
+  try {
+    const worker = new Worker({ ...req.body, tenantId: req.tenantId, createdBy: req.user._id });
+    await worker.save();
+    return created(res, worker);
+  } catch (err) { next(err); }
+});
+
+router.get('/:id', async (req, res, next) => {
+  try {
+    const worker = await Worker.findOne({ _id: req.params.id, tenantId: req.tenantId }).populate('assignedProject', 'name');
+    if (!worker) return notFound(res);
+    return success(res, worker);
+  } catch (err) { next(err); }
+});
+
+router.put('/:id', async (req, res, next) => {
+  try {
+    const worker = await Worker.findOneAndUpdate({ _id: req.params.id, tenantId: req.tenantId }, req.body, { new: true });
+    if (!worker) return notFound(res);
+    return success(res, worker, 'Updated');
+  } catch (err) { next(err); }
+});
+
+router.delete('/:id', async (req, res, next) => {
+  try {
+    await Worker.findOneAndUpdate({ _id: req.params.id, tenantId: req.tenantId }, { isActive: false });
+    return success(res, null, 'Deactivated');
+  } catch (err) { next(err); }
+});
+
+router.post('/:id/attendance', async (req, res, next) => {
+  try {
+    const worker = await Worker.findOneAndUpdate(
+      { _id: req.params.id, tenantId: req.tenantId },
+      { $push: { attendance: { ...req.body, date: req.body.date || new Date() } } },
+      { new: true }
+    );
+    if (!worker) return notFound(res);
+    return success(res, worker, 'Attendance logged');
+  } catch (err) { next(err); }
+});
+
+module.exports = router;

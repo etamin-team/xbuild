@@ -1,0 +1,143 @@
+import { create } from 'zustand';
+import { persist } from 'zustand/middleware';
+import { setStoreGetter } from '../api';
+
+export const useAuthStore = create(
+  persist(
+    (set, get) => ({
+      user: null,
+      tenant: null,
+      accessToken: null,
+      refreshToken: null,
+      isAuthenticated: false,
+      isAuthLoading: true,
+      hasHydrated: false,
+
+      setSession: (accessToken, refreshToken) =>
+        set({
+          accessToken,
+          refreshToken,
+          isAuthenticated: Boolean(accessToken),
+          isAuthLoading: Boolean(accessToken),
+        }),
+
+      setProfile: (user, tenant) =>
+        set({
+          user,
+          tenant,
+          isAuthenticated: true,
+          isAuthLoading: false,
+        }),
+
+      setTokens: (accessToken, refreshToken) =>
+        set({
+          accessToken,
+          refreshToken,
+          isAuthenticated: Boolean(accessToken),
+        }),
+
+      finishAuthCheck: () =>
+        set({
+          hasHydrated: true,
+          isAuthLoading: false,
+          isAuthenticated: Boolean(get().accessToken && get().user),
+        }),
+
+      startAuthCheck: () =>
+        set({
+          hasHydrated: true,
+          isAuthLoading: true,
+          isAuthenticated: Boolean(get().accessToken),
+        }),
+
+      updateUser: (user) => set({ user }),
+      updateTenant: (tenant) => set({ tenant }),
+
+      logout: () =>
+        set({
+          user: null,
+          tenant: null,
+          accessToken: null,
+          refreshToken: null,
+          isAuthenticated: false,
+          isAuthLoading: false,
+        }),
+
+      hasRole: (...roles) => roles.includes(get().user?.role),
+      isAdmin: () => ['admin', 'super_admin'].includes(get().user?.role),
+      hasModule: (mod) => {
+        const sub = get().tenant?.subscription;
+        if (!sub) return false;
+        if (sub.plan === 'enterprise') return true;
+        return sub.modules?.includes(mod);
+      },
+
+      isTrialExpired: () => {
+        const role = get().user?.role;
+        if (role === 'super_admin') return false;
+        const sub = get().tenant?.subscription;
+        if (!sub) return false;
+        if (sub.status === 'suspended' || sub.status === 'cancelled') return true;
+        if (sub.plan === 'trial') return !!(sub.trialEndsAt && new Date(sub.trialEndsAt) < new Date());
+        if (sub.plan !== 'trial' && sub.currentPeriodEnd) return new Date(sub.currentPeriodEnd) < new Date();
+        return false;
+      },
+
+      trialDaysLeft: () => {
+        const sub = get().tenant?.subscription;
+        if (!sub?.trialEndsAt || sub.plan !== 'trial') return null;
+        const ms = new Date(sub.trialEndsAt) - new Date();
+        return Math.max(0, Math.ceil(ms / (1000 * 60 * 60 * 24)));
+      },
+
+      subscriptionDaysLeft: () => {
+        const role = get().user?.role;
+        if (role === 'super_admin') return null;
+        const sub = get().tenant?.subscription;
+        if (!sub) return null;
+        if (sub.plan === 'trial') {
+          if (!sub.trialEndsAt) return null;
+          const ms = new Date(sub.trialEndsAt) - new Date();
+          return Math.max(0, Math.ceil(ms / (1000 * 60 * 60 * 24)));
+        }
+        if (sub.currentPeriodEnd) {
+          const ms = new Date(sub.currentPeriodEnd) - new Date();
+          return Math.max(0, Math.ceil(ms / (1000 * 60 * 60 * 24)));
+        }
+        return null;
+      },
+
+      updateTenantSubscription: (subscription) =>
+        set((s) => ({ tenant: s.tenant ? { ...s.tenant, subscription } : s.tenant })),
+    }),
+    {
+      name: 'build-erp-auth',
+      version: 2,
+      partialize: (s) => ({
+        accessToken: s.accessToken,
+        refreshToken: s.refreshToken,
+      }),
+      migrate: (persistedState) => ({
+        accessToken: persistedState?.accessToken || null,
+        refreshToken: persistedState?.refreshToken || null,
+      }),
+      onRehydrateStorage: () => (state) => {
+        setStoreGetter(() => useAuthStore);
+
+        if (!state) {
+          useAuthStore.setState({ hasHydrated: true, isAuthLoading: false });
+          return;
+        }
+
+        if (state.accessToken) {
+          state.startAuthCheck();
+          return;
+        }
+
+        state.finishAuthCheck();
+      },
+    }
+  )
+);
+
+setStoreGetter(() => useAuthStore);

@@ -1,0 +1,111 @@
+const { verifyAccessToken } = require('../config/jwt');
+const User = require('../models/User');
+const Tenant = require('../models/Tenant');
+
+const tenantCache = new Map();
+const CACHE_TTL = 5 * 60 * 1000;
+
+async function getTenantCached(tenantId) {
+  const key = tenantId.toString();
+  const cached = tenantCache.get(key);
+  if (cached && Date.now() - cached.ts < CACHE_TTL) return cached.data;
+  const tenant = await Tenant.findById(tenantId).select('isActive subscription');
+  const data = tenant ? tenant.toObject() : null;
+  tenantCache.set(key, { data, ts: Date.now() });
+  return data;
+}
+
+function invalidateTenantCache(tenantId) {
+  tenantCache.delete(tenantId.toString());
+}
+
+const authenticate = async (req, res, next) => {
+  try {
+    const authHeader = req.headers.authorization;
+    if (!authHeader || !authHeader.startsWith('Bearer ')) {
+      return res.status(401).json({ success: false, message: 'No token provided' });
+    }
+
+    const token = authHeader.substring(7);
+    const decoded = verifyAccessToken(token);
+
+    const user = await User.findById(decoded.userId).select('-passwordHash -refreshTokens');
+    if (!user || !user.isActive) {
+      return res.status(401).json({ success: false, message: 'User not found or inactive' });
+    }
+
+    if (user.role !== 'super_admin') {
+      const tenant = await getTenantCached(user.tenantId);
+      if (!tenant || !tenant.isActive) {
+        return res.status(403).json({ success: false, message: 'Company is inactive', code: 'COMPANY_INACTIVE' });
+      }
+      const sub = tenant.subscription;
+      const now = new Date();
+      if (sub.plan === 'trial' && sub.trialEndsAt && new Date(sub.trialEndsAt) < now) {
+        return res.status(402).json({ success: false, message: 'Trial period has expired', code: 'TRIAL_EXPIRED' });
+      }
+      if (sub.plan !== 'trial' && sub.currentPeriodEnd && new Date(sub.currentPeriodEnd) < now) {
+        return res.status(402).json({ success: false, message: 'Subscription has expired', code: 'SUBSCRIPTION_EXPIRED' });
+      }
+      if (sub.status === 'suspended' || sub.status === 'cancelled') {
+        return res.status(402).json({ success: false, message: 'Subscription is inactive', code: 'SUBSCRIPTION_INACTIVE' });
+      }
+    }
+
+    req.user = user;
+    req.tenantId = user.tenantId;
+    next();
+  } catch (error) {
+    return res.status(401).json({ success: false, message: 'Invalid or expired token' });
+  }
+};
+
+const authorize = (...roles) => (req, res, next) => {
+  if (!roles.includes(req.user.role)) {
+    return res.status(403).json({ success: false, message: 'Insufficient permissions' });
+  }
+  next();
+};
+
+const checkPermission = (resource, action) => (req, res, next) => {
+  const { role, customPermissions } = req.user;
+
+  if (role === 'super_admin' || role === 'admin') return next();
+
+  const customPerm = customPermissions?.find(p => p.resource === resource);
+  if (customPerm && customPerm.actions.includes(action)) return next();
+
+  const defaultPermissions = {
+    supervisor: {
+      projects: ['view'], stages: ['view', 'edit'], materials: ['view'], workers: ['view', 'edit'],
+      equipment: ['view'], finance: ['view'], reports: ['view', 'export'], notifications: ['view']
+    },
+    foreman: {
+      projects: ['view'], stages: ['view', 'edit', 'create'], materials: ['view'],
+      workers: ['view', 'create', 'edit'], equipment: ['view'], reports: ['view', 'export'],
+      warehouse: ['view', 'create', 'edit']
+    },
+    storekeeper: {
+      materials: ['view', 'create', 'edit'], warehouse: ['view', 'create', 'edit'],
+      projects: ['view'], reports: ['view', 'export']
+    },
+    sales_manager: {
+      clients: ['view', 'create', 'edit'], sales: ['view', 'create', 'edit'],
+      apartments: ['view', 'edit'], projects: ['view'], reports: ['view', 'export']
+    },
+    accountant: {
+      finance: ['view', 'create', 'edit'], reports: ['view', 'export'],
+      sales: ['view'], projects: ['view']
+    },
+    viewer: {
+      projects: ['view'], stages: ['view'], materials: ['view'], reports: ['view']
+    }
+  };
+
+  const perms = defaultPermissions[role]?.[resource] || [];
+  if (perms.includes(action)) return next();
+
+  return res.status(403).json({ success: false, message: `No permission: ${action} on ${resource}` });
+};
+
+module.exports = { authenticate, authorize, checkPermission, invalidateTenantCache };

@@ -1,0 +1,93 @@
+export const formatCurrency = (amount, currency = 'UZS') => {
+  if (amount == null) return '—';
+  const n = new Intl.NumberFormat('uz-UZ').format(Math.round(amount));
+  return currency === 'UZS' ? `${n} сўм` : `$${n}`;
+};
+
+export const formatNumber = (n) => n == null ? '—' : new Intl.NumberFormat('uz-UZ').format(n);
+
+export const formatCompact = (amount) => {
+  if (amount == null) return '—';
+  const n = Math.abs(amount);
+  const sign = amount < 0 ? '-' : '';
+  if (n >= 1_000_000_000_000) {
+    const v = n / 1_000_000_000_000;
+    return `${sign}${v % 1 === 0 ? v : v.toFixed(2).replace(/\.?0+$/, '')} трлн`;
+  }
+  if (n >= 1_000_000_000) {
+    const v = n / 1_000_000_000;
+    return `${sign}${v % 1 === 0 ? v : v.toFixed(2).replace(/\.?0+$/, '')} млрд`;
+  }
+  if (n >= 1_000_000) {
+    const v = n / 1_000_000;
+    return `${sign}${v % 1 === 0 ? v : v.toFixed(1).replace(/\.?0+$/, '')} млн`;
+  }
+  if (n >= 100_000) {
+    const v = n / 1_000;
+    return `${sign}${v % 1 === 0 ? v : v.toFixed(0)} минг`;
+  }
+  return `${sign}${new Intl.NumberFormat('uz-UZ').format(Math.round(n))}`;
+};
+
+export const formatCurrencyCompact = (amount) => {
+  if (amount == null) return '—';
+  return `${formatCompact(amount)} сўм`;
+};
+
+export const formatDate = (d) => {
+  if (!d) return '—';
+  return new Date(d).toLocaleDateString('uz-UZ', { day: '2-digit', month: '2-digit', year: 'numeric' });
+};
+
+export const formatDateTime = (d) => {
+  if (!d) return '—';
+  return new Date(d).toLocaleString('uz-UZ', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+};
+
+export const formatPercent = (v, d = 1) => v == null ? '—' : `${Number(v).toFixed(d)}%`;
+
+export const formatArea = (a) => a ? `${formatNumber(a)} m²` : '—';
+
+export const getInitials = (first = '', last = '') =>
+  `${first[0] || ''}${last[0] || ''}`.toUpperCase();
+
+export const statusConfig = {
+  planned:     { label: 'Режада',       color: 'badge-gray'   },
+  in_progress: { label: 'Жараёнда',    color: 'badge-blue'   },
+  completed:   { label: 'Тугалланган', color: 'badge-green'  },
+  cancelled:   { label: 'Бекор',       color: 'badge-red'    },
+  on_hold:     { label: 'Тўхтатилган', color: 'badge-yellow' },
+  available:   { label: 'Бўш',         color: 'badge-green'  },
+  reserved:    { label: 'Банд',        color: 'badge-yellow' },
+  sold:        { label: 'Сотилган',    color: 'badge-blue'   },
+  blocked:     { label: 'Блокланган',  color: 'badge-red'    },
+  pending:     { label: 'Кутилмоқда', color: 'badge-yellow' },
+  approved:    { label: 'Тасдиқланган',color: 'badge-green'  },
+  rejected:    { label: 'Рад этилган', color: 'badge-red'    },
+  active:      { label: 'Фаол',        color: 'badge-green'  },
+  inactive:    { label: 'Нофаол',      color: 'badge-gray'   },
+  trial:       { label: 'Синов',       color: 'badge-yellow' },
+};
+
+export const roleConfig = {
+  super_admin:   'Super Admin',
+  admin:         'Admin',
+  supervisor:    'Назоратчи',
+  foreman:       'Прораб',
+  storekeeper:   'Омборчи',
+  sales_manager: 'Сотув Менежер',
+  accountant:    'Бухгалтер',
+  viewer:        'Кузатувчи',
+};
+
+export const stageTypeLabels = {
+  site_preparation: 'Майдон тайёрлаш',
+  foundation:       'Пойдевор',
+  frame:            'Каркас',
+  walls:            'Деворлар',
+  roofing:          'Том ёпиш',
+  engineering:      'Инженерлик',
+  finishing:        'Таъмир/безак',
+  handover:         'Топшириш',
+  custom:           'Бошқа',
+};

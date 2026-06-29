@@ -1,0 +1,260 @@
+const express = require('express');
+const router = express.Router();
+const { authenticate, authorize } = require('../middleware/auth');
+const Stage = require('../models/Stage');
+const StageExpense = require('../models/StageExpense');
+const StockMovement = require('../models/StockMovement');
+const Worker = require('../models/Worker');
+const { success, created, paginated, notFound, error } = require('../utils/response');
+const { syncProjectActualBudget } = require('../utils/projectBudget');
+const { getDefaultSmetaItems }    = require('../utils/smetaTemplates');
+
+router.use(authenticate);
+
+router.get('/', async (req, res, next) => {
+  try {
+    const { projectId, page = 1, limit = 50 } = req.query;
+    const filter = { tenantId: req.tenantId };
+    if (projectId) filter.projectId = projectId;
+    const [stages, total] = await Promise.all([
+      Stage.find(filter)
+        .populate('projectId', 'name floors')
+        .sort({ projectId: 1, order: 1, createdAt: 1 })
+        .skip((page - 1) * limit)
+        .limit(parseInt(limit)),
+      Stage.countDocuments(filter)
+    ]);
+    return paginated(res, stages, total, page, limit);
+  } catch (err) { next(err); }
+});
+
+router.post('/', authorize('admin', 'super_admin'), async (req, res, next) => {
+  try {
+    const stageType    = req.body.type || 'custom';
+    const defaultItems = getDefaultSmetaItems(stageType);
+    const smetaBudget  = defaultItems.reduce((s, i) => s + (i.amount || 0), 0);
+
+    const stage = new Stage({
+      ...req.body,
+      tenantId:   req.tenantId,
+      createdBy:  req.user._id,
+      smetaItems: defaultItems,
+
+      budget: {
+        ...(req.body.budget || {}),
+        planned: (req.body.budget?.planned > 0) ? req.body.budget.planned : smetaBudget,
+      },
+    });
+    await stage.save();
+    await syncProjectActualBudget(stage.projectId, req.tenantId);
+    await stage.populate('projectId', 'name');
+    return created(res, stage);
+  } catch (err) { next(err); }
+});
+
+router.get('/:id', async (req, res, next) => {
+  try {
+    const stage = await Stage.findOne({ _id: req.params.id, tenantId: req.tenantId }).populate('projectId', 'name floors');
+    if (!stage) return notFound(res);
+    return success(res, stage);
+  } catch (err) { next(err); }
+});
+
+router.get('/:id/stats', async (req, res, next) => {
+  try {
+    const stage = await Stage.findOne({ _id: req.params.id, tenantId: req.tenantId })
+      .populate('projectId', 'name');
+    if (!stage) return notFound(res);
+
+    const movements = await StockMovement.find({
+      tenantId: req.tenantId,
+      stageId: req.params.id,
+      type: { $in: ['issue', 'writeoff', 'transfer'] },
+    }).populate('materialId', 'name unit category').lean();
+
+    const matMap = new Map();
+    movements.forEach((mv) => {
+      const key = String(mv.materialId?._id || mv.materialSnapshot?.name || mv._id);
+      const name = mv.materialId?.name || mv.materialSnapshot?.name || '—';
+      const unit = mv.materialId?.unit || mv.materialSnapshot?.unit || '';
+      const category = mv.materialId?.category || mv.materialSnapshot?.category || '';
+      if (!matMap.has(key)) {
+        matMap.set(key, { name, unit, category, totalQty: 0, totalCost: 0 });
+      }
+      const entry = matMap.get(key);
+      entry.totalQty  += Number(mv.quantity  || 0);
+      entry.totalCost += Number(mv.totalCost || 0);
+    });
+    const materials = Array.from(matMap.values()).sort((a, b) => b.totalCost - a.totalCost);
+    const totalMaterialCost = materials.reduce((s, m) => s + m.totalCost, 0);
+    const totalMaterialQty  = movements.length;
+
+    const workers = await Worker.find({
+      tenantId: req.tenantId,
+      'assignments.stageId': req.params.id,
+    }).select('firstName lastName position').lean();
+
+    const startDate = stage.actualStart || stage.plannedStart;
+    const endDate   = stage.actualEnd   || (stage.status === 'completed' ? stage.updatedAt : null);
+    let durationDays = null;
+    if (startDate && endDate) {
+      durationDays = Math.max(0, Math.floor((new Date(endDate) - new Date(startDate)) / 86400000));
+    }
+    const plannedDays = (stage.plannedStart && stage.plannedEnd)
+      ? Math.max(0, Math.floor((new Date(stage.plannedEnd) - new Date(stage.plannedStart)) / 86400000))
+      : null;
+
+    return success(res, {
+      stage,
+      materials,
+      totalMaterialCost,
+      totalMaterialQty,
+      workers,
+      durationDays,
+      plannedDays,
+      delayDays: stage.delayDays || 0,
+    });
+  } catch (err) { next(err); }
+});
+
+router.put('/:id', authorize('admin', 'super_admin'), async (req, res, next) => {
+  try {
+    const currentStage = await Stage.findOne({ _id: req.params.id, tenantId: req.tenantId }).select('projectId');
+    if (!currentStage) return notFound(res);
+
+    const stage = await Stage.findOneAndUpdate(
+      { _id: req.params.id, tenantId: req.tenantId },
+      req.body,
+      { new: true }
+    ).populate('projectId', 'name floors');
+    await syncProjectActualBudget(stage.projectId._id || stage.projectId, req.tenantId);
+    if (String(currentStage.projectId) !== String(stage.projectId._id || stage.projectId)) {
+      await syncProjectActualBudget(currentStage.projectId, req.tenantId);
+    }
+    return success(res, stage);
+  } catch (err) { next(err); }
+});
+
+router.delete('/:id', authorize('admin', 'super_admin'), async (req, res, next) => {
+  try {
+    const stage = await Stage.findOneAndDelete({ _id: req.params.id, tenantId: req.tenantId });
+    if (!stage) return notFound(res);
+    await syncProjectActualBudget(stage.projectId, req.tenantId);
+    return success(res, null, 'Deleted');
+  } catch (err) { next(err); }
+});
+
+router.post('/:id/smeta/apply-template', authorize('admin', 'super_admin', 'foreman'), async (req, res, next) => {
+  try {
+    const stage = await Stage.findOne({ _id: req.params.id, tenantId: req.tenantId });
+    if (!stage) return notFound(res);
+
+    const items       = getDefaultSmetaItems(stage.type || 'custom');
+    stage.smetaItems  = items;
+    stage.smetaStatus = 'draft';
+    const smetaTotal  = items.reduce((s, i) => s + (i.amount || 0), 0);
+    if (smetaTotal > 0) stage.budget = { ...(stage.budget?.toObject?.() || stage.budget || {}), planned: smetaTotal };
+
+    await stage.save();
+    return success(res, { smetaItems: stage.smetaItems, budget: stage.budget });
+  } catch (err) { next(err); }
+});
+
+router.put('/:id/smeta', authorize('admin', 'super_admin', 'foreman'), async (req, res, next) => {
+  try {
+    const { items } = req.body;
+    if (!Array.isArray(items)) return error(res, 'items array required', 400);
+
+    const stage = await Stage.findOne({ _id: req.params.id, tenantId: req.tenantId });
+    if (!stage) return notFound(res);
+
+    stage.smetaItems = items.map(it => ({
+      category:  it.category  || 'other',
+      description: String(it.description || '').trim(),
+      unit:      it.unit      || '',
+      qty:       Number(it.qty)       || 1,
+      unitPrice: Number(it.unitPrice) || 0,
+      amount:    Number(it.amount)    || 0,
+      notes:     it.notes    || '',
+    })).filter(it => it.description && it.amount > 0);
+
+    const CATS_ENUM = ['materials', 'labor', 'equipment', 'logistics', 'admin'];
+    const budgetCats = Object.fromEntries(CATS_ENUM.map(c => [c, 0]));
+    let total = 0;
+    stage.smetaItems.forEach(it => {
+      total += it.amount;
+      if (budgetCats[it.category] !== undefined) budgetCats[it.category] += it.amount;
+    });
+    stage.budget.planned = total;
+
+    if (stage.smetaStatus === 'approved') stage.smetaStatus = 'draft';
+
+    await stage.save();
+    await syncProjectActualBudget(stage.projectId, req.tenantId);
+    return success(res, stage);
+  } catch (err) { next(err); }
+});
+
+router.post('/:id/smeta/approve', authorize('admin', 'super_admin'), async (req, res, next) => {
+  try {
+    const stage = await Stage.findOne({ _id: req.params.id, tenantId: req.tenantId });
+    if (!stage) return notFound(res);
+    if (!stage.smetaItems || !stage.smetaItems.length)
+      return error(res, 'Смета элементлари мавжуд эмас', 400);
+
+    stage.smetaStatus     = 'approved';
+    stage.smetaApprovedBy = req.user._id;
+    stage.smetaApprovedAt = new Date();
+    await stage.save();
+    await stage.populate('smetaApprovedBy', 'firstName lastName role');
+    return success(res, stage);
+  } catch (err) { next(err); }
+});
+
+router.get('/:id/smeta-report', async (req, res, next) => {
+  try {
+    const stage = await Stage.findOne({ _id: req.params.id, tenantId: req.tenantId })
+      .populate('smetaApprovedBy', 'firstName lastName role');
+    if (!stage) return notFound(res);
+
+    const expenses = await StageExpense.find({ stageId: req.params.id, tenantId: req.tenantId })
+      .populate('createdBy', 'firstName lastName role')
+      .sort({ date: 1 })
+      .lean();
+
+    const CATS_ALL = ['materials', 'labor', 'equipment', 'logistics', 'admin', 'other'];
+
+    const actualByCategory = Object.fromEntries(CATS_ALL.map(c => [c, 0]));
+    expenses.forEach(e => { if (actualByCategory[e.category] !== undefined) actualByCategory[e.category] += e.amount || 0; });
+
+    const plannedByCategory = Object.fromEntries(CATS_ALL.map(c => [c, 0]));
+    (stage.smetaItems || []).forEach(it => { if (plannedByCategory[it.category] !== undefined) plannedByCategory[it.category] += it.amount || 0; });
+
+    const totalPlanned = (stage.smetaItems || []).reduce((s, it) => s + (it.amount || 0), 0);
+    const totalActual  = expenses.reduce((s, e) => s + (e.amount || 0), 0);
+
+    const comparison = CATS_ALL
+      .map(cat => ({
+        category:    cat,
+        planned:     plannedByCategory[cat],
+        actual:      actualByCategory[cat],
+        variance:    actualByCategory[cat] - plannedByCategory[cat],
+        pct:         plannedByCategory[cat] > 0
+          ? Math.round((actualByCategory[cat] / plannedByCategory[cat]) * 100)
+          : actualByCategory[cat] > 0 ? 999 : 0,
+      }))
+      .filter(c => c.planned > 0 || c.actual > 0);
+
+    return success(res, {
+      stage:        stage.toObject(),
+      totalPlanned,
+      totalActual,
+      totalVariance: totalActual - totalPlanned,
+      comparison,
+      plannedItems: (stage.smetaItems || []).map(it => it.toObject ? it.toObject() : it),
+      expenses,
+    });
+  } catch (err) { next(err); }
+});
+
+module.exports = router;

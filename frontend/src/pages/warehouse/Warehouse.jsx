@@ -1,0 +1,723 @@
+import { useEffect, useMemo, useState } from 'react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useForm } from 'react-hook-form';
+import {
+  AlertTriangle, ArrowLeftRight, Boxes, ClipboardList, Pencil, Plus,
+  Trash2, Warehouse as WarehouseIcon,
+} from 'lucide-react';
+import api from '../../api';
+import { PageWrapper } from '../../components/layout/PageWrapper';
+import { Button } from '../../components/common/Button';
+import { Modal } from '../../components/common/Modal';
+import { LoadingOverlay } from '../../components/common/Spinner';
+import { EmptyState } from '../../components/common/EmptyState';
+import { formatCurrency, formatDateTime, formatNumber } from '../../utils/format';
+import { useNotify } from '../../hooks/useNotify';
+import { useAuthStore } from '../../store/authStore';
+import { SumInput } from '../../components/common/SumInput';
+
+const OPERATION_LABELS = {
+  receipt: 'Кирим',
+  issue: 'Чиқим',
+  transfer: 'Кўчириш',
+  writeoff: 'Ҳисобдан чиқариш',
+  adjust: 'Тўғрилаш',
+};
+
+const WRITE_OFF_REASONS = [
+  { value: 'damaged', label: 'Бракланган / шикастланган' },
+  { value: 'low_quality', label: 'Сифатсиз материал' },
+  { value: 'utilization', label: 'Утилизацияга юбориш' },
+  { value: 'expired', label: 'Муддати ўтган / яроқсиз' },
+  { value: 'loss', label: 'Йўқотиш / камомад' },
+];
+
+function StatCard({ label, value, tone = 'slate' }) {
+  const toneMap = {
+    slate: 'bg-slate-50 text-slate-700',
+    blue: 'bg-blue-50 text-blue-700',
+    amber: 'bg-amber-50 text-amber-700',
+    emerald: 'bg-emerald-50 text-emerald-700',
+  };
+
+  return (
+    <div className={`rounded-xl p-3 ${toneMap[tone] || toneMap.slate}`}>
+      <p className="text-[11px] uppercase tracking-wide opacity-70">{label}</p>
+      <p className="mt-1 text-sm font-bold">{value}</p>
+    </div>
+  );
+}
+
+export default function Warehouse() {
+  const qc = useQueryClient();
+  const notify = useNotify();
+  const { hasRole } = useAuthStore();
+  const canEdit = hasRole('admin', 'super_admin', 'storekeeper', 'foreman');
+  const canCreateWarehouse = hasRole('admin', 'super_admin', 'storekeeper', 'foreman');
+
+  const [selectedWarehouse, setSelectedWarehouse] = useState(null);
+  const [showWarehouseModal, setShowWarehouseModal] = useState(false);
+  const [editingWarehouse, setEditingWarehouse] = useState(null);
+  const [showOperationModal, setShowOperationModal] = useState(false);
+  const [operationType, setOperationType] = useState('receipt');
+  const [showStockEditModal, setShowStockEditModal] = useState(false);
+  const [editingStock, setEditingStock] = useState(null);
+
+  const { data: warehouses, isLoading: warehousesLoading } = useQuery({
+    queryKey: ['warehouses'],
+    queryFn: () => api.get('/warehouses?limit=100'),
+    select: (r) => r.data,
+  });
+
+  const { data: referenceData } = useQuery({
+    queryKey: ['warehouse-reference-data'],
+    queryFn: () => api.get('/warehouses/reference-data'),
+    select: (r) => r.data,
+  });
+
+  useEffect(() => {
+    if (!selectedWarehouse && warehouses?.length) {
+      setSelectedWarehouse(warehouses[0]._id);
+    }
+  }, [selectedWarehouse, warehouses]);
+
+  const selectedWarehouseData = useMemo(
+    () => warehouses?.find((item) => item._id === selectedWarehouse) || null,
+    [selectedWarehouse, warehouses]
+  );
+
+  const { data: stock, isLoading: stockLoading } = useQuery({
+    queryKey: ['warehouse-stock', selectedWarehouse],
+    queryFn: () => api.get(`/warehouses/${selectedWarehouse}/stock`),
+    select: (r) => r.data,
+    enabled: !!selectedWarehouse,
+  });
+
+  const { data: movements, isLoading: movementsLoading } = useQuery({
+    queryKey: ['warehouse-movements', selectedWarehouse],
+    queryFn: () => api.get(`/warehouses/${selectedWarehouse}/movements?limit=20`),
+    select: (r) => r.data,
+    enabled: !!selectedWarehouse,
+  });
+
+  const warehouseForm = useForm({
+    defaultValues: { name: '', address: '', type: 'main', description: '' },
+  });
+  const operationForm = useForm({
+    defaultValues: {
+      materialId: '',
+      quantity: '',
+      unitCost: '',
+      projectId: '',
+      stageId: '',
+      batchNumber: '',
+      invoiceNumber: '',
+      supplierName: '',
+      notes: '',
+      brand: '',
+      manufacturer: '',
+      location: '',
+      minStock: '',
+      toWarehouseId: '',
+      reasonCode: '',
+    },
+  });
+  const stockEditForm = useForm({
+    defaultValues: { brand: '', manufacturer: '', location: '', minStock: '' },
+  });
+  const warehouseErrors = warehouseForm.formState.errors;
+  const operationErrors = operationForm.formState.errors;
+  const stockEditErrors = stockEditForm.formState.errors;
+
+  useEffect(() => {
+    if (!editingWarehouse) {
+      warehouseForm.reset({ name: '', address: '', type: 'main', description: '' });
+      return;
+    }
+
+    warehouseForm.reset({
+      name: editingWarehouse.name || '',
+      address: editingWarehouse.address || '',
+      type: editingWarehouse.type || 'main',
+      description: editingWarehouse.description || '',
+    });
+  }, [editingWarehouse, warehouseForm]);
+
+  useEffect(() => {
+    if (!editingStock) {
+      stockEditForm.reset({ brand: '', manufacturer: '', location: '', minStock: '' });
+      return;
+    }
+
+    stockEditForm.reset({
+      brand: editingStock.brand || '',
+      manufacturer: editingStock.manufacturer || '',
+      location: editingStock.location || '',
+      minStock: editingStock.minStock ?? '',
+    });
+  }, [editingStock, stockEditForm]);
+
+  const materials = referenceData?.materials || [];
+  const projects = referenceData?.projects || [];
+  const stages = referenceData?.stages || [];
+  const warehouseOptions = (referenceData?.warehouses || []).filter((item) => item._id !== selectedWarehouse);
+  const selectedMaterialId = operationForm.watch('materialId');
+  const selectedProjectId = operationForm.watch('projectId');
+  const selectedMaterial = materials.find((item) => item._id === selectedMaterialId);
+  const stageOptions = useMemo(() => {
+    const filteredStages = selectedProjectId
+      ? stages.filter((item) => {
+          const projectId = typeof item.projectId === 'string' ? item.projectId : item.projectId?._id;
+          return projectId === selectedProjectId;
+        })
+      : stages;
+
+    const seen = new Set();
+    return filteredStages.filter((item) => {
+      const key = (item.name || '').trim().toLocaleLowerCase();
+      if (!key || seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
+  }, [selectedProjectId, stages]);
+
+  useEffect(() => {
+    if (operationType !== 'receipt' || !selectedMaterial) return;
+
+    operationForm.setValue('manufacturer', selectedMaterial.manufacturer || '');
+    operationForm.setValue('brand', selectedMaterial.brand || '');
+    operationForm.setValue('minStock', selectedMaterial.minStock ?? '');
+  }, [operationForm, operationType, selectedMaterial]);
+
+  useEffect(() => {
+    const currentStageId = operationForm.getValues('stageId');
+    if (!currentStageId) return;
+
+    const hasSelectedStage = stageOptions.some((item) => item._id === currentStageId);
+    if (!hasSelectedStage) {
+      operationForm.setValue('stageId', '');
+    }
+  }, [operationForm, stageOptions]);
+
+  const invalidateWarehouseData = () => {
+    qc.invalidateQueries({ queryKey: ['warehouses'] });
+    qc.invalidateQueries({ queryKey: ['warehouse-stock', selectedWarehouse] });
+    qc.invalidateQueries({ queryKey: ['warehouse-movements', selectedWarehouse] });
+    qc.invalidateQueries({ queryKey: ['notifications'] });
+    qc.invalidateQueries({ queryKey: ['notif-count'] });
+    qc.invalidateQueries({ queryKey: ['notif-dropdown'] });
+    qc.invalidateQueries({ queryKey: ['materials'] });
+  };
+
+  const warehouseMut = useMutation({
+    mutationFn: (payload) => {
+      if (editingWarehouse?._id) return api.put(`/warehouses/${editingWarehouse._id}`, payload);
+      return api.post('/warehouses', payload);
+    },
+    onSuccess: () => {
+      invalidateWarehouseData();
+      notify.success(editingWarehouse ? 'Омбор янгиланди' : 'Омбор яратилди');
+      setShowWarehouseModal(false);
+      setEditingWarehouse(null);
+      warehouseForm.reset();
+    },
+    onError: (e) => notify.error(e.message || 'Омборни сақлашда хато'),
+  });
+
+  const operationMut = useMutation({
+    mutationFn: (payload) => api.post(`/warehouses/${selectedWarehouse}/${operationType}`, payload),
+    onSuccess: () => {
+      invalidateWarehouseData();
+      notify.success(`${OPERATION_LABELS[operationType]} сақланди`);
+      setShowOperationModal(false);
+      operationForm.reset({
+        materialId: '',
+        quantity: '',
+        unitCost: '',
+        projectId: '',
+        stageId: '',
+        batchNumber: '',
+        invoiceNumber: '',
+        supplierName: '',
+        notes: '',
+        brand: '',
+        manufacturer: '',
+        location: '',
+        minStock: '',
+        toWarehouseId: '',
+        reasonCode: '',
+      });
+    },
+    onError: (e) => notify.error(e.message || 'Омбор операциясида хато'),
+  });
+
+  const stockEditMut = useMutation({
+    mutationFn: (payload) => api.put(`/warehouses/${selectedWarehouse}/stock/${editingStock._id}`, payload),
+    onSuccess: () => {
+      invalidateWarehouseData();
+      notify.success('Омбор позицияси янгиланди');
+      setShowStockEditModal(false);
+      setEditingStock(null);
+    },
+    onError: (e) => notify.error(e.message || 'Позицияни янгилашда хато'),
+  });
+
+  const openCreateWarehouse = () => {
+    setEditingWarehouse(null);
+    setShowWarehouseModal(true);
+  };
+
+  const openEditWarehouse = () => {
+    if (!selectedWarehouseData) return;
+    setEditingWarehouse(selectedWarehouseData);
+    setShowWarehouseModal(true);
+  };
+
+  const openOperation = (type) => {
+    setOperationType(type);
+    operationForm.reset({
+      materialId: '',
+      quantity: '',
+      unitCost: '',
+      projectId: '',
+      stageId: '',
+      batchNumber: '',
+      invoiceNumber: '',
+      supplierName: '',
+      notes: '',
+      brand: '',
+      manufacturer: '',
+      location: '',
+      minStock: '',
+      toWarehouseId: '',
+      reasonCode: '',
+    });
+    setShowOperationModal(true);
+  };
+
+  const stockSummary = useMemo(() => {
+    const rows = stock || [];
+    const totalValue = rows.reduce((sum, item) => sum + (item.stockValue || 0), 0);
+    const totalQty = rows.reduce((sum, item) => sum + (item.currentStock || 0), 0);
+    const lowCount = rows.filter((item) => item.isLow).length;
+    return {
+      totalValue,
+      totalQty,
+      lowCount,
+      totalItems: rows.length,
+    };
+  }, [stock]);
+
+  const submitOperation = operationForm.handleSubmit((values) => {
+    const payload = {
+      ...values,
+      quantity: Number(values.quantity),
+      unitCost: values.unitCost === '' ? undefined : Number(values.unitCost),
+      minStock: values.minStock === '' ? undefined : Number(values.minStock),
+    };
+
+    if (operationType === 'adjust') {
+      delete payload.toWarehouseId;
+    }
+
+    operationMut.mutate(payload);
+  });
+
+  const submitWarehouse = warehouseForm.handleSubmit((values) => warehouseMut.mutate(values));
+  const submitStockEdit = stockEditForm.handleSubmit((values) => stockEditMut.mutate({
+    ...values,
+    minStock: Number.isNaN(values.minStock) ? 0 : Number(values.minStock),
+  }));
+
+  return (
+    <PageWrapper
+      title="Омборлар"
+      subtitle="Кирим, чиқим, кўчириш ва қолдиқлар назорати"
+      actions={canCreateWarehouse ? (
+        <div className="flex gap-2">
+          <Button variant="secondary" icon={<ClipboardList size={15} />} onClick={() => openOperation('receipt')} disabled={!selectedWarehouse}>
+            Кирим
+          </Button>
+          <Button icon={<Plus size={15} />} onClick={openCreateWarehouse}>Янги омбор</Button>
+        </div>
+      ) : null}
+    >
+      {warehousesLoading ? <LoadingOverlay /> : (
+        <div className="grid grid-cols-1 xl:grid-cols-[320px_minmax(0,1fr)] gap-5">
+          <div className="space-y-3">
+            {!warehouses?.length ? (
+              <EmptyState
+                icon={WarehouseIcon}
+                title="Омборлар яратилмаган"
+                description="Материаллар ҳисоби учун биринчи омборни қўшинг"
+                action={canCreateWarehouse ? <Button size="sm" onClick={openCreateWarehouse}>Яратиш</Button> : null}
+              />
+            ) : warehouses.map((item) => (
+              <div
+                key={item._id}
+                onClick={() => setSelectedWarehouse(item._id)}
+                className={`card p-4 cursor-pointer transition-all ${selectedWarehouse === item._id ? 'border-blue-400 ring-2 ring-blue-100' : 'hover:border-slate-300'}`}
+              >
+                <div className="flex items-start gap-3">
+                  <div className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 transition-colors ${selectedWarehouse === item._id ? 'bg-blue-600' : 'bg-blue-50'}`}>
+                    <WarehouseIcon size={18} className={selectedWarehouse === item._id ? 'text-white' : 'text-blue-600'} />
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <p className="font-semibold text-slate-900 text-sm leading-tight">{item.name}</p>
+                      {item.stats?.lowStockCount > 0 && (
+                        <span className="badge badge-yellow shrink-0">{item.stats.lowStockCount} кам</span>
+                      )}
+                    </div>
+                    <p className="text-xs text-slate-400 mt-0.5 truncate">{item.address || 'Манзил кўрсатилмаган'}</p>
+                    <div className="flex items-center gap-4 mt-2.5">
+                      <div>
+                        <p className="text-[10px] uppercase tracking-wide text-slate-400">Позициялар</p>
+                        <p className="text-sm font-bold text-slate-800 mt-0.5">{formatNumber(item.stats?.totalItems || 0)}</p>
+                      </div>
+                      <div className="w-px h-8 bg-slate-100 shrink-0" />
+                      <div className="min-w-0">
+                        <p className="text-[10px] uppercase tracking-wide text-slate-400">Қиймат</p>
+                        <p className="text-sm font-bold text-blue-600 mt-0.5 truncate">{formatCurrency(item.stats?.totalValue || 0)}</p>
+                      </div>
+                    </div>
+                    {item.manager && (
+                      <p className="text-xs text-slate-400 mt-2">Масъул: {item.manager.firstName} {item.manager.lastName}</p>
+                    )}
+                  </div>
+                </div>
+              </div>
+            ))}
+          </div>
+
+          <div className="space-y-5">
+            {!selectedWarehouseData ? (
+              <div className="card p-10 text-center text-slate-400">
+                <WarehouseIcon size={34} className="mx-auto mb-3 opacity-30" />
+                <p className="text-sm">Омборни танланг</p>
+              </div>
+            ) : (
+              <>
+                <div className="card p-5">
+                  <div className="flex flex-col md:flex-row md:items-start md:justify-between gap-4">
+                    <div>
+                      <p className="text-lg font-bold text-slate-900">{selectedWarehouseData.name}</p>
+                      <p className="text-sm text-slate-500 mt-1">{selectedWarehouseData.address || 'Манзил кўрсатилмаган'}</p>
+                      {selectedWarehouseData.description && <p className="text-xs text-slate-400 mt-2">{selectedWarehouseData.description}</p>}
+                    </div>
+                    {canEdit && (
+                      <div className="flex flex-wrap gap-2">
+                        <Button variant="secondary" size="sm" icon={<Pencil size={14} />} onClick={openEditWarehouse}>Омборни ўзгартириш</Button>
+                        <Button variant="secondary" size="sm" icon={<Boxes size={14} />} onClick={() => openOperation('issue')}>Чиқим</Button>
+                        <Button variant="secondary" size="sm" icon={<ArrowLeftRight size={14} />} onClick={() => openOperation('transfer')}>Кўчириш</Button>
+                        <Button variant="secondary" size="sm" icon={<Trash2 size={14} />} onClick={() => openOperation('writeoff')}>Ҳисобдан чиқариш</Button>
+                        <Button variant="secondary" size="sm" onClick={() => openOperation('adjust')}>Тўғрилаш</Button>
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 mt-5">
+                    <StatCard label="Позициялар" value={formatNumber(stockSummary.totalItems)} />
+                    <StatCard label="Миқдор" value={formatNumber(stockSummary.totalQty)} tone="blue" />
+                    <StatCard label="Қиймат" value={formatCurrency(stockSummary.totalValue)} tone="emerald" />
+                    <StatCard label="Кам қолдиқ" value={formatNumber(stockSummary.lowCount)} tone="amber" />
+                  </div>
+                </div>
+
+                <div className="space-y-5">
+                  <div className="table-wrap">
+                    <div className="card-header">
+                      <div>
+                        <h3 className="text-sm font-semibold text-slate-800">Омбор қолдиқлари ва хусусиятлари</h3>
+                        <p className="text-xs text-slate-400 mt-0.5">Ҳар бир омбор учун алоҳида марка, ишлаб чиқарувчи, қолдиқ ва қиймат</p>
+                      </div>
+                    </div>
+                    {stockLoading ? <LoadingOverlay text="Қолдиқлар юкланмоқда..." /> : (
+                      <div className="overflow-x-auto">
+                        <table className="table">
+                          <thead>
+                            <tr>
+                              {['Материал', 'SKU', 'Ишлаб чиқарувчи / марка', 'Қолдиқ', 'Мин.', 'Нарх', 'Жами', 'Амал'].map((h) => <th key={h}>{h}</th>)}
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {(stock || []).map((item) => (
+                              <tr key={item._id}>
+                                <td>
+                                  <div className="flex items-start gap-2">
+                                    {item.isLow && <AlertTriangle size={14} className="text-amber-500 mt-0.5 shrink-0" />}
+                                    <div>
+                                      <p className="font-medium text-slate-900">{item.name}</p>
+                                      <p className="text-xs text-slate-400">{item.category || 'Тоифасиз'} • {item.unit}</p>
+                                    </div>
+                                  </div>
+                                </td>
+                                <td className="text-xs font-mono text-slate-500">{item.sku || '—'}</td>
+                                <td className="text-xs text-slate-600">
+                                  <p>{item.manufacturer || 'Кўрсатилмаган'}</p>
+                                  <p className="text-slate-400">{item.brand || 'Маркасиз'}</p>
+                                </td>
+                                <td className={`text-sm font-semibold ${item.isLow ? 'text-red-600' : 'text-slate-900'}`}>{formatNumber(item.currentStock)}</td>
+                                <td className="text-xs text-slate-500">{formatNumber(item.minStock)}</td>
+                                <td className="text-xs text-slate-700">{formatCurrency(item.currentCost)}</td>
+                                <td className="text-xs font-medium text-slate-800">{formatCurrency(item.stockValue)}</td>
+                                <td>
+                                  {canEdit ? (
+                                    <button title="Таҳрирлаш"
+                                      onClick={() => { setEditingStock(item); setShowStockEditModal(true); }}
+                                      className="p-2 rounded-lg text-slate-400 hover:text-blue-600 hover:bg-blue-50 transition-colors">
+                                      <Pencil size={15} />
+                                    </button>
+                                  ) : '—'}
+                                </td>
+                              </tr>
+                            ))}
+                            {!stock?.length && (
+                              <tr>
+                                <td colSpan={8} className="py-10 text-center text-slate-400">Бу омборда ҳали материал йўқ</td>
+                              </tr>
+                            )}
+                          </tbody>
+                        </table>
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="card">
+                    <div className="card-header">
+                      <div>
+                        <h3 className="text-sm font-semibold text-slate-800">Сўнгги ҳаракатлар</h3>
+                        <p className="text-xs text-slate-400 mt-0.5">Ким, қачон ва нима қилгани шу ерда кўринади</p>
+                      </div>
+                    </div>
+                    <div className="p-4 space-y-3">
+                      {movementsLoading ? <LoadingOverlay text="Ҳаракатлар юкланмоқда..." /> : (
+                        (movements || []).length ? movements.map((movement) => (
+                          <div key={movement._id} className="rounded-xl border border-slate-200 p-3">
+                            <div className="flex items-start justify-between gap-3">
+                              <div>
+                                <p className="text-sm font-semibold text-slate-900">{movement.actionLabel || OPERATION_LABELS[movement.type] || movement.type}</p>
+                                <p className="text-xs text-slate-500 mt-0.5">
+                                  {movement.materialSnapshot?.name || movement.materialId?.name} • {formatNumber(movement.quantity)} {movement.materialSnapshot?.unit || movement.materialId?.unit}
+                                </p>
+                              </div>
+                              <span className="badge badge-gray">{formatDateTime(movement.createdAt)}</span>
+                            </div>
+                            <div className="text-xs text-slate-500 mt-3 space-y-1">
+                              <p>Бажарган: {movement.createdBy?.firstName} {movement.createdBy?.lastName} ({movement.createdBy?.role || 'фойдаланувчи'})</p>
+                              <p>Қолдиқ: {formatNumber(movement.stockBefore)} {'->'} {formatNumber(movement.stockAfter)}</p>
+                              {movement.toWarehouseId && <p>Қайси омборга: {movement.toWarehouseId.name}</p>}
+                              {movement.projectId && <p>Лойиҳа: {movement.projectId.name}</p>}
+                              {movement.stageId && <p>Босқич: {movement.stageId.name}</p>}
+                              {movement.reasonCode && <p>Сабаб: {movement.reasonCode}</p>}
+                              {movement.notes && <p>Изоҳ: {movement.notes}</p>}
+                            </div>
+                          </div>
+                        )) : <p className="text-sm text-slate-400">Ҳаракатлар ҳали йўқ</p>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              </>
+            )}
+          </div>
+        </div>
+      )}
+
+      <Modal
+        isOpen={showWarehouseModal}
+        onClose={() => { setShowWarehouseModal(false); setEditingWarehouse(null); }}
+        title={editingWarehouse ? 'Омборни ўзгартириш' : 'Янги омбор'}
+        footer={(
+          <>
+            <Button variant="secondary" onClick={() => { setShowWarehouseModal(false); setEditingWarehouse(null); }}>Бекор қилиш</Button>
+            <Button loading={warehouseMut.isPending} onClick={submitWarehouse}>Сақлаш</Button>
+          </>
+        )}
+      >
+        <div className="space-y-4">
+          <div>
+            <label className="label">Омбор номи *</label>
+            <input {...warehouseForm.register('name', { required: 'Омбор номини киритинг', minLength: { value: 3, message: 'Номи камида 3 та белгидан иборат бўлсин' } })} className={`input ${warehouseErrors.name ? 'border-red-400' : ''}`} placeholder="Асосий омбор" />
+            {warehouseErrors.name && <p className="form-error">{warehouseErrors.name.message}</p>}
+          </div>
+          <div>
+            <label className="label">Манзил</label>
+            <input {...warehouseForm.register('address')} className="input" placeholder="Тошкент, объект №1" />
+          </div>
+          <div>
+            <label className="label">Тури</label>
+            <select {...warehouseForm.register('type')} className="input">
+              <option value="main">Асосий</option>
+              <option value="site">Қурилиш майдони</option>
+              <option value="virtual">Виртуал</option>
+            </select>
+          </div>
+          <div>
+            <label className="label">Тавсиф</label>
+            <textarea {...warehouseForm.register('description')} className="input" rows={3} placeholder="Омбор ҳақида қисқача маълумот" />
+          </div>
+        </div>
+      </Modal>
+
+      <Modal
+        isOpen={showOperationModal}
+        onClose={() => setShowOperationModal(false)}
+        title={`${OPERATION_LABELS[operationType]} амалиёти`}
+        size="lg"
+        footer={(
+          <>
+            <Button variant="secondary" onClick={() => setShowOperationModal(false)}>Бекор қилиш</Button>
+            <Button loading={operationMut.isPending} onClick={submitOperation}>{OPERATION_LABELS[operationType]}</Button>
+          </>
+        )}
+      >
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div className="md:col-span-2">
+            <label className="label">Материал *</label>
+            <select {...operationForm.register('materialId', { required: 'Материални танланг' })} className={`input ${operationErrors.materialId ? 'border-red-400' : ''}`}>
+              <option value="">Материални танланг</option>
+              {materials.map((item) => (
+                <option key={item._id} value={item._id}>
+                  {item.name} {item.sku ? `(${item.sku})` : ''}
+                </option>
+              ))}
+            </select>
+            {operationErrors.materialId && <p className="form-error">{operationErrors.materialId.message}</p>}
+          </div>
+
+          <div>
+            <label className="label">{operationType === 'adjust' ? 'Янги қолдиқ *' : 'Миқдор *'}</label>
+            <input {...operationForm.register('quantity', { required: 'Миқдорни киритинг', valueAsNumber: true, min: { value: 0.001, message: 'Миқдор 0 дан катта бўлсин' } })} type="number" min="0" step="0.001" className={`input ${operationErrors.quantity ? 'border-red-400' : ''}`} />
+            {operationErrors.quantity && <p className="form-error">{operationErrors.quantity.message}</p>}
+          </div>
+
+          {(operationType === 'receipt' || operationType === 'adjust') && (
+            <div>
+              <label className="label">Бирлик нархи</label>
+              <SumInput
+                value={operationForm.watch('unitCost') ?? ''}
+                onChange={(raw) => operationForm.setValue('unitCost', raw === '' ? '' : raw)}
+                placeholder="0"
+                className="input"
+              />
+            </div>
+          )}
+
+          {operationType === 'receipt' && (
+            <>
+              <div>
+                <label className="label">Ишлаб чиқарувчи</label>
+                <input {...operationForm.register('manufacturer')} className="input" placeholder="Материалдан автоматик тўлдирилади" />
+              </div>
+              <div>
+                <label className="label">Марка</label>
+                <input {...operationForm.register('brand')} className="input" placeholder="Материалдан автоматик тўлдирилади" />
+              </div>
+              <div>
+                <label className="label">Омбор жойлашуви</label>
+                <input {...operationForm.register('location')} className="input" placeholder="Масалан, А-4 секция" />
+              </div>
+              <div>
+                <label className="label">Мин. қолдиқ</label>
+                <input {...operationForm.register('minStock')} type="number" min="0" className="input" />
+              </div>
+              <div>
+                <label className="label">Етказиб берувчи</label>
+                <input {...operationForm.register('supplierName')} className="input" placeholder="OOO Beton Trade" />
+              </div>
+              <div>
+                <label className="label">Юк хати рақами</label>
+                <input {...operationForm.register('invoiceNumber')} className="input" placeholder="INV-2026-001" />
+              </div>
+              <div>
+                <label className="label">Партия рақами</label>
+                <input {...operationForm.register('batchNumber')} className="input" placeholder="BATCH-01" />
+              </div>
+            </>
+          )}
+
+          {operationType === 'transfer' && (
+            <div className="md:col-span-2">
+              <label className="label">Қайси омборга *</label>
+              <select {...operationForm.register('toWarehouseId', { required: 'Қайси омборга кўчиришни танланг' })} className={`input ${operationErrors.toWarehouseId ? 'border-red-400' : ''}`}>
+                <option value="">Омборни танланг</option>
+                {warehouseOptions.map((item) => (
+                  <option key={item._id} value={item._id}>{item.name}</option>
+                ))}
+              </select>
+              {operationErrors.toWarehouseId && <p className="form-error">{operationErrors.toWarehouseId.message}</p>}
+            </div>
+          )}
+
+          {(operationType === 'issue' || operationType === 'receipt') && (
+            <>
+              <div>
+                <label className="label">Лойиҳа</label>
+                <select {...operationForm.register('projectId')} className="input">
+                  <option value="">Танланмаган</option>
+                  {projects.map((item) => <option key={item._id} value={item._id}>{item.name}</option>)}
+                </select>
+              </div>
+              <div>
+                <label className="label">Босқич</label>
+                <select {...operationForm.register('stageId')} className="input">
+                  <option value="">Танланмаган</option>
+                  {stageOptions.map((item) => <option key={item._id} value={item._id}>{item.name}</option>)}
+                </select>
+              </div>
+            </>
+          )}
+
+          {(operationType === 'writeoff' || operationType === 'adjust') && (
+            <div className="md:col-span-2">
+              <label className="label">Сабаб *</label>
+              <select {...operationForm.register('reasonCode', { required: 'Сабабни танланг' })} className={`input ${operationErrors.reasonCode ? 'border-red-400' : ''}`}>
+                <option value="">Сабабни танланг</option>
+                {WRITE_OFF_REASONS.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}
+              </select>
+              {operationErrors.reasonCode && <p className="form-error">{operationErrors.reasonCode.message}</p>}
+            </div>
+          )}
+
+          <div className="md:col-span-2">
+            <label className="label">Изоҳ</label>
+            <textarea {...operationForm.register('notes')} className="input" rows={3} placeholder="Нима қилингани ҳақида қисқача изоҳ" />
+          </div>
+        </div>
+      </Modal>
+
+      <Modal
+        isOpen={showStockEditModal}
+        onClose={() => { setShowStockEditModal(false); setEditingStock(null); }}
+        title="Омбор позициясини ўзгартириш"
+        footer={(
+          <>
+            <Button variant="secondary" onClick={() => { setShowStockEditModal(false); setEditingStock(null); }}>Бекор қилиш</Button>
+            <Button loading={stockEditMut.isPending} onClick={submitStockEdit}>Сақлаш</Button>
+          </>
+        )}
+      >
+        <div className="space-y-4">
+          <div>
+            <label className="label">Ишлаб чиқарувчи</label>
+            <input {...stockEditForm.register('manufacturer')} className="input" />
+          </div>
+          <div>
+            <label className="label">Марка</label>
+            <input {...stockEditForm.register('brand')} className="input" />
+          </div>
+          <div>
+            <label className="label">Омбор жойлашуви</label>
+            <input {...stockEditForm.register('location')} className="input" />
+          </div>
+          <div>
+            <label className="label">Мин. қолдиқ</label>
+            <input {...stockEditForm.register('minStock', { valueAsNumber: true, min: { value: 0, message: 'Мин. қолдиқ манфий бўлмасин' } })} type="number" min="0" className={`input ${stockEditErrors.minStock ? 'border-red-400' : ''}`} />
+            {stockEditErrors.minStock && <p className="form-error">{stockEditErrors.minStock.message}</p>}
+          </div>
+        </div>
+      </Modal>
+    </PageWrapper>
+  );
+}

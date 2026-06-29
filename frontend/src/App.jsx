@@ -1,0 +1,299 @@
+import { lazy, useEffect, useRef, useState, useTransition, Component } from 'react';
+import { Routes, Route, Navigate, useLocation } from 'react-router-dom';
+import { useAuthStore } from './store/authStore';
+import { Layout } from './components/layout/Layout';
+import { PageLoader } from './components/common/Spinner';
+import api from './api';
+import { useQueryClient } from '@tanstack/react-query';
+
+import Login from './pages/auth/Login';
+import Register from './pages/auth/Register';
+import Upgrade from './pages/upgrade/Upgrade';
+
+import Users from './pages/users/Users';
+import Settings from './pages/settings/Settings';
+import Tenants from './pages/tenants/Tenants';
+import SuperAdmin from './pages/super-admin/SuperAdmin';
+import Notifications from './pages/notifications/Notifications';
+import Profile from './pages/profile/Profile';
+
+const Dashboard = lazy(() => import('./pages/dashboard/Dashboard'));
+const Projects = lazy(() => import('./pages/projects/Projects'));
+const ProjectDetail = lazy(() => import('./pages/projects/ProjectDetail'));
+const SalesProjects = lazy(() => import('./pages/sales-projects/SalesProjects'));
+const SalesProjectDetail = lazy(() => import('./pages/sales-projects/SalesProjectDetail'));
+const Stages = lazy(() => import('./pages/stages/Stages'));
+const Warehouse = lazy(() => import('./pages/warehouse/Warehouse'));
+const Materials = lazy(() => import('./pages/materials/Materials'));
+const Apartments = lazy(() => import('./pages/apartments/Apartments'));
+const SalesApartments = lazy(() => import('./pages/sales-apartments/SalesApartments'));
+const Clients = lazy(() => import('./pages/clients/Clients'));
+const SalesClients = lazy(() => import('./pages/sales-clients/SalesClients'));
+const Sales = lazy(() => import('./pages/sales/Sales'));
+const SaleDetail = lazy(() => import('./pages/sales/SaleDetail'));
+const DepartmentSales = lazy(() => import('./pages/department-sales/DepartmentSales'));
+const DepartmentSaleDetail = lazy(() => import('./pages/department-sales/DepartmentSaleDetail'));
+const Workers = lazy(() => import('./pages/workers/Workers'));
+const Equipment = lazy(() => import('./pages/equipment/Equipment'));
+const Finance = lazy(() => import('./pages/finance/Finance'));
+const Reports = lazy(() => import('./pages/reports/Reports'));
+const Suppliers = lazy(() => import('./pages/suppliers/Suppliers'));
+const Purchases = lazy(() => import('./pages/purchases/Purchases'));
+const InventoryPage = lazy(() => import('./pages/inventory/Inventory'));
+const WarehouseAnalytics = lazy(() => import('./pages/warehouse-analytics/WarehouseAnalytics'));
+const PromoCodes = lazy(() => import('./pages/promo-codes/PromoCodes'));
+const SalesPromoCodes = lazy(() => import('./pages/sales-promo-codes/SalesPromoCodes'));
+const SalesDashboard = lazy(() => import('./pages/sales-dashboard/SalesDashboard'));
+const Smeta = lazy(() => import('./pages/smeta/Smeta'));
+const FloorSmeta = lazy(() => import('./pages/smeta/FloorSmeta'));
+const HRM = lazy(() => import('./pages/hrm/HRM'));
+const Cashier = lazy(() => import('./pages/cashier/Cashier'));
+const Debts = lazy(() => import('./pages/debts/Debts'));
+const Debtledger = lazy(() => import('./pages/debts/Debtledger'));
+const ExchangeRates = lazy(() => import('./pages/exchange-rates/ExchangeRates'));
+const CrmTasks = lazy(() => import('./pages/crm-tasks/CrmTasks'));
+const SalesCrmTasks = lazy(() => import('./pages/sales-crm-tasks/SalesCrmTasks'));
+const ContractTemplates = lazy(() => import('./pages/contract-templates/ContractTemplates'));
+
+const RELOAD_FLAG = 'chunk_reload_v1';
+
+class ChunkErrorBoundary extends Component {
+  state = { hasError: false, reloaded: false };
+
+  static getDerivedStateFromError(error) {
+    const isChunkError =
+      error?.name === 'ChunkLoadError' ||
+      /Loading chunk \d+ failed/i.test(error?.message || '') ||
+      /Loading CSS chunk \d+ failed/i.test(error?.message || '');
+
+    if (isChunkError) {
+      const alreadyReloaded = sessionStorage.getItem(RELOAD_FLAG) === '1';
+      if (!alreadyReloaded) {
+        sessionStorage.setItem(RELOAD_FLAG, '1');
+        window.location.reload();
+        return { hasError: true, reloaded: true };
+      }
+      sessionStorage.removeItem(RELOAD_FLAG);
+      return { hasError: true, reloaded: false };
+    }
+    return { hasError: true, reloaded: false };
+  }
+
+  render() {
+    if (this.state.hasError && !this.state.reloaded) {
+      return (
+        <div className="min-h-screen flex items-center justify-center bg-slate-50">
+          <div className="text-center space-y-4 p-8">
+            <p className="text-slate-600 font-medium">Саҳифани юклашда хатолик юз берди</p>
+            <button
+              onClick={() => { sessionStorage.removeItem(RELOAD_FLAG); window.location.reload(); }}
+              className="px-4 py-2 bg-blue-600 text-white rounded-lg text-sm font-medium hover:bg-blue-700 transition-colors"
+            >
+              Қайта юклаш
+            </button>
+          </div>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
+
+function Private({ children }) {
+  const ok = useAuthStore(s => s.isAuthenticated);
+  const isAuthLoading = useAuthStore(s => s.isAuthLoading);
+  const hasHydrated = useAuthStore(s => s.hasHydrated);
+
+  if (!hasHydrated || isAuthLoading) return <PageLoader />;
+  return ok ? children : <Navigate to="/login" replace />;
+}
+
+function Public({ children }) {
+  const ok = useAuthStore(s => s.isAuthenticated);
+  const isAuthLoading = useAuthStore(s => s.isAuthLoading);
+  const hasHydrated = useAuthStore(s => s.hasHydrated);
+
+  if (!hasHydrated || isAuthLoading) return <PageLoader />;
+  return !ok ? children : <Navigate to="/dashboard" replace />;
+}
+
+function TrialGate({ children }) {
+  const isTrialExpired = useAuthStore(s => s.isTrialExpired());
+  if (isTrialExpired) return <Navigate to="/upgrade" replace />;
+  return children;
+}
+
+function RoleGate({ roles, children }) {
+  const userRole = useAuthStore(s => s.user?.role);
+  if (!roles.includes(userRole)) return <Navigate to="/dashboard" replace />;
+  return children;
+}
+
+function PageLoadOverlay({ isPending }) {
+  const [show, setShow]   = useState(false);
+  const [fading, setFading] = useState(false);
+  const showRef  = useRef(null);
+  const fadeRef  = useRef(null);
+
+  useEffect(() => {
+    if (isPending) {
+      clearTimeout(fadeRef.current);
+      setFading(false);
+      showRef.current = setTimeout(() => setShow(true), 80);
+    } else {
+      clearTimeout(showRef.current);
+      if (show) {
+        setFading(true);
+        fadeRef.current = setTimeout(() => { setShow(false); setFading(false); }, 350);
+      }
+    }
+    return () => { clearTimeout(showRef.current); clearTimeout(fadeRef.current); };
+  }, [isPending, show]);
+
+  if (!show) return null;
+
+  return (
+    <div
+      className="fixed inset-0 z-9998 flex flex-col items-center justify-center bg-white"
+      style={{ opacity: fading ? 0 : 1, transition: 'opacity 350ms ease' }}
+    >
+      <div className="h-8 w-8 animate-spin rounded-full border-[3px] border-blue-500 border-t-transparent" />
+      <span className="mt-3 text-sm font-medium text-slate-400">Yuklanmoqda…</span>
+    </div>
+  );
+}
+
+function TransitionRoutes({ children }) {
+  const location = useLocation();
+  const [displayLocation, setDisplayLocation] = useState(location);
+  const [isPending, startTransition] = useTransition();
+
+  useEffect(() => {
+    startTransition(() => setDisplayLocation(location));
+  }, [location.key]);
+
+  return (
+    <>
+      <Routes location={displayLocation}>
+        {children}
+      </Routes>
+      <PageLoadOverlay isPending={isPending} />
+    </>
+  );
+}
+
+export default function App() {
+  const queryClient = useQueryClient();
+  const accessToken = useAuthStore(s => s.accessToken);
+  const user = useAuthStore(s => s.user);
+  const hasHydrated = useAuthStore(s => s.hasHydrated);
+  const isAuthLoading = useAuthStore(s => s.isAuthLoading);
+  const setProfile = useAuthStore(s => s.setProfile);
+  const finishAuthCheck = useAuthStore(s => s.finishAuthCheck);
+  const logout = useAuthStore(s => s.logout);
+  const previousSessionRef = useRef(null);
+
+  useEffect(() => {
+    const currentSession = user?._id || accessToken || null;
+    const previousSession = previousSessionRef.current;
+
+    if (previousSession !== null && previousSession !== currentSession) {
+      queryClient.clear();
+    }
+
+    previousSessionRef.current = currentSession;
+  }, [accessToken, queryClient, user?._id]);
+
+  useEffect(() => {
+    if (!hasHydrated) return;
+
+    if (!accessToken) {
+      finishAuthCheck();
+      return;
+    }
+
+    if (user) {
+      if (isAuthLoading) finishAuthCheck();
+      return;
+    }
+
+    let cancelled = false;
+
+    (async () => {
+      try {
+        const res = await api.get('/users/me');
+        if (cancelled) return;
+        setProfile(res.data.user, res.data.tenant);
+      } catch {
+        if (cancelled) return;
+        logout();
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [accessToken, finishAuthCheck, hasHydrated, isAuthLoading, logout, setProfile, user]);
+
+  return (
+    <ChunkErrorBoundary>
+    <TransitionRoutes>
+      <Route path="/login" element={<Public><Login /></Public>} />
+      <Route path="/register" element={<Public><Register /></Public>} />
+      <Route path="/upgrade" element={<Private><Upgrade /></Private>} />
+
+      <Route path="/" element={<Private><TrialGate><Layout /></TrialGate></Private>}>
+        <Route index element={<Navigate to="/dashboard" replace />} />
+        <Route path="dashboard" element={<Dashboard />} />
+        <Route path="projects" element={<Projects />} />
+        <Route path="projects/:id" element={<ProjectDetail />} />
+        <Route path="sales-department/projects" element={<RoleGate roles={['admin']}><SalesProjects /></RoleGate>} />
+        <Route path="sales-department/projects/:id" element={<RoleGate roles={['admin']}><SalesProjectDetail /></RoleGate>} />
+        <Route path="stages" element={<Stages />} />
+        <Route path="smeta" element={<Smeta />} />
+        <Route path="floor-smeta" element={<FloorSmeta />} />
+        <Route path="warehouse" element={<Warehouse />} />
+        <Route path="materials" element={<Materials />} />
+        <Route path="apartments" element={<Apartments />} />
+        <Route path="sales-department/apartments" element={<SalesApartments />} />
+        <Route path="clients" element={<Clients />} />
+        <Route path="sales-department/clients" element={<SalesClients />} />
+        <Route path="sales" element={<Sales />} />
+        <Route path="sales/:id" element={<SaleDetail />} />
+        <Route path="sales-department/sales" element={<DepartmentSales />} />
+        <Route path="sales-department/sales/:id" element={<DepartmentSaleDetail />} />
+        <Route path="promo-codes" element={<PromoCodes />} />
+        <Route path="sales-department/dashboard" element={<SalesDashboard />} />
+        <Route path="sales-department/promo-codes" element={<SalesPromoCodes />} />
+        <Route path="workers" element={<Workers />} />
+        <Route path="equipment" element={<Equipment />} />
+        <Route path="finance" element={<Finance />} />
+        <Route path="cashier" element={<Cashier />} />
+        <Route path="debts" element={<Debts />} />
+        <Route path="debt-ledger" element={<Debtledger />} />
+        <Route path="exchange-rates" element={<ExchangeRates />} />
+        <Route path="crm-tasks" element={<CrmTasks />} />
+        <Route path="sales-department/crm-tasks" element={<SalesCrmTasks />} />
+        <Route
+          path="sales-department/contract-templates"
+          element={<RoleGate roles={['admin', 'super_admin']}><ContractTemplates /></RoleGate>}
+        />
+        <Route path="reports" element={<Reports />} />
+        <Route path="users" element={<Users />} />
+        <Route path="notifications" element={<Notifications />} />
+        <Route path="settings" element={<Settings />} />
+        <Route path="tenants" element={<Tenants />} />
+        <Route path="super-admin" element={<SuperAdmin />} />
+        <Route path="suppliers" element={<Suppliers />} />
+        <Route path="purchases" element={<Purchases />} />
+        <Route path="inventory" element={<InventoryPage />} />
+        <Route path="warehouse-analytics" element={<WarehouseAnalytics />} />
+        <Route path="profile" element={<Profile />} />
+        <Route path="hrm/*" element={<HRM />} />
+      </Route>
+
+      <Route path="*" element={<Navigate to="/dashboard" replace />} />
+    </TransitionRoutes>
+    </ChunkErrorBoundary>
+  );
+}

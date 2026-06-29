@@ -1,0 +1,670 @@
+const express = require('express');
+const router = express.Router();
+const mongoose = require('mongoose');
+const { authenticate, checkPermission } = require('../middleware/auth');
+const Warehouse = require('../models/Warehouse');
+const WarehouseStock = require('../models/WarehouseStock');
+const StockMovement = require('../models/StockMovement');
+const Material = require('../models/Material');
+const Project = require('../models/Project');
+const Stage = require('../models/Stage');
+const User = require('../models/User');
+const { success, created, paginated, notFound, error } = require('../utils/response');
+const { createWarehouseNotifications } = require('../utils/warehouseNotifications');
+
+router.use(authenticate);
+
+const MOVEMENT_TYPES = ['receipt', 'issue', 'transfer', 'adjustment', 'writeoff'];
+
+function isObjectId(value) {
+  return mongoose.Types.ObjectId.isValid(value);
+}
+
+function normalizeNumber(value, fallback = 0) {
+  const num = Number(value);
+  return Number.isFinite(num) ? num : fallback;
+}
+
+async function getAccessibleWarehouseFilter(req) {
+  const filter = { tenantId: req.tenantId, isActive: true };
+  if (['storekeeper', 'foreman'].includes(req.user.role) && Array.isArray(req.user.assignedWarehouses) && req.user.assignedWarehouses.length) {
+    filter._id = { $in: req.user.assignedWarehouses };
+  }
+  return filter;
+}
+
+async function ensureWarehouseAccess(req, warehouseId) {
+  const filter = await getAccessibleWarehouseFilter(req);
+  const warehouse = await Warehouse.findOne({ ...filter, _id: warehouseId }).populate('manager', 'firstName lastName');
+  return warehouse;
+}
+
+async function syncMaterialAggregate(tenantId, materialId) {
+  const stocks = await WarehouseStock.find({ tenantId, materialId, isActive: true }).select('currentStock currentCost lastPurchasePrice brand manufacturer');
+  const totalStock = stocks.reduce((sum, item) => sum + (item.currentStock || 0), 0);
+  const totalValue = stocks.reduce((sum, item) => sum + ((item.currentStock || 0) * (item.currentCost || 0)), 0);
+  const weightedCost = totalStock > 0 ? totalValue / totalStock : 0;
+  const latest = stocks[stocks.length - 1];
+
+  await Material.findOneAndUpdate(
+    { _id: materialId, tenantId },
+    {
+      currentStock: totalStock,
+      currentCost: weightedCost,
+      ...(latest?.lastPurchasePrice ? { lastPurchasePrice: latest.lastPurchasePrice } : {}),
+      ...(latest?.brand ? { brand: latest.brand } : {}),
+      ...(latest?.manufacturer ? { manufacturer: latest.manufacturer } : {}),
+    }
+  );
+}
+
+async function getOrCreateWarehouseStock({ tenantId, warehouseId, material, payload, userId }) {
+  let stock = await WarehouseStock.findOne({ tenantId, warehouseId, materialId: material._id });
+  if (stock) return stock;
+
+  stock = await WarehouseStock.create({
+    tenantId,
+    warehouseId,
+    materialId: material._id,
+    name: material.name,
+    sku: payload.sku || material.sku,
+    category: payload.category || material.category,
+    unit: payload.unit || material.unit,
+    brand: payload.brand || material.brand,
+    manufacturer: payload.manufacturer || material.manufacturer,
+    description: payload.description || material.description,
+    location: payload.location || material.location,
+    minStock: normalizeNumber(payload.minStock, material.minStock || 0),
+    currentStock: 0,
+    currentCost: normalizeNumber(payload.unitCost, material.currentCost || 0),
+    lastPurchasePrice: normalizeNumber(payload.unitCost, material.lastPurchasePrice || 0),
+    createdBy: userId,
+    updatedBy: userId,
+  });
+
+  return stock;
+}
+
+function buildMovementSnapshot(stock, material, payload = {}) {
+  return {
+    name: payload.name || stock?.name || material.name,
+    sku: payload.sku || stock?.sku || material.sku,
+    unit: payload.unit || stock?.unit || material.unit,
+    category: payload.category || stock?.category || material.category,
+    brand: payload.brand || stock?.brand || material.brand,
+    manufacturer: payload.manufacturer || stock?.manufacturer || material.manufacturer,
+  };
+}
+
+router.get('/reference-data', checkPermission('warehouse', 'view'), async (req, res, next) => {
+  try {
+    const warehouseFilter = await getAccessibleWarehouseFilter(req);
+    const [materials, warehouses, projects, stages, users] = await Promise.all([
+      Material.find({ tenantId: req.tenantId, isActive: true }).select('name sku unit category brand manufacturer minStock').sort({ name: 1 }).limit(300),
+      Warehouse.find(warehouseFilter).select('name type').sort({ name: 1 }),
+      Project.find({ tenantId: req.tenantId, isActive: true }).select('name').sort({ name: 1 }).limit(200),
+      Stage.find({ tenantId: req.tenantId }).select('name projectId').sort({ name: 1 }).limit(300),
+      User.find({ tenantId: req.tenantId, isActive: true, role: { $in: ['storekeeper', 'foreman', 'admin', 'super_admin'] } }).select('firstName lastName role').sort({ firstName: 1 }).limit(100),
+    ]);
+
+    return success(res, { materials, warehouses, projects, stages, users });
+  } catch (err) { next(err); }
+});
+
+router.get('/', checkPermission('warehouse', 'view'), async (req, res, next) => {
+  try {
+    const { page = 1, limit = 20 } = req.query;
+    const filter = await getAccessibleWarehouseFilter(req);
+    const [warehouses, total] = await Promise.all([
+      Warehouse.find(filter)
+        .populate('manager', 'firstName lastName')
+        .sort({ name: 1 })
+        .skip((page - 1) * limit)
+        .limit(parseInt(limit, 10)),
+      Warehouse.countDocuments(filter),
+    ]);
+
+    const warehouseIds = warehouses.map((item) => item._id);
+    const stockStats = await WarehouseStock.aggregate([
+      { $match: { tenantId: req.tenantId, warehouseId: { $in: warehouseIds }, isActive: true } },
+      {
+        $group: {
+          _id: '$warehouseId',
+          totalItems: { $sum: 1 },
+          totalQuantity: { $sum: '$currentStock' },
+          totalValue: { $sum: { $multiply: ['$currentStock', '$currentCost'] } },
+          lowStockCount: {
+            $sum: {
+              $cond: [{ $lte: ['$currentStock', '$minStock'] }, 1, 0],
+            },
+          },
+        },
+      },
+    ]);
+
+    const statsMap = new Map(stockStats.map((item) => [item._id.toString(), item]));
+    const data = warehouses.map((warehouse) => ({
+      ...warehouse.toObject(),
+      stats: statsMap.get(warehouse._id.toString()) || {
+        totalItems: 0,
+        totalQuantity: 0,
+        totalValue: 0,
+        lowStockCount: 0,
+      },
+    }));
+
+    return paginated(res, data, total, page, limit);
+  } catch (err) { next(err); }
+});
+
+router.post('/', checkPermission('warehouse', 'create'), async (req, res, next) => {
+  try {
+    const warehouse = new Warehouse({ ...req.body, tenantId: req.tenantId, createdBy: req.user._id });
+    await warehouse.save();
+    return created(res, warehouse);
+  } catch (err) { next(err); }
+});
+
+router.get('/:id', checkPermission('warehouse', 'view'), async (req, res, next) => {
+  try {
+    const warehouse = await ensureWarehouseAccess(req, req.params.id);
+    if (!warehouse) return notFound(res);
+    return success(res, warehouse);
+  } catch (err) { next(err); }
+});
+
+router.put('/:id', checkPermission('warehouse', 'edit'), async (req, res, next) => {
+  try {
+    const accessible = await ensureWarehouseAccess(req, req.params.id);
+    if (!accessible) return notFound(res);
+
+    const warehouse = await Warehouse.findOneAndUpdate(
+      { _id: req.params.id, tenantId: req.tenantId },
+      req.body,
+      { new: true }
+    );
+
+    await createWarehouseNotifications({
+      tenantId: req.tenantId,
+      actor: req.user,
+      warehouse,
+      operation: 'update',
+      materialName: warehouse.name,
+      notes: 'Warehouse details updated',
+    });
+
+    return success(res, warehouse);
+  } catch (err) { next(err); }
+});
+
+router.delete('/:id', checkPermission('warehouse', 'edit'), async (req, res, next) => {
+  try {
+    const accessible = await ensureWarehouseAccess(req, req.params.id);
+    if (!accessible) return notFound(res);
+
+    const warehouse = await Warehouse.findOneAndUpdate(
+      { _id: req.params.id, tenantId: req.tenantId },
+      { isActive: false },
+      { new: true }
+    );
+    if (!warehouse) return notFound(res);
+    return success(res, null, 'Deleted');
+  } catch (err) { next(err); }
+});
+
+router.get('/:id/stock', checkPermission('warehouse', 'view'), async (req, res, next) => {
+  try {
+    const warehouse = await ensureWarehouseAccess(req, req.params.id);
+    if (!warehouse) return notFound(res);
+
+    const { search, lowStock } = req.query;
+    const filter = { tenantId: req.tenantId, warehouseId: req.params.id, isActive: true };
+    if (search) {
+      filter.$or = [
+        { name: { $regex: search, $options: 'i' } },
+        { sku: { $regex: search, $options: 'i' } },
+        { brand: { $regex: search, $options: 'i' } },
+        { manufacturer: { $regex: search, $options: 'i' } },
+      ];
+    }
+
+    const items = await WarehouseStock.find(filter).sort({ name: 1 });
+    const data = items.map((item) => {
+      const row = item.toObject();
+      return {
+        ...row,
+        isLow: row.currentStock <= row.minStock,
+        stockValue: row.currentStock * row.currentCost,
+      };
+    });
+
+    return success(res, lowStock === 'true' ? data.filter((item) => item.isLow) : data);
+  } catch (err) { next(err); }
+});
+
+router.put('/:id/stock/:stockId', checkPermission('warehouse', 'edit'), async (req, res, next) => {
+  try {
+    const warehouse = await ensureWarehouseAccess(req, req.params.id);
+    if (!warehouse) return notFound(res);
+
+    const stock = await WarehouseStock.findOneAndUpdate(
+      { _id: req.params.stockId, warehouseId: req.params.id, tenantId: req.tenantId },
+      {
+        ...req.body,
+        updatedBy: req.user._id,
+      },
+      { new: true }
+    );
+
+    if (!stock) return notFound(res, 'Warehouse stock item not found');
+    await syncMaterialAggregate(req.tenantId, stock.materialId);
+    return success(res, stock, 'Stock item updated');
+  } catch (err) { next(err); }
+});
+
+router.get('/:id/movements', checkPermission('warehouse', 'view'), async (req, res, next) => {
+  try {
+    const warehouse = await ensureWarehouseAccess(req, req.params.id);
+    if (!warehouse) return notFound(res);
+
+    const { page = 1, limit = 50, type, materialId } = req.query;
+    const filter = {
+      tenantId: req.tenantId,
+      $or: [{ warehouseId: req.params.id }, { toWarehouseId: req.params.id }],
+    };
+    if (type && MOVEMENT_TYPES.includes(type)) filter.type = type;
+    if (materialId) filter.materialId = materialId;
+
+    const [data, total] = await Promise.all([
+      StockMovement.find(filter)
+        .populate('materialId', 'name sku unit brand manufacturer')
+        .populate('createdBy', 'firstName lastName role')
+        .populate('warehouseId', 'name')
+        .populate('toWarehouseId', 'name')
+        .populate('projectId', 'name')
+        .populate('stageId', 'name')
+        .sort({ createdAt: -1 })
+        .skip((page - 1) * limit)
+        .limit(Number(limit)),
+      StockMovement.countDocuments(filter),
+    ]);
+
+    return paginated(res, data, total, page, limit);
+  } catch (err) { next(err); }
+});
+
+async function validateMaterialAndWarehouse(req, warehouseId, materialId) {
+  const [warehouse, material] = await Promise.all([
+    ensureWarehouseAccess(req, warehouseId),
+    Material.findOne({ _id: materialId, tenantId: req.tenantId, isActive: true }),
+  ]);
+
+  return { warehouse, material };
+}
+
+router.post('/:id/receipt', checkPermission('warehouse', 'edit'), async (req, res, next) => {
+  try {
+    const {
+      materialId, quantity, unitCost, batchNumber, invoiceNumber, supplierId, supplierName,
+      projectId, stageId, notes, brand, manufacturer, location, minStock,
+    } = req.body;
+
+    const qty = normalizeNumber(quantity);
+    const cost = normalizeNumber(unitCost);
+    if (!isObjectId(materialId)) return error(res, 'Valid materialId is required', 400);
+    if (qty <= 0) return error(res, 'Quantity must be greater than 0', 400);
+
+    const { warehouse, material } = await validateMaterialAndWarehouse(req, req.params.id, materialId);
+    if (!warehouse) return notFound(res, 'Warehouse not found');
+    if (!material) return notFound(res, 'Material not found');
+
+    const stock = await getOrCreateWarehouseStock({ tenantId: req.tenantId, warehouseId: warehouse._id, material, payload: req.body, userId: req.user._id });
+    const stockBefore = stock.currentStock;
+    const stockAfter = stockBefore + qty;
+    const totalCost = qty * cost;
+    const nextAverageCost = stockAfter > 0
+      ? ((stock.currentCost || 0) * stockBefore + cost * qty) / stockAfter
+      : cost;
+
+    stock.currentStock = stockAfter;
+    stock.currentCost = nextAverageCost;
+    stock.lastPurchasePrice = cost;
+    stock.totalReceived += qty;
+    stock.lastMovementAt = new Date();
+    stock.updatedBy = req.user._id;
+    if (brand) stock.brand = brand;
+    if (manufacturer) stock.manufacturer = manufacturer;
+    if (location) stock.location = location;
+    if (minStock != null) stock.minStock = normalizeNumber(minStock, stock.minStock);
+    await stock.save();
+
+    if (brand || manufacturer) {
+      await Material.findByIdAndUpdate(materialId, {
+        ...(brand ? { brand } : {}),
+        ...(manufacturer ? { manufacturer } : {}),
+      });
+    }
+
+    const movement = await StockMovement.create({
+      tenantId: req.tenantId,
+      materialId,
+      warehouseId: warehouse._id,
+      type: 'receipt',
+      quantity: qty,
+      unitCost: cost,
+      totalCost,
+      stockBefore,
+      stockAfter,
+      batchNumber,
+      invoiceNumber,
+      supplierId,
+      supplierName,
+      projectId,
+      stageId,
+      actionLabel: 'Приход',
+      actorRole: req.user.role,
+      notes,
+      materialSnapshot: buildMovementSnapshot(stock, material, req.body),
+      approvedBy: req.user._id,
+      approvedAt: new Date(),
+      createdBy: req.user._id,
+    });
+
+    await syncMaterialAggregate(req.tenantId, materialId);
+    await createWarehouseNotifications({
+      tenantId: req.tenantId,
+      actor: req.user,
+      warehouse,
+      operation: 'receipt',
+      materialName: stock.name,
+      quantity: qty,
+      unit: stock.unit,
+      notes,
+      movementId: movement._id,
+      materialId,
+    });
+
+    return created(res, movement, 'Приход сохранен');
+  } catch (err) { next(err); }
+});
+
+router.post('/:id/issue', checkPermission('warehouse', 'edit'), async (req, res, next) => {
+  try {
+    const { materialId, quantity, projectId, stageId, notes } = req.body;
+    const qty = normalizeNumber(quantity);
+    if (!isObjectId(materialId)) return error(res, 'Valid materialId is required', 400);
+    if (qty <= 0) return error(res, 'Quantity must be greater than 0', 400);
+
+    const { warehouse, material } = await validateMaterialAndWarehouse(req, req.params.id, materialId);
+    if (!warehouse) return notFound(res, 'Warehouse not found');
+    if (!material) return notFound(res, 'Material not found');
+
+    const stock = await WarehouseStock.findOne({ tenantId: req.tenantId, warehouseId: warehouse._id, materialId });
+    if (!stock) return notFound(res, 'Warehouse stock item not found');
+    if (stock.currentStock < qty) return error(res, `Not enough stock. Available: ${stock.currentStock}`, 400);
+
+    const stockBefore = stock.currentStock;
+    const stockAfter = stockBefore - qty;
+    stock.currentStock = stockAfter;
+    stock.totalIssued += qty;
+    stock.lastMovementAt = new Date();
+    stock.updatedBy = req.user._id;
+    await stock.save();
+
+    const movement = await StockMovement.create({
+      tenantId: req.tenantId,
+      materialId,
+      warehouseId: warehouse._id,
+      type: 'issue',
+      quantity: qty,
+      unitCost: stock.currentCost,
+      totalCost: qty * stock.currentCost,
+      stockBefore,
+      stockAfter,
+      projectId,
+      stageId,
+      actionLabel: 'Расход',
+      actorRole: req.user.role,
+      notes,
+      materialSnapshot: buildMovementSnapshot(stock, material, req.body),
+      approvedBy: req.user._id,
+      approvedAt: new Date(),
+      createdBy: req.user._id,
+    });
+
+    await syncMaterialAggregate(req.tenantId, materialId);
+    await createWarehouseNotifications({
+      tenantId: req.tenantId,
+      actor: req.user,
+      warehouse,
+      operation: 'issue',
+      materialName: stock.name,
+      quantity: qty,
+      unit: stock.unit,
+      notes,
+      movementId: movement._id,
+      materialId,
+    });
+
+    return created(res, movement, 'Расход сохранен');
+  } catch (err) { next(err); }
+});
+
+router.post('/:id/transfer', checkPermission('warehouse', 'edit'), async (req, res, next) => {
+  try {
+    const { materialId, quantity, toWarehouseId, notes } = req.body;
+    const qty = normalizeNumber(quantity);
+    if (!isObjectId(materialId) || !isObjectId(toWarehouseId)) return error(res, 'Valid materialId and toWarehouseId are required', 400);
+    if (req.params.id === toWarehouseId) return error(res, 'Source and target warehouses must be different', 400);
+    if (qty <= 0) return error(res, 'Quantity must be greater than 0', 400);
+
+    const { warehouse: sourceWarehouse, material } = await validateMaterialAndWarehouse(req, req.params.id, materialId);
+    const targetWarehouse = await ensureWarehouseAccess(req, toWarehouseId);
+    if (!sourceWarehouse || !targetWarehouse) return notFound(res, 'Warehouse not found');
+    if (!material) return notFound(res, 'Material not found');
+
+    const sourceStock = await WarehouseStock.findOne({ tenantId: req.tenantId, warehouseId: sourceWarehouse._id, materialId });
+    if (!sourceStock) return notFound(res, 'Source warehouse stock item not found');
+    if (sourceStock.currentStock < qty) return error(res, `Not enough stock. Available: ${sourceStock.currentStock}`, 400);
+
+    const targetStock = await getOrCreateWarehouseStock({
+      tenantId: req.tenantId,
+      warehouseId: targetWarehouse._id,
+      material,
+      payload: {
+        brand: sourceStock.brand,
+        manufacturer: sourceStock.manufacturer,
+        location: sourceStock.location,
+        minStock: sourceStock.minStock,
+        unitCost: sourceStock.currentCost,
+      },
+      userId: req.user._id,
+    });
+
+    const stockBefore = sourceStock.currentStock;
+    const stockAfter = stockBefore - qty;
+    const targetStockBefore = targetStock.currentStock;
+    const targetStockAfter = targetStockBefore + qty;
+
+    sourceStock.currentStock = stockAfter;
+    sourceStock.totalTransferredOut += qty;
+    sourceStock.lastMovementAt = new Date();
+    sourceStock.updatedBy = req.user._id;
+    await sourceStock.save();
+
+    const targetAverageCost = targetStockAfter > 0
+      ? ((targetStock.currentCost || 0) * targetStockBefore + (sourceStock.currentCost || 0) * qty) / targetStockAfter
+      : sourceStock.currentCost;
+
+    targetStock.currentStock = targetStockAfter;
+    targetStock.currentCost = targetAverageCost;
+    targetStock.totalTransferredIn += qty;
+    targetStock.lastMovementAt = new Date();
+    targetStock.updatedBy = req.user._id;
+    await targetStock.save();
+
+    const movement = await StockMovement.create({
+      tenantId: req.tenantId,
+      materialId,
+      warehouseId: sourceWarehouse._id,
+      toWarehouseId: targetWarehouse._id,
+      type: 'transfer',
+      quantity: qty,
+      unitCost: sourceStock.currentCost,
+      totalCost: qty * sourceStock.currentCost,
+      stockBefore,
+      stockAfter,
+      targetStockBefore,
+      targetStockAfter,
+      actionLabel: 'Перенос',
+      actorRole: req.user.role,
+      notes,
+      materialSnapshot: buildMovementSnapshot(sourceStock, material, req.body),
+      approvedBy: req.user._id,
+      approvedAt: new Date(),
+      createdBy: req.user._id,
+    });
+
+    await syncMaterialAggregate(req.tenantId, materialId);
+    await createWarehouseNotifications({
+      tenantId: req.tenantId,
+      actor: req.user,
+      warehouse: sourceWarehouse,
+      targetWarehouse,
+      operation: 'transfer',
+      materialName: sourceStock.name,
+      quantity: qty,
+      unit: sourceStock.unit,
+      notes,
+      movementId: movement._id,
+      materialId,
+    });
+
+    return created(res, movement, 'Перенос сохранен');
+  } catch (err) { next(err); }
+});
+
+router.post('/:id/writeoff', checkPermission('warehouse', 'edit'), async (req, res, next) => {
+  try {
+    const { materialId, quantity, reasonCode, notes } = req.body;
+    const qty = normalizeNumber(quantity);
+    if (!isObjectId(materialId)) return error(res, 'Valid materialId is required', 400);
+    if (qty <= 0) return error(res, 'Quantity must be greater than 0', 400);
+    if (!reasonCode) return error(res, 'reasonCode is required', 400);
+
+    const { warehouse, material } = await validateMaterialAndWarehouse(req, req.params.id, materialId);
+    if (!warehouse) return notFound(res, 'Warehouse not found');
+    if (!material) return notFound(res, 'Material not found');
+
+    const stock = await WarehouseStock.findOne({ tenantId: req.tenantId, warehouseId: warehouse._id, materialId });
+    if (!stock) return notFound(res, 'Warehouse stock item not found');
+    if (stock.currentStock < qty) return error(res, `Not enough stock. Available: ${stock.currentStock}`, 400);
+
+    const stockBefore = stock.currentStock;
+    const stockAfter = stockBefore - qty;
+    stock.currentStock = stockAfter;
+    stock.totalWrittenOff += qty;
+    stock.lastMovementAt = new Date();
+    stock.updatedBy = req.user._id;
+    await stock.save();
+
+    const movement = await StockMovement.create({
+      tenantId: req.tenantId,
+      materialId,
+      warehouseId: warehouse._id,
+      type: 'writeoff',
+      quantity: qty,
+      unitCost: stock.currentCost,
+      totalCost: qty * stock.currentCost,
+      stockBefore,
+      stockAfter,
+      reasonCode,
+      actionLabel: 'Списание',
+      actorRole: req.user.role,
+      notes,
+      materialSnapshot: buildMovementSnapshot(stock, material, req.body),
+      approvedBy: req.user._id,
+      approvedAt: new Date(),
+      createdBy: req.user._id,
+    });
+
+    await syncMaterialAggregate(req.tenantId, materialId);
+    await createWarehouseNotifications({
+      tenantId: req.tenantId,
+      actor: req.user,
+      warehouse,
+      operation: 'writeoff',
+      materialName: stock.name,
+      quantity: qty,
+      unit: stock.unit,
+      notes,
+      reasonCode,
+      movementId: movement._id,
+      materialId,
+    });
+
+    return created(res, movement, 'Списание сохранено');
+  } catch (err) { next(err); }
+});
+
+router.post('/:id/adjust', checkPermission('warehouse', 'edit'), async (req, res, next) => {
+  try {
+    const { materialId, quantity, reasonCode, notes, unitCost } = req.body;
+    const targetQuantity = normalizeNumber(quantity, NaN);
+    if (!isObjectId(materialId)) return error(res, 'Valid materialId is required', 400);
+    if (!Number.isFinite(targetQuantity) || targetQuantity < 0) return error(res, 'Quantity must be 0 or greater', 400);
+
+    const { warehouse, material } = await validateMaterialAndWarehouse(req, req.params.id, materialId);
+    if (!warehouse) return notFound(res, 'Warehouse not found');
+    if (!material) return notFound(res, 'Material not found');
+
+    const stock = await getOrCreateWarehouseStock({ tenantId: req.tenantId, warehouseId: warehouse._id, material, payload: req.body, userId: req.user._id });
+    const stockBefore = stock.currentStock;
+    const stockAfter = targetQuantity;
+    stock.currentStock = stockAfter;
+    stock.totalAdjusted += Math.abs(stockAfter - stockBefore);
+    stock.lastMovementAt = new Date();
+    stock.updatedBy = req.user._id;
+    if (unitCost != null) stock.currentCost = normalizeNumber(unitCost, stock.currentCost);
+    await stock.save();
+
+    const movement = await StockMovement.create({
+      tenantId: req.tenantId,
+      materialId,
+      warehouseId: warehouse._id,
+      type: 'adjustment',
+      quantity: Math.abs(stockAfter - stockBefore),
+      unitCost: stock.currentCost,
+      totalCost: Math.abs(stockAfter - stockBefore) * stock.currentCost,
+      stockBefore,
+      stockAfter,
+      reasonCode,
+      actionLabel: 'Корректировка',
+      actorRole: req.user.role,
+      notes,
+      materialSnapshot: buildMovementSnapshot(stock, material, req.body),
+      approvedBy: req.user._id,
+      approvedAt: new Date(),
+      createdBy: req.user._id,
+    });
+
+    await syncMaterialAggregate(req.tenantId, materialId);
+    await createWarehouseNotifications({
+      tenantId: req.tenantId,
+      actor: req.user,
+      warehouse,
+      operation: 'adjustment',
+      materialName: stock.name,
+      quantity: Math.abs(stockAfter - stockBefore),
+      unit: stock.unit,
+      notes,
+      reasonCode,
+      movementId: movement._id,
+      materialId,
+    });
+
+    return created(res, movement, 'Корректировка сохранена');
+  } catch (err) { next(err); }
+});
+
+module.exports = router;

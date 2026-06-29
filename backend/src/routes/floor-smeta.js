@@ -1,0 +1,352 @@
+const express    = require('express');
+const router     = express.Router();
+const mongoose   = require('mongoose');
+const { authenticate, authorize } = require('../middleware/auth');
+const FloorSmeta  = require('../models/FloorSmeta');
+const Project     = require('../models/Project');
+const StageExpense = require('../models/StageExpense');
+const Stage       = require('../models/Stage');
+const { success, created, error, notFound } = require('../utils/response');
+
+router.use(authenticate);
+
+const FLOOR_TEMPLATE = () => [
+  { category:'materials', description:'Монолит плита (перекрытие)',       unit:'м²',   qty:320,  unitPrice:1_500_000 },
+  { category:'materials', description:'Арматура перекрытие D12-16',       unit:'тн',   qty:3,    unitPrice:9_800_000 },
+  { category:'materials', description:'Газосиликат блок (ташки деворлар)', unit:'м²',  qty:200,  unitPrice:  350_000 },
+  { category:'materials', description:'Гипс блок (ички перегородкалар)',  unit:'м²',   qty:150,  unitPrice:  180_000 },
+  { category:'materials', description:'Дераза ПВХ',                       unit:'м²',   qty:40,   unitPrice:1_200_000 },
+  { category:'materials', description:'Ички эшиклар (ламинация)',         unit:'дона', qty:8,    unitPrice:3_200_000 },
+  { category:'materials', description:'Штукатурка (деворлар)',            unit:'м²',   qty:700,  unitPrice:   28_000 },
+  { category:'materials', description:'Стяжка (пол)',                     unit:'м²',   qty:320,  unitPrice:   35_000 },
+  { category:'materials', description:'Ламинат/плитка (пол)',             unit:'м²',   qty:300,  unitPrice:  155_000 },
+  { category:'labor',     description:'Монолит ишлари меҳнати',           unit:'н/с',  qty:120,  unitPrice:   30_000 },
+  { category:'labor',     description:'Ғиштчи ва уста меҳнати',          unit:'н/с',  qty:100,  unitPrice:   28_000 },
+  { category:'labor',     description:'Отделочник меҳнати',               unit:'н/с',  qty:200,  unitPrice:   30_000 },
+  { category:'labor',     description:'Электромонтаж',                    unit:'н/с',  qty:80,   unitPrice:   32_000 },
+  { category:'labor',     description:'Сантехник ишлари',                 unit:'н/с',  qty:60,   unitPrice:   32_000 },
+  { category:'equipment', description:'Кран (материал кўтариш)',          unit:'смена', qty:3,   unitPrice:1_800_000 },
+].map(it => ({ ...it, amount: it.qty * it.unitPrice }));
+
+function floorLabel(n) {
+  if (n === -1) return 'Подвал';
+  if (n === 0)  return 'Тех. қават';
+  return `${n}-қават`;
+}
+
+async function ensureFloors(tenantId, projectId) {
+  const project = await Project.findOne({ _id: projectId, tenantId }).select('floors');
+  if (!project) return [];
+  const floorCount = project.floors || 1;
+
+  const floorNums = Array.from({ length: floorCount }, (_, i) => i + 1);
+
+  const existing = await FloorSmeta.find({ tenantId, projectId }).select('floorNumber');
+  const existingNums = new Set(existing.map(f => f.floorNumber));
+
+  const toCreate = floorNums.filter(n => !existingNums.has(n)).map(n => ({
+    tenantId, projectId,
+    floorNumber: n,
+    label: floorLabel(n),
+    items: FLOOR_TEMPLATE(),
+    totalAmount: FLOOR_TEMPLATE().reduce((s, i) => s + i.amount, 0),
+    status: 'draft',
+  }));
+
+  if (toCreate.length) {
+    await FloorSmeta.insertMany(toCreate, { ordered: false }).catch(() => {});
+  }
+  return FloorSmeta.find({ tenantId, projectId }).sort({ floorNumber: 1 });
+}
+
+router.get('/', async (req, res, next) => {
+  try {
+    const { projectId } = req.query;
+    if (!projectId) return error(res, 'projectId required', 400);
+    const floors = await ensureFloors(req.tenantId, projectId);
+    return success(res, floors);
+  } catch (err) { next(err); }
+});
+
+router.get('/:id', async (req, res, next) => {
+  try {
+    const floor = await FloorSmeta.findOne({ _id: req.params.id, tenantId: req.tenantId })
+      .populate('approvedBy', 'firstName lastName');
+    if (!floor) return notFound(res);
+    return success(res, floor);
+  } catch (err) { next(err); }
+});
+
+router.put('/:id', authorize('admin','super_admin','foreman'), async (req, res, next) => {
+  try {
+    const { items, notes } = req.body;
+    const floor = await FloorSmeta.findOne({ _id: req.params.id, tenantId: req.tenantId });
+    if (!floor) return notFound(res);
+
+    const cleaned = (items || [])
+      .filter(it => it.description?.trim() && (it.amount > 0 || it.qty > 0))
+      .map(it => ({
+        category:    it.category    || 'other',
+        description: String(it.description).trim(),
+        unit:        it.unit        || '',
+        qty:         Number(it.qty) || 1,
+        unitPrice:   Number(it.unitPrice) || 0,
+        amount:      Number(it.amount)    || 0,
+        notes:       it.notes || '',
+      }));
+
+    floor.items       = cleaned;
+    floor.totalAmount = cleaned.reduce((s, i) => s + i.amount, 0);
+    floor.status      = 'draft';
+    if (notes !== undefined) floor.notes = notes;
+    await floor.save();
+    return success(res, floor);
+  } catch (err) { next(err); }
+});
+
+router.post('/:id/approve', authorize('admin','super_admin'), async (req, res, next) => {
+  try {
+    const floor = await FloorSmeta.findOne({ _id: req.params.id, tenantId: req.tenantId });
+    if (!floor) return notFound(res);
+    floor.status     = 'approved';
+    floor.approvedBy = req.user._id;
+    floor.approvedAt = new Date();
+    await floor.save();
+    return success(res, floor);
+  } catch (err) { next(err); }
+});
+
+router.post('/:id/apply-template', authorize('admin','super_admin','foreman'), async (req, res, next) => {
+  try {
+    const floor = await FloorSmeta.findOne({ _id: req.params.id, tenantId: req.tenantId });
+    if (!floor) return notFound(res);
+    const tpl = FLOOR_TEMPLATE();
+    floor.items       = tpl;
+    floor.totalAmount = tpl.reduce((s, i) => s + i.amount, 0);
+    floor.status      = 'draft';
+    await floor.save();
+    return success(res, floor);
+  } catch (err) { next(err); }
+});
+
+router.post('/:id/copy-from/:sourceId', authorize('admin','super_admin','foreman'), async (req, res, next) => {
+  try {
+    const [target, source] = await Promise.all([
+      FloorSmeta.findOne({ _id: req.params.id,       tenantId: req.tenantId }),
+      FloorSmeta.findOne({ _id: req.params.sourceId, tenantId: req.tenantId }),
+    ]);
+    if (!target || !source) return notFound(res);
+    target.items       = source.items.map(it => ({ ...it.toObject(), _id: new mongoose.Types.ObjectId() }));
+    target.totalAmount = target.items.reduce((s, i) => s + i.amount, 0);
+    target.status      = 'draft';
+    await target.save();
+    return success(res, target);
+  } catch (err) { next(err); }
+});
+
+router.get('/project/:projectId/summary', async (req, res, next) => {
+  try {
+    const { projectId } = req.params;
+    const tid = new mongoose.Types.ObjectId(String(req.tenantId));
+    const pid = new mongoose.Types.ObjectId(String(projectId));
+
+    const floors     = await ensureFloors(req.tenantId, projectId);
+    const floorCount = floors.length || 1;
+
+    const [floorExpAgg, stageAgg] = await Promise.all([
+      StageExpense.aggregate([
+        { $match: { tenantId: tid, projectId: pid } },
+        {
+          $lookup: {
+            from: 'stages',
+            let: { sid: '$stageId' },
+            pipeline: [
+              { $match: { $expr: { $eq: ['$_id', '$$sid'] } } },
+              { $project: { floorNumber: 1 } },
+            ],
+            as: 'stageData',
+          },
+        },
+        {
+          $addFields: {
+            floorNumber: { $arrayElemAt: ['$stageData.floorNumber', 0] },
+          },
+        },
+        {
+          $group: {
+            _id: '$floorNumber',
+            total: { $sum: '$amount' },
+            byCategory: { $push: { cat: '$category', amt: '$amount' } },
+          },
+        },
+      ]),
+      Stage.aggregate([
+        { $match: { projectId: pid, tenantId: tid } },
+        { $group: {
+          _id: null,
+          totalPlanned: { $sum: '$budget.planned' },
+          totalActual:  { $sum: '$budget.actual' },
+        }},
+      ]),
+    ]);
+
+    let commonActual = 0;
+    const floorActualMap = {};
+    const floorCatMap    = {};
+
+    floorExpAgg.forEach(row => {
+      const catTotals = {};
+      (row.byCategory || []).forEach(({ cat, amt }) => {
+        catTotals[cat] = (catTotals[cat] || 0) + (amt || 0);
+      });
+      if (row._id === null || row._id === undefined) {
+        commonActual += row.total || 0;
+      } else {
+        floorActualMap[row._id] = (floorActualMap[row._id] || 0) + (row.total || 0);
+        floorCatMap[row._id]    = catTotals;
+      }
+    });
+
+    const commonPerFloor = floorCount > 0 ? Math.round(commonActual / floorCount) : 0;
+    const projectActual  = Object.values(floorActualMap).reduce((s, v) => s + v, 0) + commonActual;
+    const stagePlanned   = stageAgg[0]?.totalPlanned || 0;
+    const stageActual    = stageAgg[0]?.totalActual  || 0;
+
+    const CATS_LIST = ['materials','labor','equipment','logistics','admin','other'];
+
+    const floorRows = floors.map(f => {
+      const planned      = f.totalAmount || 0;
+      const directActual = floorActualMap[f.floorNumber] || 0;
+      const actual       = directActual + commonPerFloor;
+      const variance     = actual - planned;
+      const pct          = planned > 0 ? Math.round((actual / planned) * 100) : 0;
+      const catActual    = floorCatMap[f.floorNumber] || {};
+
+      return {
+        _id:          f._id,
+        floorNumber:  f.floorNumber,
+        label:        f.label || floorLabel(f.floorNumber),
+        planned,
+        actual,
+        directActual,
+        commonActual: commonPerFloor,
+        variance,
+        pct,
+        status:       f.status,
+        itemsCount:   f.items.length,
+        byCategory: CATS_LIST.map(cat => ({
+          category: cat,
+          planned:  f.items.filter(it => it.category === cat).reduce((s, it) => s + it.amount, 0),
+          actual:   catActual[cat] || 0,
+        })),
+      };
+    });
+
+    const totalPlanned  = floorRows.reduce((s, r) => s + r.planned, 0);
+    const totalVariance = projectActual - totalPlanned;
+
+    return success(res, {
+      floors: floorRows,
+      summary: {
+        totalPlanned,
+        totalActual:     projectActual,
+        stagePlanned,
+        stageActual,
+        totalVariance,
+        commonActual,
+        assignedActual:  projectActual - commonActual,
+        pct: totalPlanned > 0 ? Math.round((projectActual / totalPlanned) * 100) : 0,
+        floorCount,
+      },
+    });
+  } catch (err) { next(err); }
+});
+
+router.get('/project/:projectId/floor-expenses', async (req, res, next) => {
+  try {
+    const { projectId } = req.params;
+    const { floorNumber, dateFrom, dateTo, limit = 500 } = req.query;
+    const tid = new mongoose.Types.ObjectId(String(req.tenantId));
+    const pid = new mongoose.Types.ObjectId(String(projectId));
+
+    const stages = await Stage.find({ tenantId: req.tenantId, projectId })
+      .select('_id floorNumber name')
+      .lean();
+
+    const stageFloorMap = {};
+    const stageNameMap  = {};
+    stages.forEach(s => {
+      stageFloorMap[String(s._id)] = s.floorNumber;
+      stageNameMap[String(s._id)]  = s.name;
+    });
+
+    let stageIds;
+    if (floorNumber !== undefined && floorNumber !== '') {
+      const fn = Number(floorNumber);
+      stageIds = stages
+        .filter(s => s.floorNumber === fn)
+        .map(s => s._id);
+    } else {
+      stageIds = stages.map(s => s._id);
+    }
+
+    if (!stageIds.length) return success(res, { expenses: [], dailySeries: [], total: 0 });
+
+    const dateFilter = {};
+    if (dateFrom) dateFilter.$gte = new Date(dateFrom);
+    if (dateTo)   dateFilter.$lte = new Date(dateTo + 'T23:59:59.999Z');
+
+    const expFilter = { tenantId: tid, projectId: pid, stageId: { $in: stageIds } };
+    if (Object.keys(dateFilter).length) expFilter.date = dateFilter;
+
+    const expenses = await StageExpense.find(expFilter)
+      .populate('createdBy', 'firstName lastName role')
+      .populate('supplierId', 'name')
+      .sort({ date: -1, createdAt: -1 })
+      .limit(Number(limit))
+      .lean();
+
+    const enriched = expenses.map(e => ({
+      ...e,
+      floorNumber: stageFloorMap[String(e.stageId)] ?? null,
+      stageName:   stageNameMap[String(e.stageId)]  || '—',
+    }));
+
+    const dayMap = {};
+    expenses.forEach(e => {
+      const dk = (e.date instanceof Date ? e.date : new Date(e.date))
+        .toISOString().slice(0, 10);
+      if (!dayMap[dk]) dayMap[dk] = { date: dk, total: 0, materials: 0, labor: 0, equipment: 0, logistics: 0, admin: 0, other: 0 };
+      dayMap[dk][e.category] = (dayMap[dk][e.category] || 0) + (e.amount || 0);
+      dayMap[dk].total += e.amount || 0;
+    });
+
+    const dailySeries = Object.values(dayMap)
+      .sort((a, b) => a.date.localeCompare(b.date))
+      .reduce((acc, day) => {
+        const prev = acc.length ? acc[acc.length - 1].cumulative : 0;
+        acc.push({ ...day, cumulative: prev + day.total });
+        return acc;
+      }, []);
+
+    const total = expenses.reduce((s, e) => s + (e.amount || 0), 0);
+
+    const stageMap = {};
+    expenses.forEach(e => {
+      const sid = String(e.stageId);
+      if (!stageMap[sid]) stageMap[sid] = {
+        stageId: sid,
+        stageName: stageNameMap[sid] || '—',
+        floorNumber: stageFloorMap[sid] ?? null,
+        total: 0, count: 0,
+      };
+      stageMap[sid].total += e.amount || 0;
+      stageMap[sid].count += 1;
+    });
+    const byStage = Object.values(stageMap).sort((a, b) => b.total - a.total);
+
+    return success(res, { expenses: enriched, dailySeries, total, byStage });
+  } catch (err) { next(err); }
+});
+
+module.exports = router;

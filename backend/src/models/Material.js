@@ -1,0 +1,34 @@
+const mongoose = require('mongoose');
+
+const materialSchema = new mongoose.Schema({
+  tenantId: { type: mongoose.Schema.Types.ObjectId, ref: 'Tenant', required: true, index: true },
+  name: { type: String, required: true, trim: true },
+  sku: { type: String, trim: true },
+  barcode: { type: String },
+  category: { type: String, required: true },
+  unit: { type: String, required: true, default: 'шт' },
+  brand: { type: String, required: true, trim: true },
+  manufacturer: { type: String, required: true, trim: true },
+  description: { type: String },
+  images: [{ type: String }],
+  specifications: { type: mongoose.Schema.Types.Mixed },
+  minStock: { type: Number, default: 0 },
+  isActive: { type: Boolean, default: true },
+  warehouseId: { type: mongoose.Schema.Types.ObjectId, ref: 'Warehouse' },
+  location: { type: String },
+  costingMethod: { type: String, enum: ['fifo', 'lifo', 'average'], default: 'fifo' },
+  currentStock: { type: Number, default: 0 },
+  currentCost: { type: Number, default: 0 },
+  lastPurchasePrice: { type: Number, default: 0 },
+  priceHistory: [{
+    price: Number,
+    date: Date,
+    supplierId: { type: mongoose.Schema.Types.ObjectId, ref: 'Supplier' }
+  }],
+  createdBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' }
+}, { timestamps: true });
+
+materialSchema.index({ tenantId: 1, sku: 1 });
+materialSchema.index({ tenantId: 1, category: 1 });
+
+module.exports = mongoose.model('Material', materialSchema);

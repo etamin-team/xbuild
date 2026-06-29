@@ -1,0 +1,153 @@
+const express = require('express');
+const router = express.Router();
+const { authenticate, authorize } = require('../middleware/auth');
+const Tenant = require('../models/Tenant');
+const User = require('../models/User');
+const { success, created, paginated } = require('../utils/response');
+const { pickAllowedFields, TENANT_PROFILE_FIELDS } = require('../utils/pickFields');
+const { invalidateTenantCache } = require('../middleware/auth');
+const Notification = require('../models/Notification');
+const PromoCode    = require('../models/PromoCode');
+
+router.use(authenticate);
+
+router.get('/profile', async (req, res, next) => {
+  try {
+    const tenant = await Tenant.findById(req.tenantId);
+    return success(res, tenant);
+  } catch (err) { next(err); }
+});
+
+router.put('/profile', async (req, res, next) => {
+  try {
+    const tenant = await Tenant.findByIdAndUpdate(
+      req.tenantId,
+      pickAllowedFields(req.body, TENANT_PROFILE_FIELDS),
+      { new: true },
+    );
+    return success(res, tenant, 'Profile updated');
+  } catch (err) { next(err); }
+});
+
+router.get('/my-billing', async (req, res, next) => {
+  try {
+    const tenant = await Tenant.findById(req.tenantId).select('name subscription balance');
+    if (!tenant) return res.status(404).json({ success: false, message: 'Topilmadi' });
+
+    const history = await Notification.find({
+      tenantId: req.tenantId,
+      type: { $in: ['balance_topup', 'promo_used'] },
+    }).sort({ createdAt: -1 }).limit(30).select('type title message data createdAt');
+
+    const usedPromos = await PromoCode.find({ 'usedBy.tenantId': req.tenantId })
+      .select('code type value usedBy description').lean();
+    const myPromos = usedPromos.map(p => {
+      const usage = p.usedBy.find(u => u.tenantId?.toString() === req.tenantId.toString());
+      return {
+        code:            p.code,
+        type:            p.type,
+        value:           p.value,
+        description:     p.description,
+        usedAt:          usage?.usedAt,
+        appliedByName:   usage?.appliedByName || null,
+        appliedByRole:   usage?.appliedByRole || null,
+        clientName:      usage?.clientName    || null,
+        apartmentNumber: usage?.apartmentNumber || null,
+        discountAmount:  usage?.discountAmount  || 0,
+        originalPrice:   usage?.originalPrice   || 0,
+      };
+    }).sort((a, b) => new Date(b.usedAt) - new Date(a.usedAt));
+
+    return success(res, { subscription: tenant.subscription, balance: tenant.balance, history, usedPromos: myPromos });
+  } catch (err) { next(err); }
+});
+
+router.get('/', authorize('super_admin'), async (req, res, next) => {
+  try {
+    const { page = 1, limit = 20, search } = req.query;
+    const filter = {};
+    if (search) filter.$or = [
+      { name: { $regex: search, $options: 'i' } },
+      { email: { $regex: search, $options: 'i' } },
+    ];
+    const [data, total] = await Promise.all([
+      Tenant.find(filter).sort({ createdAt: -1 }).skip((page - 1) * limit).limit(Number(limit)),
+      Tenant.countDocuments(filter),
+    ]);
+
+    const ids = data.map(t => t._id);
+    const counts = await User.aggregate([
+      { $match: { tenantId: { $in: ids } } },
+      { $group: { _id: '$tenantId', count: { $sum: 1 } } },
+    ]);
+    const countMap = Object.fromEntries(counts.map(c => [c._id.toString(), c.count]));
+    const result = data.map(t => ({ ...t.toObject(), userCount: countMap[t._id.toString()] || 0 }));
+    return paginated(res, result, total, page, limit);
+  } catch (err) { next(err); }
+});
+
+router.post('/', authorize('super_admin'), async (req, res, next) => {
+  try {
+    const { adminFirstName, adminLastName, adminEmail, adminPassword, ...tenantData } = req.body;
+
+    if (tenantData.subscription?.plan === 'trial') {
+      tenantData.subscription.trialEndsAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
+      tenantData.subscription.status = 'trial';
+    } else {
+      tenantData.subscription.status = 'active';
+      tenantData.subscription.currentPeriodStart = new Date();
+      tenantData.subscription.currentPeriodEnd = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000);
+    }
+
+    const tenant = await Tenant.create(tenantData);
+
+    if (adminEmail && adminPassword) {
+      await User.create({
+        tenantId: tenant._id,
+        email: adminEmail,
+        passwordHash: adminPassword,
+        firstName: adminFirstName || 'Admin',
+        lastName: adminLastName || '',
+        role: 'admin',
+      });
+    }
+    return created(res, tenant, 'Company created');
+  } catch (err) { next(err); }
+});
+
+router.get('/:id', authorize('super_admin'), async (req, res, next) => {
+  try {
+    const tenant = await Tenant.findById(req.params.id);
+    if (!tenant) return res.status(404).json({ success: false, message: 'Not found' });
+    const users = await User.find({ tenantId: tenant._id }).select('firstName lastName email role isActive');
+    return success(res, { ...tenant.toObject(), users });
+  } catch (err) { next(err); }
+});
+
+router.put('/:id', authorize('super_admin'), async (req, res, next) => {
+  try {
+    const { adminPassword, ...tenantData } = req.body;
+    const tenant = await Tenant.findByIdAndUpdate(req.params.id, tenantData, { new: true });
+    if (adminPassword && adminPassword.trim().length >= 6) {
+      const adminUser = await User.findOne({ tenantId: req.params.id, role: 'admin' });
+      if (adminUser) {
+        adminUser.passwordHash = adminPassword.trim();
+        await adminUser.save();
+      }
+    }
+    return success(res, tenant, 'Updated');
+  } catch (err) { next(err); }
+});
+
+router.put('/:id/toggle', authorize('super_admin'), async (req, res, next) => {
+  try {
+    const tenant = await Tenant.findById(req.params.id);
+    if (!tenant) return res.status(404).json({ success: false, message: 'Not found' });
+    tenant.isActive = !tenant.isActive;
+    await tenant.save();
+    invalidateTenantCache(tenant._id);
+    return success(res, tenant, `Company ${tenant.isActive ? 'activated' : 'deactivated'}`);
+  } catch (err) { next(err); }
+});
+
+module.exports = router;

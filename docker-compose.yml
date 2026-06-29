@@ -1,0 +1,56 @@
+services:
+  mongodb:
+    image: mongo:7
+    container_name: xbuild-mongodb
+    restart: unless-stopped
+    ports:
+      - "27018:27017"
+    volumes:
+      - xbuild-mongo-data:/data/db
+    healthcheck:
+      test: ["CMD", "mongosh", "--eval", "db.adminCommand('ping')"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: xbuild-backend
+    restart: unless-stopped
+    ports:
+      - "5090:5090"
+    environment:
+      NODE_ENV: production
+      PORT: 5090
+      MONGODB_URI: mongodb://mongodb:27017/build-erp
+      MONGODB_DB_NAME: build-erp
+      FRONTEND_URL: http://localhost:3020
+      TRUST_PROXY: "true"
+      JWT_SECRET: ${JWT_SECRET:-xbuild-dev-jwt-secret-change-in-production}
+      JWT_REFRESH_SECRET: ${JWT_REFRESH_SECRET:-xbuild-dev-refresh-secret-change-in-production}
+      JWT_EXPIRES_IN: 15m
+      JWT_REFRESH_EXPIRES_IN: 30d
+      SMS_DEBUG: "true"
+      SMS_DEBUG_SHOW_OTP: "true"
+    volumes:
+      - xbuild-uploads:/app/uploads
+    depends_on:
+      mongodb:
+        condition: service_healthy
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: xbuild-frontend
+    restart: unless-stopped
+    ports:
+      - "3020:80"
+    depends_on:
+      - backend
+
+volumes:
+  xbuild-mongo-data:
+  xbuild-uploads:

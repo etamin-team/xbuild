@@ -1,0 +1,125 @@
+/** Shared navigation access rules (used by Sidebar + RouteAccess). */
+
+export const STANDALONE = [
+  { to: '/dashboard', label: 'Dashboard', module: 'construction' },
+];
+
+export const GROUPS = [
+  {
+    id: 'construction',
+    label: 'Қурилиш',
+    children: [
+      { to: '/projects', label: 'Объектлар', roles: ['admin', 'super_admin', 'supervisor', 'foreman'], module: 'construction' },
+      { to: '/stages', label: 'Босқичлар', roles: ['admin', 'super_admin', 'supervisor', 'foreman'], module: 'construction' },
+      { to: '/smeta', label: 'Смета', roles: ['admin', 'super_admin', 'foreman'], module: 'construction' },
+      { to: '/floor-smeta', label: 'Қават сметаси', roles: ['admin', 'super_admin', 'foreman'], module: 'construction' },
+      { to: '/workers', label: 'Ишчилар', roles: ['admin', 'super_admin', 'supervisor', 'foreman'], module: 'construction' },
+      { to: '/equipment', label: 'Техника', roles: ['admin', 'super_admin', 'supervisor', 'foreman'], module: 'equipment' },
+    ],
+  },
+  {
+    id: 'warehouse',
+    label: 'Омбор',
+    children: [
+      { to: '/warehouse', label: 'Омборлар', roles: ['admin', 'super_admin', 'storekeeper', 'foreman'], module: 'warehouse' },
+      { to: '/materials', label: 'Материаллар', roles: ['admin', 'super_admin', 'storekeeper', 'foreman', 'supervisor'], module: 'warehouse' },
+      { to: '/suppliers', label: 'Таъминотчилар', roles: ['admin', 'super_admin', 'storekeeper'], module: 'warehouse' },
+      { to: '/purchases', label: 'Харидлар', roles: ['admin', 'super_admin', 'storekeeper'], module: 'warehouse' },
+      { to: '/inventory', label: 'Инвентаризация', roles: ['admin', 'super_admin', 'storekeeper'], module: 'warehouse' },
+      { to: '/warehouse-analytics', label: 'Аналитика', roles: ['admin', 'super_admin', 'storekeeper', 'supervisor'], module: 'warehouse' },
+    ],
+  },
+  {
+    id: 'crm',
+    label: 'Сотув & CRM',
+    children: [
+      { to: '/apartments', label: 'Квартиралар', roles: ['admin', 'super_admin', 'sales_manager'], module: 'crm' },
+      { to: '/clients', label: 'Мижозлар', roles: ['admin', 'super_admin', 'sales_manager'], module: 'crm' },
+      { to: '/sales', label: 'Сотувлар', roles: ['admin', 'super_admin', 'sales_manager', 'accountant'], module: 'crm' },
+      { to: '/promo-codes', label: 'Промо-кодлар', roles: ['admin'], module: 'crm' },
+      { to: '/crm-tasks', label: 'CRM Вазифалар', roles: ['admin', 'super_admin', 'sales_manager', 'accountant'], module: 'crm' },
+    ],
+  },
+  {
+    id: 'sales_department',
+    label: 'Сотув бўлими',
+    children: [
+      { to: '/sales-department/dashboard', label: 'Дашборд', roles: ['admin', 'super_admin', 'sales_manager'], module: 'sales_department' },
+      { to: '/sales-department/projects', label: 'Объектлар', roles: ['admin'], module: 'sales_department' },
+      { to: '/sales-department/apartments', label: 'Квартиралар', roles: ['admin', 'super_admin', 'sales_manager'], module: 'sales_department' },
+      { to: '/sales-department/clients', label: 'Мижозлар', roles: ['admin', 'super_admin', 'sales_manager'], module: 'sales_department' },
+      { to: '/sales-department/sales', label: 'Сотувлар', roles: ['admin', 'super_admin', 'sales_manager', 'accountant'], module: 'sales_department' },
+      { to: '/sales-department/crm-tasks', label: 'CRM Вазифалар', roles: ['admin', 'super_admin', 'sales_manager', 'accountant'], module: 'sales_department' },
+      { to: '/sales-department/promo-codes', label: 'Промо-кодлар', roles: ['admin'], module: 'sales_department' },
+      { to: '/sales-department/contract-templates', label: 'Шартнома шаблонлари', roles: ['admin', 'super_admin'], module: 'sales_department' },
+    ],
+  },
+  {
+    id: 'cash',
+    label: 'Касса',
+    children: [
+      { to: '/cashier', label: 'Касса', roles: ['admin', 'super_admin', 'accountant'], module: 'cash' },
+      { to: '/debts', label: 'Қарздорлар', roles: ['admin', 'super_admin', 'accountant', 'sales_manager'], module: 'cash' },
+      { to: '/debt-ledger', label: 'Қарзлар дафтари', roles: ['admin', 'super_admin', 'accountant', 'sales_manager'], module: 'cash' },
+      { to: '/exchange-rates', label: 'Валюта Курслари', roles: ['admin', 'super_admin', 'accountant'], module: 'cash' },
+    ],
+  },
+  {
+    id: 'hrm',
+    label: 'HRM',
+    children: [
+      { to: '/hrm/dashboard', label: 'Dashboard', roles: ['admin', 'super_admin', 'supervisor', 'accountant'], module: 'hrm' },
+      { to: '/hrm/overview', label: 'Ходимлар KPI', roles: ['admin', 'super_admin', 'supervisor', 'accountant'], module: 'hrm' },
+      { to: '/hrm/employees', label: 'Ходимлар', roles: ['admin', 'super_admin', 'supervisor'], module: 'hrm' },
+      { to: '/hrm/departments', label: 'Бўлимлар', roles: ['admin', 'super_admin', 'supervisor'], module: 'hrm' },
+      { to: '/hrm/attendance', label: 'Давомат', roles: ['admin', 'super_admin', 'supervisor'], module: 'hrm' },
+      { to: '/hrm/leaves', label: 'Таътиллар', roles: ['admin', 'super_admin', 'supervisor'], module: 'hrm' },
+      { to: '/hrm/payroll', label: 'Маош', roles: ['admin', 'super_admin', 'supervisor', 'accountant'], module: 'hrm' },
+      { to: '/hrm/recruitment', label: 'Рекрутинг', roles: ['admin', 'super_admin', 'supervisor'], module: 'hrm' },
+      { to: '/hrm/performance', label: 'KPI / OKR', roles: ['admin', 'super_admin', 'supervisor'], module: 'hrm' },
+      { to: '/hrm/sales', label: 'Сотувчилар KPI', roles: ['admin', 'super_admin', 'supervisor', 'accountant'], module: 'hrm' },
+      { to: '/hrm/salesmanagement', label: 'Сотишлар учёти', roles: ['admin', 'super_admin', 'supervisor', 'accountant'], module: 'hrm' },
+      { to: '/hrm/salecategories', label: 'Сотиш категориялари', roles: ['admin', 'super_admin', 'supervisor'], module: 'hrm' },
+      { to: '/hrm/documents', label: 'Ҳужжатлар', roles: ['admin', 'super_admin', 'supervisor'], module: 'hrm' },
+    ],
+  },
+  {
+    id: 'finance',
+    label: 'Молия & Таҳлил',
+    children: [
+      { to: '/finance', label: 'Молия', roles: ['admin', 'super_admin', 'accountant'], module: 'finance' },
+      { to: '/reports', label: 'Ҳисоботлар', roles: ['admin', 'super_admin', 'supervisor', 'accountant'] },
+    ],
+  },
+  {
+    id: 'system',
+    label: 'Тизим',
+    children: [
+      { to: '/users', label: 'Фойдаланувчилар', roles: ['admin', 'super_admin'] },
+      { to: '/notifications', label: 'Хабарнома' },
+      { to: '/settings', label: 'Созламалар', roles: ['admin', 'super_admin'] },
+      { to: '/profile', label: 'Профил' },
+    ],
+  },
+  {
+    id: 'superadmin',
+    label: 'Super Admin',
+    children: [
+      { to: '/super-admin', label: 'Бошқарув панели', roles: ['super_admin'] },
+      { to: '/tenants', label: 'Компаниялар', roles: ['super_admin'] },
+    ],
+  },
+];
+
+const ALL_NAV_ITEMS = [...STANDALONE, ...GROUPS.flatMap((g) => g.children)];
+
+/** Longest-prefix match for route access rules. */
+export function findNavRule(pathname) {
+  let best = null;
+  for (const item of ALL_NAV_ITEMS) {
+    if (pathname === item.to || pathname.startsWith(`${item.to}/`)) {
+      if (!best || item.to.length > best.to.length) best = item;
+    }
+  }
+  return best;
+}

@@ -1,0 +1,117 @@
+const express = require('express');
+const router = express.Router();
+const { authenticate, checkPermission } = require('../middleware/auth');
+const Material = require('../models/Material');
+const { success, created, paginated, notFound, error } = require('../utils/response');
+const { createMaterialNotifications } = require('../utils/materialNotifications');
+
+router.use(authenticate);
+
+router.get('/', checkPermission('materials', 'view'), async (req, res, next) => {
+  try {
+    const { page = 1, limit = 50, category, search, warehouseId } = req.query;
+    const filter = { tenantId: req.tenantId, isActive: true };
+    if (category) filter.category = category;
+    if (warehouseId) filter.warehouseId = warehouseId;
+    if (search) filter.$or = [
+      { name: { $regex: search, $options: 'i' } },
+      { sku: { $regex: search, $options: 'i' } }
+    ];
+    const [materials, total] = await Promise.all([
+      Material.find(filter).sort({ name: 1 }).skip((page - 1) * limit).limit(parseInt(limit)),
+      Material.countDocuments(filter)
+    ]);
+    return paginated(res, materials, total, page, limit);
+  } catch (err) { next(err); }
+});
+
+router.post('/', checkPermission('materials', 'create'), async (req, res, next) => {
+  try {
+    const { manufacturer, brand } = req.body;
+    if (!manufacturer?.trim()) return error(res, 'manufacturer is required', 400);
+    if (!brand?.trim()) return error(res, 'brand is required', 400);
+
+    const material = new Material({
+      ...req.body,
+      manufacturer: manufacturer.trim(),
+      brand: brand.trim(),
+      tenantId: req.tenantId,
+      createdBy: req.user._id,
+    });
+    await material.save();
+
+    await createMaterialNotifications({
+      tenantId: req.tenantId,
+      actor: req.user,
+      type: 'material_create',
+      material,
+    });
+
+    return created(res, material);
+  } catch (err) { next(err); }
+});
+
+router.get('/:id', checkPermission('materials', 'view'), async (req, res, next) => {
+  try {
+    const material = await Material.findOne({ _id: req.params.id, tenantId: req.tenantId });
+    if (!material) return notFound(res);
+    return success(res, material);
+  } catch (err) { next(err); }
+});
+
+router.put('/:id', checkPermission('materials', 'edit'), async (req, res, next) => {
+  try {
+    const existing = await Material.findOne({ _id: req.params.id, tenantId: req.tenantId });
+    if (!existing) return notFound(res);
+
+    const nextManufacturer = req.body.manufacturer ?? existing.manufacturer;
+    const nextBrand = req.body.brand ?? existing.brand;
+    if (!nextManufacturer?.trim()) return error(res, 'manufacturer is required', 400);
+    if (!nextBrand?.trim()) return error(res, 'brand is required', 400);
+
+    const previous = existing.toObject();
+    const material = await Material.findOneAndUpdate(
+      { _id: req.params.id, tenantId: req.tenantId },
+      {
+        ...req.body,
+        ...(req.body.manufacturer != null ? { manufacturer: req.body.manufacturer.trim() } : {}),
+        ...(req.body.brand != null ? { brand: req.body.brand.trim() } : {}),
+      },
+      { new: true }
+    );
+    if (!material) return notFound(res);
+
+    await createMaterialNotifications({
+      tenantId: req.tenantId,
+      actor: req.user,
+      type: 'material_update',
+      material,
+      previous,
+      next: material.toObject(),
+    });
+
+    return success(res, material);
+  } catch (err) { next(err); }
+});
+
+router.delete('/:id', checkPermission('materials', 'delete'), async (req, res, next) => {
+  try {
+    const material = await Material.findOneAndUpdate(
+      { _id: req.params.id, tenantId: req.tenantId },
+      { isActive: false },
+      { new: true }
+    );
+    if (!material) return notFound(res);
+
+    await createMaterialNotifications({
+      tenantId: req.tenantId,
+      actor: req.user,
+      type: 'material_delete',
+      material,
+    });
+
+    return success(res, null, 'Deleted');
+  } catch (err) { next(err); }
+});
+
+module.exports = router;
