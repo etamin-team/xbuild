@@ -78,6 +78,7 @@ export const roleConfig = {
   sales_manager: 'Сотув Менежер',
   accountant:    'Бухгалтер',
   viewer:        'Кузатувчи',
+  usta:          'Уста',
 };
 
 export const stageTypeLabels = {

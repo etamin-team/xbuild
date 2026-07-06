@@ -6,12 +6,13 @@ import {
   ArrowLeft, Building2, MapPin, Calendar, DollarSign,
   Layers, Home, Edit2, Trash2, Navigation2, Plus, Eye,
   CheckCircle2, Clock, XCircle, PauseCircle, Play,
-  ChevronRight, Images, TrendingUp, BarChart3,
+  ChevronRight, Images, TrendingUp, BarChart3, QrCode,
 } from 'lucide-react';
 import api from '../../api';
 import { PageWrapper } from '../../components/layout/PageWrapper';
 import { Button } from '../../components/common/Button';
 import { StatusBadge } from '../../components/common/Badge';
+import { BlockQrModal } from '../../components/common/BlockQrModal';
 import { ProjectDetailSkeleton, ProjectCardSkeleton } from './ProjectsSkeleton';
 import { ProjectFormModal } from './ProjectFormModal';
 import { ComplexFormModal } from './ComplexFormModal';
@@ -35,6 +36,7 @@ export default function ProjectDetailPage({ apiConfig }) {
   const [editBlock, setEditBlock]       = useState(null);
   const [blockFilter, setBlockFilter]   = useState('');
   const [isFiltering, setIsFiltering]   = useState(false);
+  const [qrBlock, setQrBlock]           = useState(null);
 
   const { data, isLoading, error } = useQuery({
     queryKey: [queryKeyProject, id],
@@ -252,6 +254,11 @@ export default function ProjectDetailPage({ apiConfig }) {
           <Link to={routeBase}>
             <Button variant="secondary" icon={<ArrowLeft size={14} />}>Орқага</Button>
           </Link>
+          {p.parentId && (
+            <Button variant="secondary" icon={<QrCode size={14} />} onClick={() => setQrBlock(p)}>
+              QR код
+            </Button>
+          )}
           <Button icon={<Edit2 size={14} />} onClick={() => setShowEdit(true)}>
             Таҳрирлаш
           </Button>
@@ -544,6 +551,12 @@ export default function ProjectDetailPage({ apiConfig }) {
         onClose={() => setShowEdit(false)}
         project={p}
         onSuccess={() => setShowEdit(false)}
+      />
+
+      <BlockQrModal
+        block={qrBlock}
+        isOpen={!!qrBlock}
+        onClose={() => setQrBlock(null)}
       />
 
       {lightboxIdx !== null && Array.isArray(p.images) && (

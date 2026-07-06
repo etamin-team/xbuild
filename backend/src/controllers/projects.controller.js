@@ -1,9 +1,14 @@
 const mongoose = require('mongoose');
+const { v4: uuidv4 } = require('uuid');
 const Project = require('../models/Project');
 const Stage = require('../models/Stage');
 const Apartment = require('../models/Apartment');
 const { success, created, paginated, error, notFound } = require('../utils/response');
 const { calculateProjectActualBudget, mapProjectActualBudgets } = require('../utils/projectBudget');
+
+function generateBlockQrCode() {
+  return `BLK-${uuidv4().replace(/-/g, '').slice(0, 8).toUpperCase()}`;
+}
 
 const getAll = async (req, res, next) => {
   try {
@@ -15,6 +20,10 @@ const getAll = async (req, res, next) => {
 
     if (parentId === 'none') filter.parentId = null;
     else if (parentId) filter.parentId = parentId;
+    // ?blocks=true → all child projects (blocks) of any complex
+    if (req.query.blocks === 'true') {
+      filter.parentId = { $ne: null };
+    }
 
     if (req.user.role !== 'admin' && req.user.role !== 'super_admin') {
       if (req.user.assignedProjects?.length) {
@@ -292,4 +301,61 @@ const getFinance = async (req, res, next) => {
   } catch (err) { next(err); }
 };
 
-module.exports = { getAll, getOne, create, update, remove, getFinance };
+// Ensure a single block project has a qrCode. Generates + saves if missing.
+const ensureQrCode = async (req, res, next) => {
+  try {
+    if (!mongoose.Types.ObjectId.isValid(req.params.id)) return error(res, 'Invalid id', 400);
+    const project = await Project.findOne({ _id: req.params.id, tenantId: req.tenantId });
+    if (!project) return notFound(res, 'Project not found');
+    if (!project.parentId) return error(res, 'Only block (child) projects have QR codes', 400);
+    if (project.qrCode) return success(res, project, 'QR code already exists');
+
+    // Retry on the (very rare) collision
+    let code;
+    for (let i = 0; i < 5; i += 1) {
+      code = generateBlockQrCode();
+      // eslint-disable-next-line no-await-in-loop
+      const taken = await Project.findOne({ qrCode: code }).lean();
+      if (!taken) break;
+    }
+    project.qrCode = code;
+    await project.save();
+    return success(res, project, 'QR code generated');
+  } catch (err) { next(err); }
+};
+
+// One-time startup backfill: find every block (any tenant) without a qrCode
+// and generate one. Idempotent — safe to run on every boot.
+const backfillMissingQrCodes = async () => {
+  try {
+    const cursor = Project.find({
+      parentId: { $ne: null },
+      $or: [{ qrCode: { $exists: false } }, { qrCode: null }, { qrCode: '' }],
+    }).cursor();
+
+    let count = 0;
+    for await (const p of cursor) {
+      // eslint-disable-next-line no-await-in-loop
+      let code;
+      for (let i = 0; i < 5; i += 1) {
+        code = generateBlockQrCode();
+        // eslint-disable-next-line no-await-in-loop
+        const taken = await Project.findOne({ qrCode: code }).lean();
+        if (!taken) break;
+      }
+      p.qrCode = code;
+      // eslint-disable-next-line no-await-in-loop
+      await p.save();
+      count += 1;
+    }
+    if (count > 0) {
+      // eslint-disable-next-line no-console
+      console.log(`[qr-backfill] Generated ${count} missing QR code(s) for existing blocks`);
+    }
+  } catch (err) {
+    // eslint-disable-next-line no-console
+    console.error('[qr-backfill] Failed:', err.message);
+  }
+};
+
+module.exports = { getAll, getOne, create, update, remove, getFinance, ensureQrCode, backfillMissingQrCodes };

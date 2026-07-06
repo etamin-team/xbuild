@@ -1,10 +1,10 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import toast from 'react-hot-toast';
-import { Plus, Edit2, Eye, EyeOff, KeyRound, Lock } from 'lucide-react';
+import { Plus, Edit2, Eye, EyeOff, KeyRound, Lock, Building2, X as XIcon } from 'lucide-react';
 import api from '../../api';
 import { useAuthStore } from '../../store/authStore';
 import { PageWrapper } from '../../components/layout/PageWrapper';
@@ -48,8 +48,10 @@ export default function Users() {
   const isAdmin = currentUser?.role === 'admin' || currentUser?.role === 'super_admin';
 
   const [showCreate, setShowCreate] = useState(false);
+  const [createBlockIds, setCreateBlockIds] = useState([]);
 
   const [editUser, setEditUser]       = useState(null);
+  const [editBlockIds, setEditBlockIds] = useState([]);
   const [showEditPass, setShowEditPass] = useState(false);
   const [showEditPassText, setShowEditPassText] = useState(false);
 
@@ -67,19 +69,34 @@ export default function Users() {
   const editForm   = useForm({ resolver: zodResolver(editSchema) });
   const pwdForm    = useForm({ resolver: zodResolver(changePwdSchema) });
 
+  // Watch create form role to show/hide blocks multi-select
+  const watchedCreateRole = createForm.watch('role');
+  useEffect(() => {
+    if (watchedCreateRole !== 'usta') setCreateBlockIds([]);
+  }, [watchedCreateRole]);
+
+  // Blocks list (child projects of complexes) — loaded once for the multi-selects
+  const { data: blocks = [] } = useQuery({
+    queryKey: ['projects', 'blocks-list'],
+    queryFn: () => api.get('/projects?blocks=true&limit=500'),
+    select: (r) => r?.data?.data || r?.data || [],
+    enabled: showCreate || !!editUser,
+  });
+
   const createMut = useMutation({
-    mutationFn: d => api.post('/users', d),
+    mutationFn: d => api.post('/users', { ...d, assignedBlocks: createBlockIds }),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['users'] });
       toast.success('Фойдаланувчи яратилди');
       setShowCreate(false);
       createForm.reset();
+      setCreateBlockIds([]);
     },
     onError: e => toast.error(e?.message || 'Хато'),
   });
 
   const editMut = useMutation({
-    mutationFn: ({ id, data }) => api.put(`/users/${id}`, data),
+    mutationFn: ({ id, data }) => api.put(`/users/${id}`, { ...data, assignedBlocks: editBlockIds }),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['users'] });
       toast.success('Маълумотлар янгиланди');
@@ -104,6 +121,8 @@ export default function Users() {
 
   const openEdit = (u) => {
     setEditUser(u);
+    setEditRole(u.role || null);
+    setEditBlockIds((u.assignedBlocks || []).map((b) => (b._id || b)));
     setShowEditPass(false);
     setShowEditPassText(false);
     editForm.reset({
@@ -117,6 +136,8 @@ export default function Users() {
 
   const closeEdit = () => {
     setEditUser(null);
+    setEditBlockIds([]);
+    setEditRole(null);
     setShowEditPass(false);
     setShowEditPassText(false);
   };
@@ -157,7 +178,7 @@ export default function Users() {
         <div className="table-wrap">
           <table className="table">
             <thead>
-              <tr>{['Фойдаланувчи','Email','Телефон','Рол','Ҳолат','Қўшилган','Амаллар'].map(h => <th key={h}>{h}</th>)}</tr>
+              <tr>{['Фойдаланувчи','Email','Телефон','Рол','Блоклар','Ҳолат','Қўшилган','Амаллар'].map(h => <th key={h}>{h}</th>)}</tr>
             </thead>
             <tbody>
               {(data || []).map(u => {
@@ -178,6 +199,23 @@ export default function Users() {
                     <td className="text-slate-500 text-sm">{u.email}</td>
                     <td className="text-slate-400 text-xs">{u.phone || '—'}</td>
                     <td><span className="badge badge-purple">{roleConfig[u.role] || u.role}</span></td>
+                    <td>
+                      {u.role === 'usta' ? (
+                        u.assignedBlocks?.length ? (
+                          <div className="flex flex-wrap gap-1">
+                            {u.assignedBlocks.slice(0, 2).map((b) => (
+                              <span key={b._id || b} className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-700 text-[10px] font-medium">
+                                <Building2 size={9} />
+                                {b.name || b.blockName || '—'}
+                              </span>
+                            ))}
+                            {u.assignedBlocks.length > 2 && (
+                              <span className="text-[10px] text-slate-400">+{u.assignedBlocks.length - 2}</span>
+                            )}
+                          </div>
+                        ) : <span className="text-slate-300 text-xs">—</span>
+                      ) : <span className="text-slate-300 text-xs">—</span>}
+                    </td>
                     <td><StatusBadge status={u.isActive ? 'active' : 'inactive'} /></td>
                     <td className="text-slate-400 text-xs">{formatDate(u.createdAt)}</td>
                     <td>
@@ -231,7 +269,7 @@ export default function Users() {
                 );
               })}
               {!data?.length && (
-                <tr><td colSpan={7} className="py-10 text-center text-slate-400">Фойдаланувчилар йўқ</td></tr>
+                <tr><td colSpan={8} className="py-10 text-center text-slate-400">Фойдаланувчилар йўқ</td></tr>
               )}
             </tbody>
           </table>
@@ -274,6 +312,7 @@ export default function Users() {
               <option value="storekeeper">Омборчи</option>
               <option value="sales_manager">Сотув Менежер</option>
               <option value="accountant">Бухгалтер</option>
+              <option value="usta">Уста</option>
               <option value="viewer">Кузатувчи</option>
             </select>
             {createForm.formState.errors.role && <p className="form-error">{createForm.formState.errors.role.message}</p>}
@@ -283,6 +322,17 @@ export default function Users() {
             <input {...createForm.register('password')} type="password" className={`input ${createForm.formState.errors.password ? 'border-red-400' : ''}`} placeholder="••••••••" />
             {createForm.formState.errors.password && <p className="form-error">{createForm.formState.errors.password.message}</p>}
           </div>
+          {watchedCreateRole === 'usta' && (
+            <div className="col-span-2">
+              <label className="label">Иш блоклари</label>
+              <p className="text-[11px] text-slate-400 mb-2">Уста ишлайдиган блокларни танланг (ихтиёрий)</p>
+              <BlocksMultiSelect
+                blocks={blocks}
+                selectedIds={createBlockIds}
+                onChange={setCreateBlockIds}
+              />
+            </div>
+          )}
         </div>
       </Modal>
 
@@ -363,6 +413,17 @@ export default function Users() {
                 </div>
               )}
             </div>
+
+            {editRole === 'usta' && (
+              <div>
+                <p className="text-xs font-bold text-slate-500 uppercase tracking-wide mb-3">Иш блоклари</p>
+                <BlocksMultiSelect
+                  blocks={blocks}
+                  selectedIds={editBlockIds}
+                  onChange={setEditBlockIds}
+                />
+              </div>
+            )}
           </div>
         </Modal>
       )}
@@ -440,5 +501,66 @@ export default function Users() {
         </div>
       </Modal>
     </PageWrapper>
+  );
+}
+
+function BlocksMultiSelect({ blocks, selectedIds, onChange }) {
+  const toggle = (id) => {
+    onChange(selectedIds.includes(id) ? selectedIds.filter((x) => x !== id) : [...selectedIds, id]);
+  };
+  if (!blocks.length) {
+    return (
+      <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-700">
+        Ҳозирча блоклар йўқ. Аввал объект (complex) яратиб, унга блок қўшинг.
+      </div>
+    );
+  }
+  return (
+    <div className="border border-slate-200 rounded-xl overflow-hidden">
+      {selectedIds.length > 0 && (
+        <div className="flex flex-wrap gap-1.5 p-2.5 bg-slate-50 border-b border-slate-200">
+          {selectedIds.map((id) => {
+            const b = blocks.find((x) => x._id === id);
+            if (!b) return null;
+            return (
+              <span key={id} className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-blue-100 text-blue-800 text-xs font-medium">
+                <Building2 size={11} />
+                {b.name || b.blockName}
+                <button type="button" onClick={() => toggle(id)} className="ml-0.5 hover:text-blue-900">
+                  <XIcon size={11} />
+                </button>
+              </span>
+            );
+          })}
+        </div>
+      )}
+      <div className="max-h-44 overflow-y-auto divide-y divide-slate-100">
+        {blocks.map((b) => {
+          const active = selectedIds.includes(b._id);
+          return (
+            <button
+              key={b._id}
+              type="button"
+              onClick={() => toggle(b._id)}
+              className={`w-full flex items-center gap-2.5 px-3 py-2 text-left text-sm transition-colors ${
+                active ? 'bg-blue-50' : 'hover:bg-slate-50'
+              }`}
+            >
+              <div className={`w-4 h-4 rounded border flex items-center justify-center shrink-0 ${
+                active ? 'bg-blue-600 border-blue-600' : 'border-slate-300'
+              }`}>
+                {active && (
+                  <svg viewBox="0 0 12 12" className="w-3 h-3 text-white" fill="none" stroke="currentColor" strokeWidth="2">
+                    <path d="M2 6.5L5 9.5L10 3" strokeLinecap="round" strokeLinejoin="round" />
+                  </svg>
+                )}
+              </div>
+              <span className="flex-1 truncate text-slate-800">{b.name || b.blockName}</span>
+              {b.qrCode && <span className="text-[10px] font-mono text-slate-400">{b.qrCode}</span>}
+            </button>
+          );
+        })}
+      </div>
+    </div>
   );
 }

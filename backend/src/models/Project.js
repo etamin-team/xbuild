@@ -1,4 +1,10 @@
 const mongoose = require('mongoose');
+const { v4: uuidv4 } = require('uuid');
+
+function generateBlockQrCode() {
+  // 8 uppercase hex chars, prefix BLK- for easy visual identification
+  return `BLK-${uuidv4().replace(/-/g, '').slice(0, 8).toUpperCase()}`;
+}
 
 const projectSchema = new mongoose.Schema({
   tenantId: { type: mongoose.Schema.Types.ObjectId, ref: 'Tenant', required: true, index: true },
@@ -38,6 +44,8 @@ const projectSchema = new mongoose.Schema({
 
   parentId: { type: mongoose.Schema.Types.ObjectId, ref: 'Project', default: null, index: true },
 
+  qrCode: { type: String, unique: true, sparse: true, index: true },
+
   isComplex: { type: Boolean, default: false },
   isActive: { type: Boolean, default: true },
   createdBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' }
@@ -46,6 +54,13 @@ const projectSchema = new mongoose.Schema({
 projectSchema.index({ tenantId: 1, status: 1 });
 projectSchema.virtual('budgetVariance').get(function() {
   return this.budget.actual - this.budget.planned;
+});
+
+projectSchema.pre('validate', function() {
+  // Auto-generate QR code for child projects (blocks) on create
+  if (this.parentId && !this.qrCode) {
+    this.qrCode = generateBlockQrCode();
+  }
 });
 
 module.exports = mongoose.model('Project', projectSchema);

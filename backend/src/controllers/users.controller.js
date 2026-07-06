@@ -15,7 +15,9 @@ const getAll = async (req, res, next) => {
     ];
 
     const [users, total] = await Promise.all([
-      User.find(filter).sort({ createdAt: -1 }).skip((page - 1) * limit).limit(parseInt(limit)),
+      User.find(filter)
+        .populate('assignedBlocks', 'name blockName qrCode')
+        .sort({ createdAt: -1 }).skip((page - 1) * limit).limit(parseInt(limit)),
       User.countDocuments(filter)
     ]);
 

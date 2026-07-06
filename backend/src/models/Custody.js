@@ -1,0 +1,41 @@
+const mongoose = require('mongoose');
+
+const custodySchema = new mongoose.Schema({
+  tenantId:     { type: mongoose.Schema.Types.ObjectId, ref: 'Tenant',  required: true, index: true },
+  itemType:     { type: String, enum: ['material', 'equipment'], required: true },
+  itemId:       { type: mongoose.Schema.Types.ObjectId, required: true },
+
+  quantity:     { type: Number, required: true, min: 0, default: 1 },
+  warehouseId:  { type: mongoose.Schema.Types.ObjectId, ref: 'Warehouse' },
+
+  issuedTo:     { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true, index: true },
+  issuedBy:     { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
+  issuedAt:     { type: Date, default: Date.now },
+
+  status:       { type: String, enum: ['active', 'closed'], default: 'active', index: true },
+  closedAt:     { type: Date },
+  closedReason: { type: String, enum: ['transferred', 'returned'], default: null },
+  transferredToBlock: { type: mongoose.Schema.Types.ObjectId, ref: 'Project' },
+
+  materialSnapshot: {
+    name: String,
+    sku: String,
+    unit: String,
+    category: String,
+    brand: String,
+    manufacturer: String,
+  },
+  equipmentSnapshot: {
+    name: String,
+    type: { type: String },
+    brand: String,
+    model: String,
+    plateNumber: String,
+  },
+  notes: { type: String },
+}, { timestamps: true });
+
+custodySchema.index({ tenantId: 1, issuedTo: 1, status: 1 });
+custodySchema.index({ tenantId: 1, itemType: 1, itemId: 1, status: 1 });
+
+module.exports = mongoose.model('Custody', custodySchema);

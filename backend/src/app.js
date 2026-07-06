@@ -66,6 +66,7 @@ app.use('/api/v1/promo-codes', ...crm, require('./routes/promo-codes'));
 app.use('/api/v1/sales-department/promo-codes', ...salesDept, require('./routes/sales-promo-codes'));
 app.use('/api/v1/workers', require('./routes/workers'));
 app.use('/api/v1/equipment', require('./routes/equipment'));
+app.use('/api/v1/custody', require('./routes/custody'));
 app.use('/api/v1/finance', require('./routes/finance'));
 app.use('/api/v1/notifications', require('./routes/notifications'));
 app.use('/api/v1/reports', require('./routes/reports'));
@@ -111,5 +112,10 @@ app.use((err, req, res, next) => {
     ...(process.env.NODE_ENV === 'development' && { stack: err.stack })
   });
 });
+
+// One-time startup backfill: generate QR codes for any existing blocks missing one
+// (safe + idempotent — runs on every boot, generates only for blocks without qrCode)
+const { backfillMissingQrCodes } = require('./controllers/projects.controller');
+backfillMissingQrCodes();
 
 module.exports = app;

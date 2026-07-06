@@ -16,11 +16,12 @@ const userSchema = new mongoose.Schema({
   avatar: { type: String },
   role: {
     type: String,
-    enum: ['super_admin', 'admin', 'supervisor', 'foreman', 'storekeeper', 'sales_manager', 'viewer', 'accountant'],
+    enum: ['super_admin', 'admin', 'supervisor', 'foreman', 'storekeeper', 'sales_manager', 'viewer', 'accountant', 'usta'],
     required: true
   },
   customPermissions: [permissionSchema],
   assignedProjects: [{ type: mongoose.Schema.Types.ObjectId, ref: 'Project' }],
+  assignedBlocks: [{ type: mongoose.Schema.Types.ObjectId, ref: 'Project' }],
   assignedWarehouses: [{ type: mongoose.Schema.Types.ObjectId, ref: 'Warehouse' }],
   isActive: { type: Boolean, default: true },
   lastLogin: { type: Date },

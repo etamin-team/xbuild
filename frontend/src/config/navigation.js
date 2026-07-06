@@ -4,6 +4,24 @@ export const STANDALONE = [
   { to: '/dashboard', label: 'Dashboard', module: 'construction' },
 ];
 
+export const USTA_GROUP = {
+  id: 'usta',
+  label: 'Уста',
+  children: [
+    { to: '/usta/materials', label: 'Материалларим', roles: ['usta'] },
+    { to: '/usta/equipment', label: 'Ускуналарим',   roles: ['usta'] },
+    { to: '/usta/transfer',  label: 'QR сканерлаш',  roles: ['usta'] },
+  ],
+};
+
+export const OMBOR_GROUP = {
+  id: 'ombor',
+  label: 'Омбор операциялари',
+  children: [
+    { to: '/ombor', label: 'Чиқариш / Қайтариш', roles: ['admin', 'super_admin', 'storekeeper'] },
+  ],
+};
+
 export const GROUPS = [
   {
     id: 'construction',
@@ -109,6 +127,8 @@ export const GROUPS = [
       { to: '/tenants', label: 'Компаниялар', roles: ['super_admin'] },
     ],
   },
+  USTA_GROUP,
+  OMBOR_GROUP,
 ];
 
 const ALL_NAV_ITEMS = [...STANDALONE, ...GROUPS.flatMap((g) => g.children)];
