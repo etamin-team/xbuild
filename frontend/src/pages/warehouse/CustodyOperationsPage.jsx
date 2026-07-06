@@ -1,11 +1,15 @@
 import { useState, useMemo } from 'react';
 import { useQuery } from '@tanstack/react-query';
+import * as XLSX from 'xlsx';
 import {
   History, Package, Wrench, Search, Filter, Building2, User, Calendar,
-  CheckCircle2, XCircle, ArrowRight, Inbox, Undo2, Clock,
+  CheckCircle2, XCircle, ArrowRight, Inbox, Undo2, Clock, Download, FileSpreadsheet, X,
 } from 'lucide-react';
+import toast from 'react-hot-toast';
 import api from '../../api';
 import { PageWrapper } from '../../components/layout/PageWrapper';
+import { Modal } from '../../components/common/Modal';
+import { Button } from '../../components/common/Button';
 import { LoadingOverlay } from '../../components/common/Spinner';
 import { EmptyState } from '../../components/common/EmptyState';
 import { cn } from '../../utils/cn';
@@ -25,6 +29,7 @@ export default function CustodyOperationsPage() {
   const [statusFilter, setStatusFilter]   = useState('all');   // all | active | closed
   const [itemTypeFilter, setItemType]     = useState('all');   // all | material | equipment
   const [search, setSearch]               = useState('');
+  const [showExport, setShowExport]       = useState(false);
 
   // Query — always fetch closed+active by passing status=all (backend understands)
   const { data: records = [], isLoading, refetch } = useQuery({
@@ -67,12 +72,22 @@ export default function CustodyOperationsPage() {
       title="Омбор тарихи"
       subtitle="Усталарга чиқарилган ва қайтарилган материал/ускуналар ҳисоботи"
       actions={
-        <button
-          onClick={refetch}
-          className="px-3 py-2 rounded-lg text-sm font-medium text-slate-600 hover:bg-slate-100"
-        >
-          Янгилаш
-        </button>
+        <div className="flex items-center gap-2">
+          <Button
+            variant="secondary"
+            icon={<Download size={14} />}
+            onClick={() => setShowExport(true)}
+            disabled={records.length === 0}
+          >
+            Экспорт
+          </Button>
+          <button
+            onClick={refetch}
+            className="px-3 py-2 rounded-lg text-sm font-medium text-slate-600 hover:bg-slate-100"
+          >
+            Янгилаш
+          </button>
+        </div>
       }
     >
       {/* Stat cards */}
@@ -259,6 +274,12 @@ export default function CustodyOperationsPage() {
           </div>
         </div>
       )}
+
+      <ExportCustodyModal
+        isOpen={showExport}
+        onClose={() => setShowExport(false)}
+        records={records}
+      />
     </PageWrapper>
   );
 }
@@ -284,3 +305,233 @@ function StatCard({ icon: Icon, label, value, tone = 'slate' }) {
 }
 
 function Undo2StatCard(props) { return null; }
+
+const REASONS = [
+  { v: 'all',         l: 'Ҳаммаси' },
+  { v: 'transferred', l: 'Блокка ўтказилди' },
+  { v: 'returned',    l: 'Омборга қайтарилди' },
+];
+
+function ExportCustodyModal({ isOpen, onClose, records }) {
+  // Build lists of unique ustas + blocks from the already-loaded records
+  const ustaOptions = useMemo(() => {
+    const map = new Map();
+    records.forEach((r) => {
+      if (r.issuedTo?._id) map.set(r.issuedTo._id, `${r.issuedTo.firstName} ${r.issuedTo.lastName}`);
+    });
+    return Array.from(map.entries()).map(([id, name]) => ({ id, name })).sort((a, b) => a.name.localeCompare(b.name));
+  }, [records]);
+
+  const blockOptions = useMemo(() => {
+    const map = new Map();
+    records.forEach((r) => {
+      const b = r.transferredToBlock;
+      if (b?._id) map.set(b._id, b.name || b.blockName);
+    });
+    return Array.from(map.entries()).map(([id, name]) => ({ id, name })).sort((a, b) => a.name.localeCompare(b.name));
+  }, [records]);
+
+  // Export filters
+  const [dateFrom,    setDateFrom]    = useState('');
+  const [dateTo,      setDateTo]      = useState('');
+  const [ustaId,      setUstaId]      = useState('all');
+  const [blockId,     setBlockId]     = useState('all');
+  const [itemType,    setItemType]    = useState('all');
+  const [status,      setStatus]      = useState('all');
+  const [reason,      setReason]      = useState('all');
+
+  const reset = () => {
+    setDateFrom(''); setDateTo('');
+    setUstaId('all'); setBlockId('all');
+    setItemType('all'); setStatus('all'); setReason('all');
+  };
+
+  // Build the row that will be exported, applying all the modal filters
+  const buildRows = () => {
+    const fromTs = dateFrom ? new Date(dateFrom).setHours(0, 0, 0, 0) : null;
+    const toTs   = dateTo   ? new Date(dateTo).setHours(23, 59, 59, 999) : null;
+
+    return records.filter((r) => {
+      const ts = new Date(r.issuedAt).getTime();
+      if (fromTs && ts < fromTs) return false;
+      if (toTs   && ts > toTs)   return false;
+      if (ustaId  !== 'all' && r.issuedTo?._id !== ustaId)        return false;
+      if (blockId !== 'all' && r.transferredToBlock?._id !== blockId) return false;
+      if (itemType !== 'all' && r.itemType !== itemType)          return false;
+      if (status   !== 'all' && r.status !== status)               return false;
+      if (reason   !== 'all' && r.closedReason !== reason)         return false;
+      return true;
+    });
+  };
+
+  const handleExport = () => {
+    const rows = buildRows();
+    if (rows.length === 0) {
+      toast.error('Экспорт учун ёзув топилмади');
+      return;
+    }
+
+    // Build flat rows for the spreadsheet
+    const data = rows.map((r) => {
+      const isMat = r.itemType === 'material';
+      const snap  = isMat ? r.materialSnapshot : r.equipmentSnapshot;
+      return {
+        'Сана':                r.issuedAt ? formatDate(r.issuedAt) : '',
+        'Чиқариш вақти':       r.issuedAt ? new Date(r.issuedAt).toLocaleTimeString('uz-UZ', { hour: '2-digit', minute: '2-digit' }) : '',
+        'Ёпилган сана':        r.closedAt ? formatDate(r.closedAt) : '',
+        'Тур':                 isMat ? 'Материал' : 'Ускуна',
+        'Ном':                 snap?.name || '',
+        'Бренд / Ишлаб чиқарувчи': snap?.brand || '',
+        'Модель / Катег.' :     snap?.model || snap?.manufacturer || snap?.category || '',
+        'Давлат рақами':        snap?.plateNumber || '',
+        'Миқдор':              r.quantity,
+        'Бирлик':              snap?.unit || '',
+        'Уста':                r.issuedTo ? `${r.issuedTo.firstName} ${r.issuedTo.lastName}` : '',
+        'Уста роли':           r.issuedTo?.role || '',
+        'Чиқарди (омборчи)':   r.issuedBy ? `${r.issuedBy.firstName} ${r.issuedBy.lastName}` : '',
+        'Ҳолат':               r.status === 'active' ? 'Фаол' : 'Ёпилган',
+        'Якунлаш сабаби':      r.closedReason === 'transferred' ? 'Блокка ўтказилди' : r.closedReason === 'returned' ? 'Қайтарилди' : '',
+        'Блок':                r.transferredToBlock?.name || r.transferredToBlock?.blockName || '',
+        'Блок QR':             r.transferredToBlock?.qrCode || '',
+        'Изоҳ':                r.notes || '',
+      };
+    });
+
+    const ws = XLSX.utils.json_to_sheet(data);
+
+    // Auto-fit column widths based on max content length per column
+    const colWidths = Object.keys(data[0] || {}).map((key) => {
+      const maxLen = Math.max(
+        key.length,
+        ...data.map((row) => String(row[key] || '').length),
+      );
+      return { wch: Math.min(Math.max(maxLen + 2, 10), 40) };
+    });
+    ws['!cols'] = colWidths;
+
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, 'Омбор тарихи');
+
+    // Build a descriptive filename from the active filters
+    const parts = ['custody'];
+    if (dateFrom) parts.push(`from-${dateFrom}`);
+    if (dateTo)   parts.push(`to-${dateTo}`);
+    if (ustaId !== 'all') {
+      const u = ustaOptions.find((o) => o.id === ustaId);
+      if (u) parts.push(u.name.replace(/\s+/g, '_'));
+    }
+    if (itemType !== 'all') parts.push(itemType);
+    if (status !== 'all')   parts.push(status);
+    const stamp = new Date().toISOString().slice(0, 16).replace('T', '_').replace(':', '-');
+    const filename = `${parts.join('_')}_${stamp}.xlsx`.replace(/[\\/:*?"<>|]/g, '_');
+
+    XLSX.writeFile(wb, filename);
+    toast.success(`${rows.length} та ёзув экспорт қилинди`);
+    onClose?.();
+  };
+
+  const previewCount = buildRows().length;
+
+  return (
+    <Modal isOpen={isOpen} onClose={onClose} title="Экспорт: Excel" size="lg">
+      <div className="space-y-4">
+        <div className="p-3 rounded-xl bg-blue-50 border border-blue-200 flex items-start gap-2">
+          <FileSpreadsheet size={16} className="text-blue-600 mt-0.5 shrink-0" />
+          <p className="text-xs text-blue-800">
+            Фақат жорий саҳифада юкланган ёзувлар ({records.length} та) экспорт қилинади.
+            Экспорт олдин кўпроқ ёзув керак бўлса, кейинроқ back-end'ни кенгайтириш мумкин.
+          </p>
+        </div>
+
+        <div className="grid grid-cols-2 gap-3">
+          <div>
+            <label className="label">Сана (дан)</label>
+            <input
+              type="date"
+              value={dateFrom}
+              onChange={(e) => setDateFrom(e.target.value)}
+              className="input"
+              max={dateTo || undefined}
+            />
+          </div>
+          <div>
+            <label className="label">Сана (гача)</label>
+            <input
+              type="date"
+              value={dateTo}
+              onChange={(e) => setDateTo(e.target.value)}
+              className="input"
+              min={dateFrom || undefined}
+            />
+          </div>
+        </div>
+
+        <div className="grid grid-cols-2 gap-3">
+          <div>
+            <label className="label">Уста</label>
+            <select value={ustaId} onChange={(e) => setUstaId(e.target.value)} className="input">
+              <option value="all">— Ҳаммаси —</option>
+              {ustaOptions.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}
+            </select>
+          </div>
+          <div>
+            <label className="label">Блок</label>
+            <select value={blockId} onChange={(e) => setBlockId(e.target.value)} className="input">
+              <option value="all">— Ҳаммаси —</option>
+              {blockOptions.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
+            </select>
+            {blockOptions.length === 0 && (
+              <p className="text-[10px] text-slate-400 mt-1">Ҳозирча ёпилган блокли ёзув йўқ</p>
+            )}
+          </div>
+        </div>
+
+        <div className="grid grid-cols-3 gap-3">
+          <div>
+            <label className="label">Тур</label>
+            <select value={itemType} onChange={(e) => setItemType(e.target.value)} className="input">
+              <option value="all">Ҳаммаси</option>
+              <option value="material">Материал</option>
+              <option value="equipment">Ускуна</option>
+            </select>
+          </div>
+          <div>
+            <label className="label">Ҳолат</label>
+            <select value={status} onChange={(e) => setStatus(e.target.value)} className="input">
+              <option value="all">Ҳаммаси</option>
+              <option value="active">Фаол</option>
+              <option value="closed">Ёпилган</option>
+            </select>
+          </div>
+          <div>
+            <label className="label">Якунлаш сабаби</label>
+            <select value={reason} onChange={(e) => setReason(e.target.value)} className="input">
+              {REASONS.map((r) => <option key={r.v} value={r.v}>{r.l}</option>)}
+            </select>
+          </div>
+        </div>
+
+        <div className="pt-2 border-t border-slate-100 flex items-center justify-between">
+          <div className="text-xs text-slate-600">
+            Экспорт натижаси:{' '}
+            <strong className={cn('text-sm', previewCount > 0 ? 'text-blue-700' : 'text-slate-400')}>
+              {previewCount}
+            </strong>{' '}
+            та ёзув
+          </div>
+          <div className="flex items-center gap-2">
+            <Button variant="ghost" size="sm" onClick={reset}>Тозалаш</Button>
+            <Button variant="secondary" onClick={onClose}>Бекор</Button>
+            <Button
+              icon={<Download size={14} />}
+              onClick={handleExport}
+              disabled={previewCount === 0}
+            >
+              Excel юклаш
+            </Button>
+          </div>
+        </div>
+      </div>
+    </Modal>
+  );
+}
