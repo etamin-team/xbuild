@@ -14,14 +14,7 @@ export const USTA_GROUP = {
   ],
 };
 
-export const OMBOR_GROUP = {
-  id: 'ombor',
-  label: 'Омбор операциялари',
-  children: [
-    { to: '/ombor',    label: 'Чиқариш / Қайтариш', roles: ['admin', 'super_admin', 'storekeeper'] },
-    { to: '/custody',  label: 'Чиқариш тарихи',     roles: ['admin', 'super_admin', 'storekeeper'] },
-  ],
-};
+export const OMBOR_GROUP = null; // merged into the 'warehouse' group below
 
 export const GROUPS = [
   {
@@ -41,6 +34,8 @@ export const GROUPS = [
     label: 'Омбор',
     children: [
       { to: '/warehouse', label: 'Омборлар', roles: ['admin', 'super_admin', 'storekeeper', 'foreman'], module: 'warehouse' },
+      { to: '/ombor',     label: 'Чиқариш / Қайтариш', roles: ['admin', 'super_admin', 'storekeeper'], module: 'warehouse' },
+      { to: '/custody',   label: 'Чиқариш тарихи',     roles: ['admin', 'super_admin', 'storekeeper'], module: 'warehouse' },
       { to: '/materials', label: 'Материаллар', roles: ['admin', 'super_admin', 'storekeeper', 'foreman', 'supervisor'], module: 'warehouse' },
       { to: '/suppliers', label: 'Таъминотчилар', roles: ['admin', 'super_admin', 'storekeeper'], module: 'warehouse' },
       { to: '/purchases', label: 'Харидлар', roles: ['admin', 'super_admin', 'storekeeper'], module: 'warehouse' },
@@ -129,7 +124,6 @@ export const GROUPS = [
     ],
   },
   USTA_GROUP,
-  OMBOR_GROUP,
 ];
 
 const ALL_NAV_ITEMS = [...STANDALONE, ...GROUPS.flatMap((g) => g.children)];

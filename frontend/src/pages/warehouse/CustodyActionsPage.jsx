@@ -1,0 +1,401 @@
+import { useMemo, useState } from 'react';
+import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import toast from 'react-hot-toast';
+import { Package, Wrench, Undo2, AlertCircle, CheckCircle2, ExternalLink } from 'lucide-react';
+import api from '../../api';
+import { PageWrapper } from '../../components/layout/PageWrapper';
+import { Button } from '../../components/common/Button';
+import { LoadingOverlay } from '../../components/common/Spinner';
+import { cn } from '../../utils/cn';
+import { formatDateTime } from '../../utils/format';
+
+const TABS = [
+  { id: 'issue-material',   label: 'Материал чиқариш', icon: Package },
+  { id: 'issue-equipment',  label: 'Ускуна чиқариш',   icon: Wrench },
+  { id: 'return-equipment', label: 'Ускуна қайтариш',  icon: Undo2 },
+];
+
+export default function CustodyActionsPage() {
+  const [tab, setTab] = useState('issue-material');
+
+  return (
+    <PageWrapper title="Чиқариш / қайтариш" subtitle="Устага материал ва ускуна чиқариш ёки ускунани қайтариш">
+      <div className="flex gap-1 p-1 bg-slate-100 rounded-xl mb-5 max-w-2xl">
+        {TABS.map((t) => {
+          const Icon = t.icon;
+          const active = tab === t.id;
+          return (
+            <button
+              key={t.id}
+              onClick={() => setTab(t.id)}
+              className={cn(
+                'flex-1 flex items-center justify-center gap-2 px-3 py-2 rounded-lg text-sm font-medium transition-all',
+                active
+                  ? 'bg-white text-slate-900 shadow-sm'
+                  : 'text-slate-500 hover:text-slate-700',
+              )}
+            >
+              <Icon size={15} />
+              {t.label}
+            </button>
+          );
+        })}
+      </div>
+
+      {tab === 'issue-material'   && <IssueMaterialTab />}
+      {tab === 'issue-equipment'  && <IssueEquipmentTab />}
+      {tab === 'return-equipment' && <ReturnEquipmentTab />}
+    </PageWrapper>
+  );
+}
+
+function useReference() {
+  return useQuery({
+    queryKey: ['custody-reference'],
+    queryFn: () => api.get('/custody/reference'),
+    select: (r) => r?.data || {},
+    staleTime: 30_000,
+  });
+}
+
+function UstaPicker({ ustas, value, onChange, error }) {
+  return (
+    <div>
+      <label className="label">Уста *</label>
+      <select
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        className={cn('input', error && 'border-red-400')}
+      >
+        <option value="">— Танланг —</option>
+        {ustas.map((u) => (
+          <option key={u._id} value={u._id}>
+            {u.firstName} {u.lastName}
+            {u.assignedBlocks?.length ? ` · ${u.assignedBlocks.map((b) => b.name || b.blockName).join(', ')}` : ''}
+          </option>
+        ))}
+      </select>
+      {error && <p className="form-error">{error}</p>}
+    </div>
+  );
+}
+
+function IssueMaterialTab() {
+  const qc = useQueryClient();
+  const { data: ref = {}, isLoading } = useReference();
+  const [ustaId, setUstaId] = useState('');
+  const [materialId, setMaterialId] = useState('');
+  const [warehouseId, setWarehouseId] = useState('');
+  const [quantity, setQuantity] = useState('');
+  const [notes, setNotes] = useState('');
+  const [errs, setErrs] = useState({});
+
+  const { data: stock = [], isFetching: stockLoading } = useQuery({
+    queryKey: ['wh-stock', warehouseId],
+    queryFn: () => api.get(`/warehouses/${warehouseId}/stock`),
+    select: (r) => r?.data || [],
+    enabled: !!warehouseId,
+  });
+
+  const selectedStock = stock.find((s) => s.materialId === materialId);
+  const available = selectedStock?.currentStock || 0;
+  const unit = selectedStock?.unit || '';
+
+  const issueMut = useMutation({
+    mutationFn: () => api.post('/custody/issue', {
+      itemType: 'material',
+      itemId: materialId,
+      quantity: Number(quantity),
+      warehouseId,
+      ustaId,
+      notes: notes || undefined,
+    }),
+    onSuccess: (res) => {
+      toast.success(res?.message || 'Чиқарилди');
+      qc.invalidateQueries({ queryKey: ['custody-mine'] });
+      qc.invalidateQueries({ queryKey: ['custody-reference'] });
+      qc.invalidateQueries({ queryKey: ['wh-stock', warehouseId] });
+      qc.invalidateQueries({ queryKey: ['warehouse-stock', warehouseId] });
+      qc.invalidateQueries({ queryKey: ['custody-history'] });
+      setUstaId(''); setMaterialId(''); setQuantity(''); setNotes(''); setErrs({});
+    },
+    onError: (e) => toast.error(e?.message || 'Хато'),
+  });
+
+  const submit = (e) => {
+    e.preventDefault();
+    const e2 = {};
+    if (!ustaId) e2.ustaId = 'Устани танланг';
+    if (!materialId) e2.materialId = 'Материални танланг';
+    if (!warehouseId) e2.warehouseId = 'Омборни танланг';
+    if (!quantity || Number(quantity) <= 0) e2.quantity = 'Миқдорни киритинг';
+    if (quantity && Number(quantity) > available) e2.quantity = `Омборда ${available} ${unit} бор`;
+    if (Object.keys(e2).length) { setErrs(e2); return; }
+    issueMut.mutate();
+  };
+
+  if (isLoading) return <LoadingOverlay />;
+
+  return (
+    <form onSubmit={submit} className="space-y-4 max-w-2xl">
+      <UstaPicker ustas={ref.ustas || []} value={ustaId} onChange={setUstaId} error={errs.ustaId} />
+
+      <div className="grid grid-cols-2 gap-3">
+        <div>
+          <label className="label">Омбор *</label>
+          <select
+            value={warehouseId}
+            onChange={(e) => { setWarehouseId(e.target.value); setMaterialId(''); }}
+            className={cn('input', errs.warehouseId && 'border-red-400')}
+          >
+            <option value="">— Танланг —</option>
+            {(ref.warehouses || []).map((w) => (
+              <option key={w._id} value={w._id}>{w.name}</option>
+            ))}
+          </select>
+          {errs.warehouseId && <p className="form-error">{errs.warehouseId}</p>}
+        </div>
+        <div>
+          <label className="label">Материал *</label>
+          <select
+            value={materialId}
+            onChange={(e) => setMaterialId(e.target.value)}
+            disabled={!warehouseId}
+            className={cn('input', errs.materialId && 'border-red-400')}
+          >
+            {!warehouseId && <option value="">Аввал омборни танланг</option>}
+            {warehouseId && stock.length === 0 && <option value="">— Бу омбор бўш —</option>}
+            {warehouseId && stock.length > 0 && <option value="">— Танланг —</option>}
+            {stock.map((s) => (
+              <option key={s._id} value={s.materialId}>
+                {s.name} ({s.currentStock} {s.unit})
+              </option>
+            ))}
+          </select>
+          {errs.materialId && <p className="form-error">{errs.materialId}</p>}
+          {warehouseId && !stockLoading && stock.length === 0 && (
+            <a
+              href="/warehouse"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1.5 mt-2 text-xs font-medium text-blue-600 hover:text-blue-700"
+            >
+              <ExternalLink size={11} />
+              Омборга материал қабул қилиш
+            </a>
+          )}
+        </div>
+      </div>
+
+      <div className="grid grid-cols-2 gap-3">
+        <div>
+          <label className="label">Миқдор *</label>
+          <div className="relative">
+            <input
+              type="number"
+              min="0"
+              step="0.01"
+              value={quantity}
+              onChange={(e) => setQuantity(e.target.value)}
+              className={cn('input pr-16', errs.quantity && 'border-red-400')}
+              placeholder="0"
+            />
+            {selectedStock && (
+              <span className="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-slate-400 font-medium">
+                / {available} {unit}
+              </span>
+            )}
+          </div>
+          {errs.quantity && <p className="form-error">{errs.quantity}</p>}
+        </div>
+        <div>
+          <label className="label">Изоһ</label>
+          <input
+            value={notes}
+            onChange={(e) => setNotes(e.target.value)}
+            className="input"
+            placeholder="Ихтиёрий"
+          />
+        </div>
+      </div>
+
+      <div className="pt-3 border-t border-slate-100 flex items-center justify-end">
+        <Button type="submit" icon={<CheckCircle2 size={15} />} loading={issueMut.isPending}>
+          Чиқариш
+        </Button>
+      </div>
+    </form>
+  );
+}
+
+function IssueEquipmentTab() {
+  const qc = useQueryClient();
+  const { data: ref = {}, isLoading } = useReference();
+  const [ustaId, setUstaId] = useState('');
+  const [equipmentId, setEquipmentId] = useState('');
+  const [notes, setNotes] = useState('');
+  const [errs, setErrs] = useState({});
+
+  const issueMut = useMutation({
+    mutationFn: () => api.post('/custody/issue', {
+      itemType: 'equipment',
+      itemId: equipmentId,
+      ustaId,
+      notes: notes || undefined,
+    }),
+    onSuccess: (res) => {
+      toast.success(res?.message || 'Чиқарилди');
+      qc.invalidateQueries({ queryKey: ['custody-reference'] });
+      qc.invalidateQueries({ queryKey: ['custody-mine'] });
+      qc.invalidateQueries({ queryKey: ['custody-history'] });
+      setUstaId(''); setEquipmentId(''); setNotes(''); setErrs({});
+    },
+    onError: (e) => toast.error(e?.message || 'Хато'),
+  });
+
+  const submit = (e) => {
+    e.preventDefault();
+    const e2 = {};
+    if (!ustaId) e2.ustaId = 'Устани танланг';
+    if (!equipmentId) e2.equipmentId = 'Ускунани танланг';
+    if (Object.keys(e2).length) { setErrs(e2); return; }
+    issueMut.mutate();
+  };
+
+  if (isLoading) return <LoadingOverlay />;
+
+  return (
+    <form onSubmit={submit} className="space-y-4 max-w-2xl">
+      <UstaPicker ustas={ref.ustas || []} value={ustaId} onChange={setUstaId} error={errs.ustaId} />
+
+      <div>
+        <label className="label">Ускуна *</label>
+        <select
+          value={equipmentId}
+          onChange={(e) => setEquipmentId(e.target.value)}
+          className={cn('input', errs.equipmentId && 'border-red-400')}
+        >
+          <option value="">— Танланг —</option>
+          {(ref.equipment || []).map((eq) => (
+            <option key={eq._id} value={eq._id}>
+              {eq.name}
+              {eq.brand ? ` · ${eq.brand}` : ''}
+              {eq.model ? ` · ${eq.model}` : ''}
+              {eq.plateNumber ? ` (${eq.plateNumber})` : ''}
+            </option>
+          ))}
+        </select>
+        {errs.equipmentId && <p className="form-error">{errs.equipmentId}</p>}
+        <p className="text-[11px] text-slate-400 mt-1">Фақат "мавжуд" (available) ускуналар кўрсатилади</p>
+      </div>
+
+      <div>
+        <label className="label">Изоҳ</label>
+        <input
+          value={notes}
+          onChange={(e) => setNotes(e.target.value)}
+          className="input"
+          placeholder="Ихтиёрий"
+        />
+      </div>
+
+      <div className="pt-3 border-t border-slate-100 flex items-center justify-end">
+        <Button type="submit" icon={<CheckCircle2 size={15} />} loading={issueMut.isPending}>
+          Чиқариш
+        </Button>
+      </div>
+    </form>
+  );
+}
+
+function ReturnEquipmentTab() {
+  const qc = useQueryClient();
+  const { data: ref = {}, isLoading } = useReference();
+  const [ustaId, setUstaId] = useState('');
+  const [custodyId, setCustodyId] = useState('');
+  const [notes, setNotes] = useState('');
+
+  const custodyForUsta = useMemo(() => {
+    return (ref.activeEquipmentCustody || []).filter((c) => c.issuedTo?._id === ustaId);
+  }, [ref.activeEquipmentCustody, ustaId]);
+
+  const returnMut = useMutation({
+    mutationFn: () => api.post(`/custody/${custodyId}/return`, { notes: notes || undefined }),
+    onSuccess: (res) => {
+      toast.success(res?.message || 'Қайтарилди');
+      qc.invalidateQueries({ queryKey: ['custody-reference'] });
+      qc.invalidateQueries({ queryKey: ['custody-mine'] });
+      qc.invalidateQueries({ queryKey: ['custody-history'] });
+      setUstaId(''); setCustodyId(''); setNotes('');
+    },
+    onError: (e) => toast.error(e?.message || 'Хато'),
+  });
+
+  if (isLoading) return <LoadingOverlay />;
+
+  return (
+    <div className="space-y-4 max-w-2xl">
+      <div>
+        <label className="label">Уста *</label>
+        <select
+          value={ustaId}
+          onChange={(e) => { setUstaId(e.target.value); setCustodyId(''); }}
+          className="input"
+        >
+          <option value="">— Танланг —</option>
+          {(ref.ustas || []).map((u) => (
+            <option key={u._id} value={u._id}>{u.firstName} {u.lastName}</option>
+          ))}
+        </select>
+      </div>
+
+      {ustaId && custodyForUsta.length === 0 && (
+        <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 flex items-center gap-2">
+          <AlertCircle size={14} className="text-slate-400" />
+          <p className="text-xs text-slate-500">Бу устада ҳозирча ускуна йўқ</p>
+        </div>
+      )}
+
+      {custodyForUsta.length > 0 && (
+        <div>
+          <label className="label">Ускуна *</label>
+          <select
+            value={custodyId}
+            onChange={(e) => setCustodyId(e.target.value)}
+            className="input"
+          >
+            <option value="">— Танланг —</option>
+            {custodyForUsta.map((c) => (
+              <option key={c._id} value={c._id}>
+                {c.equipmentSnapshot?.name}
+                {c.equipmentSnapshot?.plateNumber ? ` (${c.equipmentSnapshot.plateNumber})` : ''}
+                {' · '}{formatDateTime(c.issuedAt)}
+              </option>
+            ))}
+          </select>
+        </div>
+      )}
+
+      <div>
+        <label className="label">Изоҳ</label>
+        <input
+          value={notes}
+          onChange={(e) => setNotes(e.target.value)}
+          className="input"
+          placeholder="Ихтиёрий"
+        />
+      </div>
+
+      <div className="pt-3 border-t border-slate-100 flex items-center justify-end">
+        <Button
+          icon={<Undo2 size={15} />}
+          loading={returnMut.isPending}
+          disabled={!custodyId}
+          onClick={() => returnMut.mutate()}
+        >
+          Қайтариш
+        </Button>
+      </div>
+    </div>
+  );
+}
