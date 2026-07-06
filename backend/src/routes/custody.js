@@ -187,9 +187,10 @@ router.get('/', async (req, res, next) => {
     if (!['admin', 'super_admin', 'storekeeper'].includes(req.user.role)) {
       return error(res, 'Forbidden', 403);
     }
-    const { status = 'active', itemType, userId, blockId } = req.query;
+    const { status, itemType, userId, blockId } = req.query;
     const filter = { tenantId: req.tenantId };
-    if (status) filter.status = status;
+    // 'all' or missing → no status filter (return both active + closed)
+    if (status && status !== 'all') filter.status = status;
     if (itemType) filter.itemType = itemType;
     if (userId && isObjectId(userId)) filter.issuedTo = userId;
     if (blockId && isObjectId(blockId)) filter.transferredToBlock = blockId;
