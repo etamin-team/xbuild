@@ -1,0 +1,5 @@
+{$DOMAIN:xbuild.uz}, www.{$DOMAIN:xbuild.uz} {
+	encode gzip zstd
+
+	reverse_proxy frontend:80
+}

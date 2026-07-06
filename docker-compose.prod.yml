@@ -1,0 +1,37 @@
+# Production overrides — use: docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build
+services:
+  mongodb:
+    ports: []  # never expose MongoDB publicly
+
+  backend:
+    ports: []  # API only via frontend nginx proxy
+    environment:
+      NODE_ENV: production
+      FRONTEND_URL: ${FRONTEND_URL:-https://xbuild.uz}
+      SMS_DEBUG: ${SMS_DEBUG:-false}
+      SMS_DEBUG_SHOW_OTP: ${SMS_DEBUG_SHOW_OTP:-false}
+      JWT_SECRET: ${JWT_SECRET:?JWT_SECRET required}
+      JWT_REFRESH_SECRET: ${JWT_REFRESH_SECRET:?JWT_REFRESH_SECRET required}
+
+  frontend:
+    ports: []  # served via Caddy
+
+  caddy:
+    image: caddy:2-alpine
+    container_name: xbuild-caddy
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    depends_on:
+      - frontend
+    networks:
+      - default
+
+volumes:
+  caddy-data:
+  caddy-config:
