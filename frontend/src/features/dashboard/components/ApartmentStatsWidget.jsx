@@ -7,7 +7,7 @@ import { useDashboardConfig } from '../context';
 import { APT_TYPES, APT_STATUSES } from '../constants';
 import { AptKpiSkeletonCard } from './DashboardSkeletons';
 
-export function ApartmentStatsWidget() {
+export function ApartmentStatsWidget({ footer }) {
   const cfg = useDashboardConfig();
   const [projectId, setProjectId] = useState('');
   const [aptType,   setAptType]   = useState('');
@@ -255,6 +255,12 @@ export function ApartmentStatsWidget() {
           <p className="text-sm">
             {hasFilter ? 'Бу фильтр бўйича квартира йўқ' : 'Квартиралар мавжуд эмас'}
           </p>
+        </div>
+      )}
+
+      {footer && (
+        <div className="pt-4 border-t border-slate-100 flex items-center justify-end">
+          {footer}
         </div>
       )}
     </div>

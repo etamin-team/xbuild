@@ -20,7 +20,7 @@ import { fmtM } from './utils';
 import { ApartmentStatsWidget } from './components/ApartmentStatsWidget';
 import { SmetaWidget } from './components/SmetaWidget';
 
-export default function DashboardPage({ apiConfig, actions }) {
+export default function DashboardPage({ apiConfig, actions, apartmentStatsFooter }) {
   const { data: fin, isLoading } = useQuery({
     queryKey: [apiConfig.queryKeyFinance],
     queryFn: () => api.get(apiConfig.financeDashboardApi),
@@ -199,7 +199,7 @@ export default function DashboardPage({ apiConfig, actions }) {
         </div>
       )}
 
-      <ApartmentStatsWidget />
+      <ApartmentStatsWidget footer={apartmentStatsFooter} />
 
       {apiConfig.showSmeta && (
       <div className="grid grid-cols-1 gap-4">

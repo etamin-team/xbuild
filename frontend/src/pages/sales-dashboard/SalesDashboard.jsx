@@ -6,7 +6,7 @@ export default function SalesDashboard() {
   return (
     <DashboardPage
       apiConfig={SALES_DASHBOARD_CONFIG}
-      actions={<DashboardExportButtons apiConfig={SALES_DASHBOARD_CONFIG} />}
+      apartmentStatsFooter={<DashboardExportButtons apiConfig={SALES_DASHBOARD_CONFIG} />}
     />
   );
 }
