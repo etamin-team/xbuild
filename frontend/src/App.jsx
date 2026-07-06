@@ -60,7 +60,8 @@ const UstaEquipment = lazy(() => import('./pages/usta/UstaEquipment'));
 const UstaTransfer  = lazy(() => import('./pages/usta/UstaTransfer'));
 const CustodyOperations = lazy(() => import('./pages/warehouse/CustodyOperationsPage'));
 const CustodyActions    = lazy(() => import('./pages/warehouse/CustodyActionsPage'));
-const ConstructionUstas = lazy(() => import('./pages/construction/Ustas'));
+const ConstructionUstas    = lazy(() => import('./pages/construction/Ustas'));
+const UstaActivity         = lazy(() => import('./pages/construction/UstaActivity'));
 
 const RELOAD_FLAG = 'chunk_reload_v1';
 
@@ -309,6 +310,7 @@ export default function App() {
         <Route path="custody" element={<CustodyOperations />} />
 
         <Route path="ustas" element={<ConstructionUstas />} />
+        <Route path="usta-activity" element={<UstaActivity />} />
         <Route path="notifications" element={<Notifications />} />
         <Route path="settings" element={<Settings />} />
         <Route path="tenants" element={<Tenants />} />
