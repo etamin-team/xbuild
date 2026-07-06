@@ -56,13 +56,13 @@ const login = async (req, res, next) => {
     const { email, password } = req.body;
 
     const user = await User.findOne({ email: email.toLowerCase() }).select('+passwordHash');
-    if (!user || !user.isActive) return error(res, 'Invalid credentials', 401);
+    if (!user || !user.isActive) return error(res, 'Email ёки парол нотўғри', 401);
 
     const isValid = await user.comparePassword(password);
-    if (!isValid) return error(res, 'Invalid credentials', 401);
+    if (!isValid) return error(res, 'Email ёки парол нотўғри', 401);
 
     const tenant = await Tenant.findById(user.tenantId);
-    if (!tenant || !tenant.isActive) return error(res, 'Account suspended', 403);
+    if (!tenant || !tenant.isActive) return error(res, 'Аккаунт блокланган', 403);
 
     user.lastLogin = new Date();
     await user.save();

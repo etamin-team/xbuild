@@ -14,7 +14,7 @@ import {
   Eye,
   EyeOff,
 } from 'lucide-react';
-import api from '../../api';
+import api, { getAuthErrorMessage } from '../../api';
 import { useAuthStore } from '../../store/authStore';
 import { connectSocket } from '../../socket';
 import FloatingVideoWidget from '../../components/FloatingVideoWidget';
@@ -139,7 +139,7 @@ function PasswordStep({ onSuccess }) {
       });
       await onSuccess(response.data);
     } catch (error) {
-      const message = error.message || 'Киришда хатолик';
+      const message = getAuthErrorMessage(error);
       setErr(message);
       setError('root.serverError', { type: 'server', message });
     }
@@ -260,7 +260,7 @@ function PhoneStep({ onSent }) {
       await api.post('/auth/send-sms', { phone });
       onSent(phone);
     } catch (error) {
-      const message = error.message || 'SMS юборишда хатолик';
+      const message = getAuthErrorMessage(error, 'SMS юборишда хатолик');
       setErr(message);
       setError('root.serverError', { type: 'server', message });
     }
@@ -490,7 +490,7 @@ function OtpStep({ phone, otpDigits, onOtpDigitsChange, onBack, onSuccess }) {
       await onSuccess(response.data);
     } catch (error) {
       if (error.status === 429) setBlocked(true);
-      setErr(error.message || 'Нотўғри код');
+      setErr(getAuthErrorMessage(error, 'Нотўғри код'));
       setDigits(['', '', '', '', '', '']);
       verifyingCodeRef.current = '';
       setTimeout(() => refs.current[0]?.focus(), 50);
@@ -643,7 +643,7 @@ export default function Login() {
     const me = await api.get('/users/me');
     setProfile(me.data.user, me.data.tenant);
     connectSocket();
-    navigate('/dashboard');
+    navigate(useAuthStore.getState().getDefaultHomePath());
   };
 
   const title =

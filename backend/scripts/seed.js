@@ -4,7 +4,6 @@
  */
 require('dotenv').config();
 const mongoose = require('mongoose');
-const bcrypt = require('bcryptjs');
 const Tenant = require('../src/models/Tenant');
 const User = require('../src/models/User');
 
@@ -40,11 +39,10 @@ async function seed() {
     },
   });
 
-  const passwordHash = await bcrypt.hash(DEMO.password, 12);
   await User.create({
     tenantId: tenant._id,
     email: DEMO.email,
-    passwordHash,
+    passwordHash: DEMO.password,
     firstName: DEMO.firstName,
     lastName: DEMO.lastName,
     phone: DEMO.phone,

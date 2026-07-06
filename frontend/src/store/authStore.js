@@ -72,6 +72,17 @@ export const useAuthStore = create(
         return sub.modules?.includes(mod);
       },
 
+      getDefaultHomePath: () => {
+        const sub = get().tenant?.subscription;
+        const modules = sub?.modules || [];
+        if (modules.includes('construction')) return '/dashboard';
+        if (modules.includes('sales_department')) return '/sales-department/dashboard';
+        if (modules.includes('crm')) return '/apartments';
+        if (modules.includes('hrm')) return '/hrm/dashboard';
+        if (modules.includes('warehouse')) return '/warehouse';
+        return '/profile';
+      },
+
       isTrialExpired: () => {
         const role = get().user?.role;
         if (role === 'super_admin') return false;

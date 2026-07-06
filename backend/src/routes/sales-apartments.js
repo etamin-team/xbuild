@@ -15,7 +15,7 @@ router.get('/', async (req, res, next) => {
     if (status) filter.status = status;
     if (floor) filter.floor = Number(floor);
     const [data, total] = await Promise.all([
-      Apartment.find(filter).populate('clientId', 'firstName lastName phone').populate('linkedUnitId', 'number floor unitType status area totalPrice rooms entrance').populate('linkedBasementId', 'number floor unitType status area totalPrice rooms entrance').sort({ floor: 1, number: 1 }).skip((page - 1) * limit).limit(Number(limit)),
+      Apartment.find(filter).populate('clientId', 'firstName lastName phone').populate('linkedUnitId', 'number floor unitType status area totalPrice rooms entrance').populate('linkedBasementId', 'number floor unitType status area totalPrice rooms entrance').sort({ floor: 1, number: 1, _id: 1 }).skip((page - 1) * limit).limit(Number(limit)),
       Apartment.countDocuments(filter),
     ]);
     return paginated(res, data, total, page, limit);

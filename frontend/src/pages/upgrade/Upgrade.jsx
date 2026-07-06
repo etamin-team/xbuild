@@ -99,6 +99,7 @@ export default function Upgrade() {
   const navigate = useNavigate();
   const { tenant, updateTenantSubscription } = useAuthStore();
   const isTrialExpired = useAuthStore(s => s.isTrialExpired());
+  const home = useAuthStore(s => s.getDefaultHomePath());
   const sub = tenant?.subscription;
   const currentPlan = sub?.plan;
 
@@ -138,7 +139,7 @@ export default function Upgrade() {
     onSuccess: (res) => {
       updateTenantSubscription(res.data.subscription);
       toast.success('Tarif muvaffaqiyatli faollashtirildi');
-      navigate('/dashboard');
+      navigate(useAuthStore.getState().getDefaultHomePath());
     },
     onError: (e) => toast.error(e.message || "Faollashtirishda xatolik bo'ldi"),
   });
@@ -195,6 +196,15 @@ export default function Upgrade() {
           </div>
           <h1 className="mt-4 text-3xl font-extrabold text-white md:text-4xl">{header.title}</h1>
           <p className="mx-auto mt-2 max-w-xl text-sm text-slate-300 md:text-[15px]">{header.desc}</p>
+          {status === 'normal' && (
+            <button
+              type="button"
+              onClick={() => navigate(home)}
+              className="mt-5 rounded-xl bg-white px-5 py-2.5 text-sm font-semibold text-blue-900 shadow hover:bg-blue-50"
+            >
+              Tizimga qaytish
+            </button>
+          )}
         </div>
 
         <div className="mt-7 grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">

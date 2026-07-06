@@ -112,9 +112,15 @@ function Public({ children }) {
   const ok = useAuthStore(s => s.isAuthenticated);
   const isAuthLoading = useAuthStore(s => s.isAuthLoading);
   const hasHydrated = useAuthStore(s => s.hasHydrated);
+  const home = useAuthStore(s => s.getDefaultHomePath());
 
   if (!hasHydrated || isAuthLoading) return <PageLoader />;
-  return !ok ? children : <Navigate to="/dashboard" replace />;
+  return !ok ? children : <Navigate to={home} replace />;
+}
+
+function HomeRedirect() {
+  const home = useAuthStore(s => s.getDefaultHomePath());
+  return <Navigate to={home} replace />;
 }
 
 function TrialGate({ children }) {
@@ -184,6 +190,7 @@ function TransitionRoutes({ children }) {
 
 export default function App() {
   const queryClient = useQueryClient();
+  const location = useLocation();
   const accessToken = useAuthStore(s => s.accessToken);
   const user = useAuthStore(s => s.user);
   const hasHydrated = useAuthStore(s => s.hasHydrated);
@@ -206,6 +213,12 @@ export default function App() {
 
   useEffect(() => {
     if (!hasHydrated) return;
+
+    const onPublicAuthPage = location.pathname === '/login' || location.pathname === '/register';
+    if (onPublicAuthPage) {
+      finishAuthCheck();
+      return;
+    }
 
     if (!accessToken) {
       finishAuthCheck();
@@ -233,7 +246,7 @@ export default function App() {
     return () => {
       cancelled = true;
     };
-  }, [accessToken, finishAuthCheck, hasHydrated, isAuthLoading, logout, setProfile, user]);
+  }, [accessToken, finishAuthCheck, hasHydrated, isAuthLoading, location.pathname, logout, setProfile, user]);
 
   return (
     <ChunkErrorBoundary>
@@ -243,7 +256,7 @@ export default function App() {
       <Route path="/upgrade" element={<Private><Upgrade /></Private>} />
 
       <Route path="/" element={<Private><TrialGate><Layout /></TrialGate></Private>}>
-        <Route index element={<Navigate to="/dashboard" replace />} />
+        <Route index element={<HomeRedirect />} />
         <Route path="dashboard" element={<Dashboard />} />
         <Route path="projects" element={<Projects />} />
         <Route path="projects/:id" element={<ProjectDetail />} />

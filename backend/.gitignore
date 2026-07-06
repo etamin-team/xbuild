@@ -1,5 +1,6 @@
 node_modules/
 logs/
 uploads/
+data/production-dump/
 *.log
 .env

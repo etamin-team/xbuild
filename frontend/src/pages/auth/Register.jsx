@@ -32,7 +32,7 @@ export default function Register() {
       const me = await api.get('/users/me');
       setProfile(me.data.user, me.data.tenant);
       connectSocket();
-      navigate('/dashboard');
+      navigate(useAuthStore.getState().getDefaultHomePath());
     } catch (e) { setServerErr(e.message || 'Xatolik'); }
   };
 
