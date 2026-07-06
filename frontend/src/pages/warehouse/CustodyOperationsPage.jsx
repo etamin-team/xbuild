@@ -4,9 +4,9 @@ import { useForm } from 'react-hook-form';
 import toast from 'react-hot-toast';
 import { Package, Wrench, Undo2, AlertCircle, CheckCircle2, ExternalLink } from 'lucide-react';
 import api from '../../api';
-import { Modal } from '../common/Modal';
-import { Button } from '../common/Button';
-import { LoadingOverlay } from '../common/Spinner';
+import { PageWrapper } from '../../components/layout/PageWrapper';
+import { Button } from '../../components/common/Button';
+import { LoadingOverlay } from '../../components/common/Spinner';
 import { cn } from '../../utils/cn';
 import { formatDateTime } from '../../utils/format';
 
@@ -16,12 +16,12 @@ const TABS = [
   { id: 'return-equipment', label: 'Ускуна қайтариш',  icon: Undo2 },
 ];
 
-export function CustodyOperationsModal({ isOpen, onClose }) {
+export default function CustodyOperationsPage() {
   const [tab, setTab] = useState('issue-material');
 
   return (
-    <Modal isOpen={isOpen} onClose={onClose} title="Устага чиқариш / қайтариш" size="lg">
-      <div className="flex gap-1 p-1 bg-slate-100 rounded-xl mb-5">
+    <PageWrapper title="Устага чиқариш / қайтариш" subtitle="Устага материал ва ускуна чиқариш ёки ускунани қайтариш">
+      <div className="flex gap-1 p-1 bg-slate-100 rounded-xl mb-5 max-w-2xl">
         {TABS.map((t) => {
           const Icon = t.icon;
           const active = tab === t.id;
@@ -43,10 +43,10 @@ export function CustodyOperationsModal({ isOpen, onClose }) {
         })}
       </div>
 
-      {tab === 'issue-material'   && <IssueMaterialTab onDone={onClose} />}
-      {tab === 'issue-equipment'  && <IssueEquipmentTab onDone={onClose} />}
-      {tab === 'return-equipment' && <ReturnEquipmentTab onDone={onClose} />}
-    </Modal>
+      {tab === 'issue-material'   && <IssueMaterialTab />}
+      {tab === 'issue-equipment'  && <IssueEquipmentTab />}
+      {tab === 'return-equipment' && <ReturnEquipmentTab />}
+    </PageWrapper>
   );
 }
 

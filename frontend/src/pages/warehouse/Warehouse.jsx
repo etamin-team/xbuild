@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useForm } from 'react-hook-form';
 import {
-  AlertTriangle, ArrowLeftRight, Boxes, ClipboardList, HardHat, Pencil, Plus,
+  AlertTriangle, ArrowLeftRight, Boxes, ClipboardList, Pencil, Plus,
   Trash2, Warehouse as WarehouseIcon,
 } from 'lucide-react';
 import api from '../../api';
@@ -15,7 +15,6 @@ import { formatCurrency, formatDateTime, formatNumber } from '../../utils/format
 import { useNotify } from '../../hooks/useNotify';
 import { useAuthStore } from '../../store/authStore';
 import { SumInput } from '../../components/common/SumInput';
-import { CustodyOperationsModal } from '../../components/warehouse/CustodyOperationsModal';
 
 const OPERATION_LABELS = {
   receipt: 'Кирим',
@@ -63,7 +62,6 @@ export default function Warehouse() {
   const [operationType, setOperationType] = useState('receipt');
   const [showStockEditModal, setShowStockEditModal] = useState(false);
   const [editingStock, setEditingStock] = useState(null);
-  const [showCustodyModal, setShowCustodyModal] = useState(false);
 
   const { data: warehouses, isLoading: warehousesLoading } = useQuery({
     queryKey: ['warehouses'],
@@ -414,7 +412,6 @@ export default function Warehouse() {
                         <Button variant="secondary" size="sm" icon={<ArrowLeftRight size={14} />} onClick={() => openOperation('transfer')}>Кўчириш</Button>
                         <Button variant="secondary" size="sm" icon={<Trash2 size={14} />} onClick={() => openOperation('writeoff')}>Ҳисобдан чиқариш</Button>
                         <Button variant="secondary" size="sm" onClick={() => openOperation('adjust')}>Тўғрилаш</Button>
-                        <Button size="sm" icon={<HardHat size={14} />} onClick={() => setShowCustodyModal(true)}>Устага чиқариш</Button>
                       </div>
                     )}
                   </div>
@@ -721,11 +718,6 @@ export default function Warehouse() {
           </div>
         </div>
       </Modal>
-
-      <CustodyOperationsModal
-        isOpen={showCustodyModal}
-        onClose={() => setShowCustodyModal(false)}
-      />
     </PageWrapper>
   );
 }
