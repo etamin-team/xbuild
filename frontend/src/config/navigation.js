@@ -26,6 +26,7 @@ export const GROUPS = [
       { to: '/smeta', label: 'Смета', roles: ['admin', 'super_admin', 'foreman'], module: 'construction' },
       { to: '/floor-smeta', label: 'Қават сметаси', roles: ['admin', 'super_admin', 'foreman'], module: 'construction' },
       { to: '/workers', label: 'Ишчилар', roles: ['admin', 'super_admin', 'supervisor', 'foreman'], module: 'construction' },
+      { to: '/ustas',   label: 'Усталар',  roles: ['admin', 'super_admin', 'supervisor', 'foreman'], module: 'construction' },
       { to: '/equipment', label: 'Техника', roles: ['admin', 'super_admin', 'supervisor', 'foreman'], module: 'equipment' },
     ],
   },

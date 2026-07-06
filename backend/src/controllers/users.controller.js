@@ -3,10 +3,11 @@ const { success, created, paginated, error, notFound } = require('../utils/respo
 
 const getAll = async (req, res, next) => {
   try {
-    const { page = 1, limit = 20, role, search, isActive } = req.query;
+    const { page = 1, limit = 20, role, search, isActive, onlyUstas } = req.query;
     const filter = { tenantId: req.tenantId };
 
     if (role) filter.role = role;
+    if (onlyUstas === 'true') filter.role = 'usta';
     if (isActive !== undefined) filter.isActive = isActive === 'true';
     if (search) filter.$or = [
       { firstName: { $regex: search, $options: 'i' } },
