@@ -3,7 +3,7 @@ import { NavLink, useNavigate, useLocation } from 'react-router-dom';
 import {
   LayoutDashboard, Building2, Warehouse,
   BarChart3, Settings, ChevronRight, LogOut,
-  ShoppingCart, Globe, X, UserCog, Wallet, HardHat, ArrowRightLeft,
+  ShoppingCart, Globe, X, UserCog, Wallet, HardHat,
 } from 'lucide-react';
 import { useAuthStore } from '../../store/authStore';
 import { useUIStore } from '../../store/uiStore';
@@ -23,7 +23,6 @@ const GROUP_ICONS = {
   system: Settings,
   superadmin: Globe,
   usta: HardHat,
-  ombor: ArrowRightLeft,
 };
 
 const STANDALONE = STANDALONE_ROUTES.map((item) => ({

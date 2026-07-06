@@ -2,28 +2,26 @@ import { useMemo, useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useForm } from 'react-hook-form';
 import toast from 'react-hot-toast';
-import { Package, Wrench, Undo2, User, MapPin, AlertCircle, CheckCircle2, ExternalLink } from 'lucide-react';
+import { Package, Wrench, Undo2, AlertCircle, CheckCircle2, ExternalLink } from 'lucide-react';
 import api from '../../api';
-import { PageWrapper } from '../../components/layout/PageWrapper';
-import { Button } from '../../components/common/Button';
-import { LoadingOverlay } from '../../components/common/Spinner';
-import { EmptyState } from '../../components/common/EmptyState';
+import { Modal } from '../common/Modal';
+import { Button } from '../common/Button';
+import { LoadingOverlay } from '../common/Spinner';
 import { cn } from '../../utils/cn';
 import { formatDateTime } from '../../utils/format';
 
 const TABS = [
-  { id: 'issue-material',   label: 'Материал чиқариш', icon: Package, color: 'blue' },
-  { id: 'issue-equipment',  label: 'Ускуна чиқариш',   icon: Wrench,  color: 'amber' },
-  { id: 'return-equipment', label: 'Ускуна қайтариш',  icon: Undo2,   color: 'emerald' },
+  { id: 'issue-material',   label: 'Материал чиқариш', icon: Package },
+  { id: 'issue-equipment',  label: 'Ускуна чиқариш',   icon: Wrench },
+  { id: 'return-equipment', label: 'Ускуна қайтариш',  icon: Undo2 },
 ];
 
-export default function OmborchiPage() {
-  const qc = useQueryClient();
+export function CustodyOperationsModal({ isOpen, onClose }) {
   const [tab, setTab] = useState('issue-material');
 
   return (
-    <PageWrapper title="Омбор" subtitle="Устага материал ва ускуна чиқариш / қайтариш">
-      <div className="flex gap-1 p-1 bg-slate-100 rounded-xl mb-5 max-w-2xl">
+    <Modal isOpen={isOpen} onClose={onClose} title="Устага чиқариш / қайтариш" size="lg">
+      <div className="flex gap-1 p-1 bg-slate-100 rounded-xl mb-5">
         {TABS.map((t) => {
           const Icon = t.icon;
           const active = tab === t.id;
@@ -45,10 +43,10 @@ export default function OmborchiPage() {
         })}
       </div>
 
-      {tab === 'issue-material'   && <IssueMaterialTab qc={qc} />}
-      {tab === 'issue-equipment'  && <IssueEquipmentTab qc={qc} />}
-      {tab === 'return-equipment' && <ReturnEquipmentTab qc={qc} />}
-    </PageWrapper>
+      {tab === 'issue-material'   && <IssueMaterialTab onDone={onClose} />}
+      {tab === 'issue-equipment'  && <IssueEquipmentTab onDone={onClose} />}
+      {tab === 'return-equipment' && <ReturnEquipmentTab onDone={onClose} />}
+    </Modal>
   );
 }
 
@@ -83,7 +81,8 @@ function UstaPicker({ ustas, value, onChange, error }) {
   );
 }
 
-function IssueMaterialTab({ qc }) {
+function IssueMaterialTab({ onDone }) {
+  const qc = useQueryClient();
   const { data: ref = {}, isLoading } = useReference();
   const [ustaId, setUstaId] = useState('');
   const [materialId, setMaterialId] = useState('');
@@ -92,7 +91,6 @@ function IssueMaterialTab({ qc }) {
   const [notes, setNotes] = useState('');
   const [errs, setErrs] = useState({});
 
-  // Need material stock to know available qty — load via /warehouses/:id/stock
   const { data: stock = [], isFetching: stockLoading } = useQuery({
     queryKey: ['wh-stock', warehouseId],
     queryFn: () => api.get(`/warehouses/${warehouseId}/stock`),
@@ -118,7 +116,9 @@ function IssueMaterialTab({ qc }) {
       qc.invalidateQueries({ queryKey: ['custody-mine'] });
       qc.invalidateQueries({ queryKey: ['custody-reference'] });
       qc.invalidateQueries({ queryKey: ['wh-stock', warehouseId] });
+      qc.invalidateQueries({ queryKey: ['warehouse-stock', warehouseId] });
       setUstaId(''); setMaterialId(''); setQuantity(''); setNotes(''); setErrs({});
+      onDone?.();
     },
     onError: (e) => toast.error(e?.message || 'Хато'),
   });
@@ -138,7 +138,7 @@ function IssueMaterialTab({ qc }) {
   if (isLoading) return <LoadingOverlay />;
 
   return (
-    <form onSubmit={submit} className="card p-5 max-w-2xl space-y-4">
+    <form onSubmit={submit} className="space-y-4">
       <UstaPicker ustas={ref.ustas || []} value={ustaId} onChange={setUstaId} error={errs.ustaId} />
 
       <div className="grid grid-cols-2 gap-3">
@@ -208,9 +208,6 @@ function IssueMaterialTab({ qc }) {
             )}
           </div>
           {errs.quantity && <p className="form-error">{errs.quantity}</p>}
-          {selectedStock && stockLoading && (
-            <p className="text-[11px] text-slate-400 mt-1">Янгиланаяпти…</p>
-          )}
         </div>
         <div>
           <label className="label">Изоҳ</label>
@@ -223,8 +220,7 @@ function IssueMaterialTab({ qc }) {
         </div>
       </div>
 
-      <div className="pt-3 border-t border-slate-100 flex items-center justify-between">
-        <p className="text-xs text-slate-500">Уста QR сканерлаш орқали материални блокка ўтказади</p>
+      <div className="pt-3 border-t border-slate-100 flex items-center justify-end">
         <Button type="submit" icon={<CheckCircle2 size={15} />} loading={issueMut.isPending}>
           Чиқариш
         </Button>
@@ -233,7 +229,8 @@ function IssueMaterialTab({ qc }) {
   );
 }
 
-function IssueEquipmentTab({ qc }) {
+function IssueEquipmentTab({ onDone }) {
+  const qc = useQueryClient();
   const { data: ref = {}, isLoading } = useReference();
   const [ustaId, setUstaId] = useState('');
   const [equipmentId, setEquipmentId] = useState('');
@@ -252,6 +249,7 @@ function IssueEquipmentTab({ qc }) {
       qc.invalidateQueries({ queryKey: ['custody-reference'] });
       qc.invalidateQueries({ queryKey: ['custody-mine'] });
       setUstaId(''); setEquipmentId(''); setNotes(''); setErrs({});
+      onDone?.();
     },
     onError: (e) => toast.error(e?.message || 'Хато'),
   });
@@ -268,7 +266,7 @@ function IssueEquipmentTab({ qc }) {
   if (isLoading) return <LoadingOverlay />;
 
   return (
-    <form onSubmit={submit} className="card p-5 max-w-2xl space-y-4">
+    <form onSubmit={submit} className="space-y-4">
       <UstaPicker ustas={ref.ustas || []} value={ustaId} onChange={setUstaId} error={errs.ustaId} />
 
       <div>
@@ -311,7 +309,8 @@ function IssueEquipmentTab({ qc }) {
   );
 }
 
-function ReturnEquipmentTab({ qc }) {
+function ReturnEquipmentTab({ onDone }) {
+  const qc = useQueryClient();
   const { data: ref = {}, isLoading } = useReference();
   const [ustaId, setUstaId] = useState('');
   const [custodyId, setCustodyId] = useState('');
@@ -328,6 +327,7 @@ function ReturnEquipmentTab({ qc }) {
       qc.invalidateQueries({ queryKey: ['custody-reference'] });
       qc.invalidateQueries({ queryKey: ['custody-mine'] });
       setUstaId(''); setCustodyId(''); setNotes('');
+      onDone?.();
     },
     onError: (e) => toast.error(e?.message || 'Хато'),
   });
@@ -335,7 +335,7 @@ function ReturnEquipmentTab({ qc }) {
   if (isLoading) return <LoadingOverlay />;
 
   return (
-    <div className="card p-5 max-w-2xl space-y-4">
+    <div className="space-y-4">
       <div>
         <label className="label">Уста *</label>
         <select

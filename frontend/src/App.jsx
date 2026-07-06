@@ -58,7 +58,6 @@ const ContractTemplates = lazy(() => import('./pages/contract-templates/Contract
 const UstaMaterials = lazy(() => import('./pages/usta/UstaMaterials'));
 const UstaEquipment = lazy(() => import('./pages/usta/UstaEquipment'));
 const UstaTransfer  = lazy(() => import('./pages/usta/UstaTransfer'));
-const OmborchiPage  = lazy(() => import('./pages/ombor/OmborchiPage'));
 
 const RELOAD_FLAG = 'chunk_reload_v1';
 
@@ -302,8 +301,6 @@ export default function App() {
         <Route path="usta/materials" element={<UstaMaterials />} />
         <Route path="usta/equipment" element={<UstaEquipment />} />
         <Route path="usta/transfer" element={<UstaTransfer />} />
-
-        <Route path="ombor" element={<OmborchiPage />} />
         <Route path="notifications" element={<Notifications />} />
         <Route path="settings" element={<Settings />} />
         <Route path="tenants" element={<Tenants />} />
