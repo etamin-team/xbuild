@@ -20,7 +20,7 @@ import { fmtM } from './utils';
 import { ApartmentStatsWidget } from './components/ApartmentStatsWidget';
 import { SmetaWidget } from './components/SmetaWidget';
 
-export default function DashboardPage({ apiConfig }) {
+export default function DashboardPage({ apiConfig, actions }) {
   const { data: fin, isLoading } = useQuery({
     queryKey: [apiConfig.queryKeyFinance],
     queryFn: () => api.get(apiConfig.financeDashboardApi),
@@ -71,7 +71,7 @@ export default function DashboardPage({ apiConfig }) {
 
   return (
     <DashboardConfigContext.Provider value={apiConfig}>
-    <PageWrapper title="Бош саҳифа" subtitle="Умумий кўрсаткичлар — реал вақт">
+    <PageWrapper title="Бош саҳифа" subtitle="Умумий кўрсаткичлар — реал вақт" actions={actions}>
       <div className="grid grid-cols-2 sm:grid-cols-4 xl:grid-cols-4 gap-4">
         {kpis.map((k, i) => <KpiCard key={i} {...k} />)}
       </div>

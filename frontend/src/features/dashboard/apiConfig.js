@@ -21,6 +21,7 @@ export const CRM_DASHBOARD_CONFIG = {
 
 export const SALES_DASHBOARD_CONFIG = {
   financeDashboardApi: '/sales-department/sales/dashboard',
+  salesApi: '/sales-department/sales',
   cashflowApi: null,
   projectsApi: '/sales-department/projects',
   apartmentsStatsApi: '/sales-department/apartments/stats',
