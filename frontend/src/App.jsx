@@ -303,7 +303,7 @@ export default function App() {
         <Route path="usta/equipment" element={<UstaEquipment />} />
         <Route path="usta/transfer" element={<UstaTransfer />} />
 
-        <Route path="warehouse/custody" element={<CustodyOperations />} />
+        <Route path="custody" element={<CustodyOperations />} />
         <Route path="notifications" element={<Notifications />} />
         <Route path="settings" element={<Settings />} />
         <Route path="tenants" element={<Tenants />} />

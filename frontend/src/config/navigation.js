@@ -32,7 +32,7 @@ export const GROUPS = [
     label: 'Омбор',
     children: [
       { to: '/warehouse', label: 'Омборлар', roles: ['admin', 'super_admin', 'storekeeper', 'foreman'], module: 'warehouse' },
-    { to: '/warehouse/custody', label: 'Устага чиқариш', roles: ['admin', 'super_admin', 'storekeeper'], module: 'warehouse' },
+    { to: '/custody', label: 'Устага чиқариш', roles: ['admin', 'super_admin', 'storekeeper'], module: 'warehouse' },
       { to: '/materials', label: 'Материаллар', roles: ['admin', 'super_admin', 'storekeeper', 'foreman', 'supervisor'], module: 'warehouse' },
       { to: '/suppliers', label: 'Таъминотчилар', roles: ['admin', 'super_admin', 'storekeeper'], module: 'warehouse' },
       { to: '/purchases', label: 'Харидлар', roles: ['admin', 'super_admin', 'storekeeper'], module: 'warehouse' },
