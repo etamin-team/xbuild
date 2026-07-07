@@ -1,14 +1,18 @@
 import { useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
+import * as XLSX from 'xlsx';
+import toast from 'react-hot-toast';
 import {
   HardHat, Package, Wrench, ScanLine, Undo2, Building2, Calendar, User,
   CheckCircle2, Clock, ChevronDown, ChevronRight, Search, Filter,
   TrendingUp, AlertCircle, Inbox, History,
+  Download, FileSpreadsheet,
 } from 'lucide-react';
 import api from '../../api';
 import { PageWrapper } from '../../components/layout/PageWrapper';
 import { LoadingOverlay } from '../../components/common/Spinner';
 import { EmptyState } from '../../components/common/EmptyState';
+import { Button } from '../../components/common/Button';
 import { getInitials, formatDate, formatDateTime } from '../../utils/format';
 import { cn } from '../../utils/cn';
 
@@ -152,10 +156,93 @@ export default function UstaActivity() {
 
   const isLoading = ustasLoading || custodyLoading;
 
+  // ── Export to Excel ────────────────────────────────────────────
+  function handleExport() {
+    if (filteredRecords.length === 0 && searchedSummaries.length === 0) {
+      toast.error('Экспорт қилиш учун маълумот йўқ');
+      return;
+    }
+
+    const stamp = new Date().toISOString().slice(0, 10);
+
+    // Sheet 1 — Overview: KPIs + per-usta summary
+    const overviewRows = [
+      [`Усталар фаолияти ҳисоботи — ${stamp}`],
+      [],
+      ['Кўрсаткич', 'Қиймат'],
+      ['Жами усталар', ustases.length],
+      ['Фаол назорат (жами)', allCustody.filter(r => r.status === 'active').length],
+      ['Блокка ўтказилган (сўнгги 30 кун)', allCustody.filter(r => r.status === 'closed' && r.closedReason === 'transferred' && new Date(r.closedAt).getTime() > Date.now() - 30 * 86400000).length],
+      ['Қайтарилган (сўнгги 30 кун)', allCustody.filter(r => r.status === 'closed' && r.closedReason === 'returned' && new Date(r.closedAt).getTime() > Date.now() - 30 * 86400000).length],
+      ['3 кундан ортиқ фаол (эски)', allCustody.filter(r => r.status === 'active' && Date.now() - new Date(r.issuedAt).getTime() > 3 * 86400000).length],
+      [],
+      ['Уста', 'Фаол назорат', 'Блокка ўтказилган', 'Қайтарилган', '3+ кун эски', 'Блоклар'],
+      ...searchedSummaries.map(s => {
+        const name = s.usta ? `${s.usta.firstName} ${s.usta.lastName}` : 'Номаълум уста';
+        return [name, s.activeCount, s.transferredCount, s.returnedCount, s.stuckCount, s.blockNames.join(', ')];
+      }),
+    ];
+    const ws1 = XLSX.utils.aoa_to_sheet(overviewRows);
+    ws1['!cols'] = [{ wch: 32 }, { wch: 18 }, { wch: 18 }, { wch: 16 }, { wch: 14 }, { wch: 40 }];
+
+    // Sheet 2 — Filtered custody records (detailed)
+    const details = filteredRecords.map(r => {
+      const isMat = r.itemType === 'material';
+      const snap = r.materialSnapshot || r.equipmentSnapshot || {};
+      const unitCost = snap.unitCost || 0;
+      const totalCost = snap.totalCost || (r.quantity * unitCost);
+      return {
+        'Тур':               isMat ? 'Материал' : 'Ускуна',
+        'Ном':               snap.name || '',
+        'Бренд':             snap.brand || '',
+        'Модель':            snap.model || '',
+        'Миқдор':            r.quantity,
+        'Бирлик':            snap.unit || '',
+        'Бирлик нархи':      unitCost,
+        'Жами нарх':         totalCost,
+        'Уста':              r.issuedTo ? `${r.issuedTo.firstName} ${r.issuedTo.lastName}` : '',
+        'Омборчи':           r.issuedBy ? `${r.issuedBy.firstName} ${r.issuedBy.lastName}` : '',
+        'Берилган сана':     r.issuedAt ? formatDateTime(r.issuedAt) : '',
+        'Ҳолат':             r.status === 'active' ? 'Фаол' : 'Ёпилган',
+        'Якунлаш сабаби':    r.closedReason === 'transferred' ? 'Блокка ўтказилди' : r.closedReason === 'returned' ? 'Қайтарилди' : '',
+        'Ёпилган сана':      r.closedAt ? formatDateTime(r.closedAt) : '',
+        'Блок':              r.transferredToBlock?.name || '',
+        'Изоҳ':              r.notes || '',
+      };
+    });
+
+    const ws2 = details.length > 0 ? XLSX.utils.json_to_sheet(details) : XLSX.utils.aoa_to_sheet([['Ҳеч қандай ёзув топилмади']]);
+    if (details.length > 0) {
+      const w = Object.keys(details[0]).map(key => ({
+        wch: Math.min(Math.max(key.length + 2, ...details.map(r => String(r[key] || '').length) + 2), 36),
+      }));
+      ws2['!cols'] = w;
+    }
+
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws1, 'Умумий');
+    XLSX.utils.book_append_sheet(wb, ws2, 'Барча ёзувлар');
+
+    XLSX.writeFile(wb, `usta_faoliyati_${stamp}.xlsx`);
+    toast.success(`${details.length} та ёзув экспорт қилинди`);
+  }
+
   return (
     <PageWrapper
       title="Усталар фаолияти"
       subtitle="Ҳар бир уста: нима олган, нимани блокка етказган, нимани қайтарган"
+      actions={
+        <div className="flex items-center gap-2">
+          <Button
+            variant="secondary"
+            icon={<Download size={14} />}
+            onClick={handleExport}
+            disabled={filteredRecords.length === 0}
+          >
+            Excel экспорт
+          </Button>
+        </div>
+      }
     >
       {/* Global KPIs */}
       <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 mb-5">
