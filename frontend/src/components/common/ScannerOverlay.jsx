@@ -72,7 +72,15 @@ export function ScannerOverlay({
         aspectRatio: 1.0,
         disableFlip: false,
         verbose: false,
-        videoConstraints: { width: { ideal: 1280 }, height: { ideal: 720 } },
+        // videoConstraints.facingMode is what actually selects the rear camera
+        // on the MediaStream. The first-arg facingMode only influences camera
+        // selection; without this, some devices keep the front camera even
+        // when the env-facing one exists.
+        videoConstraints: {
+          facingMode: { ideal: 'environment' },
+          width: { ideal: 1280 },
+          height: { ideal: 720 },
+        },
       },
       (decoded) => {
         // Stop the camera immediately on a successful decode, then play the
