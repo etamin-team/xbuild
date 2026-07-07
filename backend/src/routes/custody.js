@@ -82,6 +82,8 @@ router.post('/issue', async (req, res, next) => {
         category: stock.category,
         brand: stock.brand,
         manufacturer: stock.manufacturer,
+        unitCost,
+        totalCost: qty * unitCost,
       };
 
       warehouseDoc = await Warehouse.findById(warehouseId).select('name').lean();
@@ -123,6 +125,8 @@ router.post('/issue', async (req, res, next) => {
         brand: eq.brand,
         model: eq.model,
         plateNumber: eq.plateNumber,
+        unitCost: 0,
+        totalCost: 0,
       };
     }
 

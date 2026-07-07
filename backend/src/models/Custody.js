@@ -24,6 +24,8 @@ const custodySchema = new mongoose.Schema({
     category: String,
     brand: String,
     manufacturer: String,
+    unitCost: Number,
+    totalCost: Number,
   },
   equipmentSnapshot: {
     name: String,
@@ -31,6 +33,8 @@ const custodySchema = new mongoose.Schema({
     brand: String,
     model: String,
     plateNumber: String,
+    unitCost: Number,
+    totalCost: Number,
   },
   notes: { type: String },
 }, { timestamps: true });
