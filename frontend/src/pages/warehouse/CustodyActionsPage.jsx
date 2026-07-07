@@ -213,23 +213,23 @@ function IssueMaterialTab() {
 
       <div className="grid grid-cols-2 gap-3">
         <div>
-          <label className="label">Миқдор *</label>
-          <div className="relative">
-            <input
-              type="number"
-              min="0"
-              step="0.01"
-              value={quantity}
-              onChange={(e) => setQuantity(e.target.value)}
-              className={cn('input pr-16', errs.quantity && 'border-red-400')}
-              placeholder="0"
-            />
+          <label className="label flex items-center justify-between gap-2">
+            <span>Миқдор *</span>
             {selectedStock && (
-              <span className="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-slate-400 font-medium">
-                / {available} {unit}
+              <span className="text-xs font-normal text-slate-400">
+                Мавжуд: <strong className="font-semibold text-slate-600">{available}</strong> {unit}
               </span>
             )}
-          </div>
+          </label>
+          <input
+            type="number"
+            min="0"
+            step="0.01"
+            value={quantity}
+            onChange={(e) => setQuantity(e.target.value)}
+            className={cn('input', errs.quantity && 'border-red-400')}
+            placeholder="0"
+          />
           {errs.quantity && <p className="form-error">{errs.quantity}</p>}
         </div>
         <div>
