@@ -86,7 +86,8 @@ function downloadQrPng(svgId, filename, block) {
       ctx.fillStyle = '#0f172a';
       ctx.font = `700 ${titleSize}px Inter, system-ui, -apple-system, sans-serif`;
       ctx.textAlign = 'center';
-      const title = fitText(ctx, block?.name || 'Блок', cardWidth - 32);
+      const titleMaxW = cardWidth - 32;
+      const title = fitText(ctx, block?.name || 'Блок', titleMaxW);
       ctx.fillText(title, canvasW / 2, cardY + (titleBlockH - titleSize) / 2);
 
       // QR plate: white square with a dark border, then the QR centered inside

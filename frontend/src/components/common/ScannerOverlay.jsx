@@ -41,18 +41,22 @@ export function ScannerOverlay({
   const html5QrRef = useRef(null);
   const [error, setError] = useState(null);
   const [closing, setClosing] = useState(false);
+  // Bumped by the retry button to force the scanner effect to re-run after a failure.
+  const [retryKey, setRetryKey] = useState(0);
 
   // Keep latest callbacks in refs so the scanner effect below only runs on
-  // isOpen/closing/readerId changes — otherwise the parent's onScan prop
+  // isOpen/closing/readerId/retryKey changes — otherwise the parent's onScan prop
   // (a new function every render) would tear down and restart the camera.
   const onScanRef = useRef(onScan);
   const onErrorRef = useRef(onError);
+  const onCloseRef = useRef(onClose);
   useEffect(() => {
     onScanRef.current = onScan;
     onErrorRef.current = onError;
-  }, [onScan, onError]);
+    onCloseRef.current = onClose;
+  }, [onScan, onError, onClose]);
 
-  // Mount the html5-qrcode instance only while the overlay is open and not closing.
+  // Mount the html5-qrcode instance while the overlay is open and not closing.
   useEffect(() => {
     if (!isOpen || closing) return;
     if (html5QrRef.current) return;
@@ -68,13 +72,18 @@ export function ScannerOverlay({
         aspectRatio: 1.0,
         disableFlip: false,
         verbose: false,
-        videoConstraints: { facingMode: 'environment', width: { ideal: 1280 }, height: { ideal: 720 } },
+        videoConstraints: { width: { ideal: 1280 }, height: { ideal: 720 } },
       },
       (decoded) => {
-        // Stop the camera immediately on a successful decode.
+        // Stop the camera immediately on a successful decode, then play the
+        // close animation before notifying the parent.
         qr.stop().catch(() => {});
         html5QrRef.current = null;
-        onScanRef.current?.(decoded);
+        if (closing) return;
+        setClosing(true);
+        setTimeout(() => {
+          onScanRef.current?.(decoded);
+        }, CLOSE_MS);
       },
       () => {}, // ignore per-frame decode failures
     ).catch((err) => {
@@ -90,7 +99,7 @@ export function ScannerOverlay({
         html5QrRef.current = null;
       }
     };
-  }, [isOpen, closing, readerId]);
+  }, [isOpen, closing, readerId, retryKey]);
 
   // Esc to close.
   useEffect(() => {
@@ -113,11 +122,17 @@ export function ScannerOverlay({
     if (closing) return;
     setClosing(true);
     setTimeout(() => {
-      onClose?.();
+      onCloseRef.current?.();
       // Reset local state for next open.
       setClosing(false);
       setError(null);
+      setRetryKey(0);
     }, CLOSE_MS);
+  };
+
+  const handleRetry = () => {
+    setError(null);
+    setRetryKey((k) => k + 1);
   };
 
   if (!isOpen) return null;
@@ -176,7 +191,7 @@ export function ScannerOverlay({
               <Button
                 variant="secondary"
                 size="sm"
-                onClick={() => { setError(null); /* scanner effect will retry */ }}
+                onClick={handleRetry}
               >
                 Қайта уриниш
               </Button>
