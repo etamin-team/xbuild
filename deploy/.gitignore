@@ -1,0 +1,17 @@
+# Secrets and local deploy artifacts — never commit
+keys/
+*.pem
+*.key
+.env
+.env.*
+
+# One-off deploy outputs
+*.log
+xbuild_src.zip
+*.tar.gz
+*.archive
+
+# Local-only helper scripts with credentials workflow
+_install_ssh_key.py
+_remote_deploy.py
+_remote_check.py

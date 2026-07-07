@@ -6,12 +6,7 @@ const { success } = require('../utils/response');
 
 router.use(authenticate);
 
-const PLANS = {
-  trial: { name: 'Sinov', price: 0, modules: ['construction', 'warehouse', 'crm', 'finance'], limits: { projects: 2, users: 5, warehouses: 1, skus: 100 } },
-  starter: { name: 'Starter', price: 49, modules: ['construction'], limits: { projects: 2, users: 5, warehouses: 1, skus: 100 } },
-  professional: { name: 'Professional', price: 149, modules: ['construction', 'warehouse', 'crm', 'finance'], limits: { projects: 10, users: 20, warehouses: 5, skus: 2000 } },
-  enterprise: { name: 'Enterprise', price: 399, modules: ['construction', 'warehouse', 'crm', 'finance', 'equipment', 'hrm', 'ai'], limits: { projects: 9999, users: 9999, warehouses: 9999, skus: 9999 } },
-};
+const { PLANS } = require('../config/plans');
 
 router.get('/plans', (req, res) => success(res, PLANS));
 

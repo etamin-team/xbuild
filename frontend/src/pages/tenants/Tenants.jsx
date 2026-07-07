@@ -45,8 +45,15 @@ function NoteTooltip({ note, onOpenModal }) {
   );
 }
 
-const PLANS = ['trial', 'starter', 'professional', 'enterprise', 'sales_pro'];
-const PLAN_LABELS = { trial: 'Trial', starter: 'Starter', professional: 'Professional', enterprise: 'Enterprise', sales_pro: 'Sales Pro' };
+const PLANS = ['trial', 'starter', 'warehouse_pro', 'professional', 'enterprise', 'sales_pro'];
+const PLAN_LABELS = {
+  trial: 'Trial',
+  starter: 'Starter',
+  warehouse_pro: 'Ombor',
+  professional: 'Professional',
+  enterprise: 'Enterprise',
+  sales_pro: 'Sales Pro',
+};
 const ALL_MODULES = ['construction', 'warehouse', 'crm', 'finance', 'equipment', 'hrm', 'ai', 'cash', 'sales_department'];
 const MODULE_LABELS = {
   construction: 'Қурилиш', warehouse: 'Омбор', crm: 'CRM', finance: 'Молия',
@@ -55,9 +62,10 @@ const MODULE_LABELS = {
 const PLAN_MODULES = {
   trial:        ['construction', 'warehouse'],
   starter:      ['construction', 'warehouse'],
+  warehouse_pro:['warehouse'],
   professional: ['construction', 'warehouse', 'crm', 'finance', 'equipment'],
   enterprise:   ['construction', 'warehouse', 'crm', 'finance', 'equipment', 'hrm', 'ai', 'cash', 'sales_department'],
-  sales_pro:    ['sales_department', 'cash', 'crm'],
+  sales_pro:    ['sales_department', 'cash', 'hrm', 'crm'],
 };
 
 export default function Tenants() {

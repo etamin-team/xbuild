@@ -23,6 +23,10 @@ const SalesClientTask = require('../src/models/sales-department/SalesClientTask'
 const GeneratedContract = require('../src/models/sales-department/GeneratedContract');
 const SalesPromoCode = require('../src/models/sales-department/SalesPromoCode');
 
+function validObjectIds(ids) {
+  return [...new Set(ids.filter((id) => id && String(id) !== 'null' && mongoose.Types.ObjectId.isValid(String(id))))];
+}
+
 function parseArgs(argv) {
   const args = {
     tenantEmail: 'afsona@erp.com',
@@ -80,8 +84,8 @@ async function clearSalesDepartmentSales() {
   }
 
   const saleIds = sales.map((s) => s._id);
-  const apartmentIds = [...new Set(sales.map((s) => String(s.apartmentId)).filter(Boolean))];
-  const clientIds = [...new Set(sales.map((s) => String(s.clientId)).filter(Boolean))];
+  const apartmentIds = validObjectIds(sales.map((s) => s.apartmentId));
+  const clientIds = validObjectIds(sales.map((s) => s.clientId));
 
   const [contracts, tasks, apartmentsToReset] = await Promise.all([
     GeneratedContract.countDocuments({ tenantId, saleId: { $in: saleIds } }),
@@ -115,19 +119,10 @@ async function clearSalesDepartmentSales() {
     return;
   }
 
-  const session = await mongoose.startSession();
-  session.startTransaction();
-
   try {
-    const contractDelete = await GeneratedContract.deleteMany(
-      { tenantId, saleId: { $in: saleIds } },
-      { session }
-    );
+    const contractDelete = await GeneratedContract.deleteMany({ tenantId, saleId: { $in: saleIds } });
 
-    const taskDelete = await SalesClientTask.deleteMany(
-      { tenantId, saleId: { $in: saleIds } },
-      { session }
-    );
+    const taskDelete = await SalesClientTask.deleteMany({ tenantId, saleId: { $in: saleIds } });
 
     const apartmentUpdate = await SalesApartment.updateMany(
       {
@@ -146,12 +141,9 @@ async function clearSalesDepartmentSales() {
           saleHistory: [],
         },
       },
-      { session }
     );
 
-    const promoCodes = await SalesPromoCode.find({
-      'usedBy.saleId': { $in: saleIds },
-    }).session(session);
+    const promoCodes = await SalesPromoCode.find({ 'usedBy.saleId': { $in: saleIds } });
 
     let promoUpdates = 0;
     for (const promo of promoCodes) {
@@ -160,33 +152,31 @@ async function clearSalesDepartmentSales() {
       const removed = before - promo.usedBy.length;
       if (removed > 0) {
         promo.usedCount = Math.max(0, (promo.usedCount || 0) - removed);
-        await promo.save({ session });
+        await promo.save();
         promoUpdates += 1;
       }
     }
 
-    const saleDelete = await DepartmentSale.deleteMany({ tenantId }, { session });
+    const saleDelete = await DepartmentSale.deleteMany({ tenantId });
 
     const clientsToReset = await SalesClient.find({
       tenantId,
       _id: { $in: clientIds },
       status: { $in: ['sold', 'reserved'] },
-    }).session(session);
+    });
 
     let clientUpdates = 0;
     for (const client of clientsToReset) {
       const remainingSales = await DepartmentSale.countDocuments({
         tenantId,
         clientId: client._id,
-      }).session(session);
+      });
       if (remainingSales === 0) {
         client.status = 'new';
-        await client.save({ session });
+        await client.save();
         clientUpdates += 1;
       }
     }
-
-    await session.commitTransaction();
 
     console.log('Bajarildi:');
     console.log(`  O'chirilgan sotuvlar:        ${saleDelete.deletedCount}`);
@@ -197,10 +187,8 @@ async function clearSalesDepartmentSales() {
     console.log(`  Yangilangan mijozlar:        ${clientUpdates}`);
     console.log('\nSavdo bo\'limi → Sotuvlar bo\'sh bo\'lishi kerak. Kvartiralar "bo\'sh" holatda.\n');
   } catch (err) {
-    await session.abortTransaction();
     throw err;
   } finally {
-    session.endSession();
     await mongoose.disconnect();
   }
 }

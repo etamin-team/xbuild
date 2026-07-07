@@ -21,7 +21,7 @@ const tenantSchema = new mongoose.Schema({
     fiscalYearStart: { type: Number, default: 1 }
   },
   subscription: {
-    plan: { type: String, enum: ['trial', 'starter', 'professional', 'enterprise', 'sales_pro'], default: 'trial' },
+    plan: { type: String, enum: ['trial', 'starter', 'warehouse_pro', 'professional', 'enterprise', 'sales_pro'], default: 'trial' },
     modules: [{ type: String, enum: ['construction', 'warehouse', 'crm', 'finance', 'equipment', 'hrm', 'ai', 'cash', 'sales_department'] }],
     trialEndsAt: { type: Date },
     currentPeriodStart: { type: Date },

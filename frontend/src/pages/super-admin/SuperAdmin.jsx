@@ -17,11 +17,19 @@ import { Modal } from '../../components/common/Modal';
 import { LoadingOverlay } from '../../components/common/Spinner';
 import { formatCurrency, getInitials, formatDate } from '../../utils/format';
 
-const PLANS = ['trial', 'starter', 'professional', 'enterprise', 'sales_pro'];
-const PLAN_LABELS = { trial: 'Trial', starter: 'Starter', professional: 'Professional', enterprise: 'Enterprise', sales_pro: 'Sales Pro' };
+const PLANS = ['trial', 'starter', 'warehouse_pro', 'professional', 'enterprise', 'sales_pro'];
+const PLAN_LABELS = {
+  trial: 'Trial',
+  starter: 'Starter',
+  warehouse_pro: 'Ombor',
+  professional: 'Professional',
+  enterprise: 'Enterprise',
+  sales_pro: 'Sales Pro',
+};
 const PLAN_COLORS = {
   trial:        { bg: '#FEF3C7', text: '#92400E' },
   starter:      { bg: '#DBEAFE', text: '#1E40AF' },
+  warehouse_pro:{ bg: '#D1FAE5', text: '#065F46' },
   professional: { bg: '#EDE9FE', text: '#5B21B6' },
   enterprise:   { bg: '#D1FAE5', text: '#065F46' },
   sales_pro:    { bg: '#FCE7F3', text: '#9D174D' },
@@ -41,9 +49,19 @@ const MODULE_LABELS = {
 const PLAN_MODULES = {
   trial:        ['construction', 'warehouse'],
   starter:      ['construction', 'warehouse'],
+  warehouse_pro:['warehouse'],
   professional: ['construction', 'warehouse', 'crm', 'finance', 'equipment'],
   enterprise:   ['construction', 'warehouse', 'crm', 'finance', 'equipment', 'hrm', 'ai', 'cash', 'sales_department'],
-  sales_pro:    ['sales_department', 'cash', 'crm'],
+  sales_pro:    ['sales_department', 'cash', 'hrm', 'crm'],
+};
+
+const PLAN_LIMITS = {
+  trial:        { projects: 1, users: 3, warehouses: 1, skus: 50 },
+  starter:      { projects: 1, users: 5, warehouses: 1, skus: 100 },
+  warehouse_pro:{ projects: 1, users: 8, warehouses: 1, skus: 150 },
+  professional: { projects: 3, users: 30, warehouses: 3, skus: 500 },
+  enterprise:   { projects: 9999, users: 9999, warehouses: 9999, skus: 9999 },
+  sales_pro:    { projects: 3, users: 15, warehouses: 0, skus: 0 },
 };
 const STATUS_LABELS = {
   active:    'Фаол',

@@ -1,0 +1,68 @@
+/** Subscription plan catalog — keep in sync with frontend/src/constants/plans.js */
+const PLANS = {
+  trial: {
+    name: 'Sinov',
+    price: 0,
+    priceLabel: '0',
+    modules: ['construction', 'warehouse', 'crm', 'finance'],
+    limits: { projects: 1, users: 3, warehouses: 1, skus: 50 },
+    roles: ['admin', 'foreman', 'storekeeper'],
+    sections: [],
+  },
+  starter: {
+    name: 'Starter',
+    price: 2990000,
+    priceLabel: '2 990 000',
+    modules: ['construction', 'warehouse'],
+    limits: { projects: 1, users: 5, warehouses: 1, skus: 100 },
+    roles: ['admin', 'supervisor', 'foreman', 'storekeeper'],
+    sections: ['Obektlar', 'Bosqichlar', 'Omborlar', 'Materiallar'],
+  },
+  warehouse_pro: {
+    name: 'Ombor',
+    price: 3290000,
+    priceLabel: '3 290 000',
+    modules: ['warehouse'],
+    limits: { projects: 1, users: 8, warehouses: 1, skus: 150 },
+    roles: ['admin', 'storekeeper', 'foreman', 'supervisor'],
+    sections: [
+      'Omborlar',
+      'Chiqarish / Qaytarish',
+      'Chiqarish tarixi',
+      'Materiallar',
+      "Ta'minotchilar",
+      'Xaridlar',
+      'Inventarizatsiya',
+      'Analitika',
+    ],
+  },
+  professional: {
+    name: 'Professional',
+    price: 6990000,
+    priceLabel: '6 990 000',
+    modules: ['construction', 'warehouse', 'crm', 'finance', 'equipment'],
+    limits: { projects: 3, users: 30, warehouses: 3, skus: 500 },
+    roles: ['admin', 'supervisor', 'foreman', 'storekeeper', 'sales_manager', 'accountant'],
+    sections: ['Qurilish', 'Ombor', 'CRM', 'Moliya', 'Texnika'],
+  },
+  sales_pro: {
+    name: 'Sales & HR',
+    price: 4990000,
+    priceLabel: '4 990 000',
+    modules: ['sales_department', 'cash', 'hrm', 'crm'],
+    limits: { projects: 3, users: 15, warehouses: 0, skus: 0 },
+    roles: ['admin', 'sales_manager', 'accountant', 'supervisor'],
+    sections: ['Sotuv bo\'limi', 'Kassa', 'HRM', 'CRM mijozlar'],
+  },
+  enterprise: {
+    name: 'Enterprise',
+    price: 14990000,
+    priceLabel: '14 990 000',
+    modules: ['construction', 'warehouse', 'crm', 'finance', 'equipment', 'hrm', 'ai', 'cash', 'sales_department'],
+    limits: { projects: 9999, users: 9999, warehouses: 9999, skus: 9999 },
+    roles: ['admin', 'supervisor', 'foreman', 'storekeeper', 'sales_manager', 'accountant', 'usta', 'viewer'],
+    sections: ['Barcha modullar va rollar'],
+  },
+};
+
+module.exports = { PLANS };

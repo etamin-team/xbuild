@@ -73,6 +73,8 @@ export const useAuthStore = create(
       },
 
       getDefaultHomePath: () => {
+        const role = get().user?.role;
+        if (role === 'usta') return '/usta/materials';
         const sub = get().tenant?.subscription;
         const modules = sub?.modules || [];
         if (modules.includes('construction')) return '/dashboard';

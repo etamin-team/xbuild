@@ -20,7 +20,9 @@ import { formatCurrency, formatDate, formatDateTime, getInitials, roleConfig } f
 const PLAN_CFG = {
   trial:        { label: 'Синов тарифи',    color: '#92400E', bg: '#FEF3C7', icon: Clock   },
   starter:      { label: 'Starter',          color: '#1E40AF', bg: '#DBEAFE', icon: Zap     },
+  warehouse_pro:{ label: 'Ombor',            color: '#065F46', bg: '#D1FAE5', icon: Zap     },
   professional: { label: 'Professional',     color: '#5B21B6', bg: '#EDE9FE', icon: Shield  },
+  sales_pro:    { label: 'Sales & HR',       color: '#9A3412', bg: '#FFEDD5', icon: Shield  },
   enterprise:   { label: 'Enterprise',       color: '#065F46', bg: '#D1FAE5', icon: CheckCircle },
 };
 const TYPE_LABELS = { balance_topup: 'Баланс тўлдириш', promo_used: 'Промо-код', days: 'Кунлар', fixed: 'Баланс', percent: 'Чегирма' };
