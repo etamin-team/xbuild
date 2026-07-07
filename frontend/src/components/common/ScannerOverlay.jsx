@@ -42,6 +42,16 @@ export function ScannerOverlay({
   const [error, setError] = useState(null);
   const [closing, setClosing] = useState(false);
 
+  // Keep latest callbacks in refs so the scanner effect below only runs on
+  // isOpen/closing/readerId changes — otherwise the parent's onScan prop
+  // (a new function every render) would tear down and restart the camera.
+  const onScanRef = useRef(onScan);
+  const onErrorRef = useRef(onError);
+  useEffect(() => {
+    onScanRef.current = onScan;
+    onErrorRef.current = onError;
+  }, [onScan, onError]);
+
   // Mount the html5-qrcode instance only while the overlay is open and not closing.
   useEffect(() => {
     if (!isOpen || closing) return;
@@ -52,19 +62,26 @@ export function ScannerOverlay({
 
     qr.start(
       { facingMode: 'environment' },
-      { fps: 10, qrbox: { width: 240, height: 240 } },
+      {
+        fps: 15,
+        qrbox: { width: 260, height: 260 },
+        aspectRatio: 1.0,
+        disableFlip: false,
+        verbose: false,
+        videoConstraints: { facingMode: 'environment', width: { ideal: 1280 }, height: { ideal: 720 } },
+      },
       (decoded) => {
         // Stop the camera immediately on a successful decode.
         qr.stop().catch(() => {});
         html5QrRef.current = null;
-        onScan?.(decoded);
+        onScanRef.current?.(decoded);
       },
       () => {}, // ignore per-frame decode failures
     ).catch((err) => {
       const msg = explainError(err);
       setError(msg);
       html5QrRef.current = null;
-      onError?.(msg);
+      onErrorRef.current?.(msg);
     });
 
     return () => {
@@ -73,7 +90,7 @@ export function ScannerOverlay({
         html5QrRef.current = null;
       }
     };
-  }, [isOpen, closing, onScan, onError, readerId]);
+  }, [isOpen, closing, readerId]);
 
   // Esc to close.
   useEffect(() => {

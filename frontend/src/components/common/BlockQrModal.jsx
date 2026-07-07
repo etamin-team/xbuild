@@ -32,28 +32,74 @@ function copyToClipboard(text) {
   });
 }
 
-// Convert the rendered QRCodeSVG to a PNG and trigger a download
-function downloadQrPng(svgId, filename) {
+// Convert the rendered QRCodeSVG to a PNG with margin + title + code and trigger a download
+function downloadQrPng(svgId, filename, block) {
   const svgEl = document.getElementById(svgId);
   if (!svgEl) return Promise.resolve(false);
 
-  const width  = svgEl.clientWidth  || svgEl.viewBox?.baseVal?.width  || 220;
-  const height = svgEl.clientHeight || svgEl.viewBox?.baseVal?.height || 220;
+  const qrSize = svgEl.clientWidth || svgEl.viewBox?.baseVal?.width || 220;
   const xml = new XMLSerializer().serializeToString(svgEl);
   const svg64 = btoa(unescape(encodeURIComponent(xml)));
   const dataUrl = `data:image/svg+xml;base64,${svg64}`;
 
+  // Layout in design pixels (scaled by `scale` at the end for crisp output)
+  const scale = 4;
+  const outerPad = 56;   // outer margin around the card
+  const qrPad = 32;      // padding around the QR so it never touches the border
+  const qrBorder = 2;    // border line width around the QR
+  const titleSize = 24;
+  const titleBlockH = 64;
+
+  const cardWidth = qrSize + qrPad * 2 + qrBorder * 2;
+  const cardHeight = titleBlockH + qrSize + qrPad * 2;
+  const canvasW = cardWidth + outerPad * 2;
+  const canvasH = cardHeight + outerPad * 2;
+
   return new Promise((resolve) => {
     const img = new Image();
     img.onload = () => {
-      const scale = 3; // higher res for print/scan clarity
       const canvas = document.createElement('canvas');
-      canvas.width  = width  * scale;
-      canvas.height = height * scale;
+      canvas.width  = canvasW * scale;
+      canvas.height = canvasH * scale;
       const ctx = canvas.getContext('2d');
+      ctx.scale(scale, scale);
+      ctx.textBaseline = 'top';
+
+      // Page background (subtle slate, like the modal/page)
+      ctx.fillStyle = '#f8fafc';
+      ctx.fillRect(0, 0, canvasW, canvasH);
+
+      // White card with soft rounded shadow
+      const cardX = outerPad;
+      const cardY = outerPad;
+      const radius = 20;
+      ctx.save();
+      ctx.shadowColor = 'rgba(15, 23, 42, 0.10)';
+      ctx.shadowBlur = 24;
+      ctx.shadowOffsetY = 6;
       ctx.fillStyle = '#ffffff';
-      ctx.fillRect(0, 0, canvas.width, canvas.height);
-      ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+      roundRect(ctx, cardX, cardY, cardWidth, cardHeight, radius);
+      ctx.fill();
+      ctx.restore();
+
+      // Title (block name) — ellipsised to fit the card width
+      ctx.fillStyle = '#0f172a';
+      ctx.font = `700 ${titleSize}px Inter, system-ui, -apple-system, sans-serif`;
+      ctx.textAlign = 'center';
+      const title = fitText(ctx, block?.name || 'Блок', cardWidth - 32);
+      ctx.fillText(title, canvasW / 2, cardY + (titleBlockH - titleSize) / 2);
+
+      // QR plate: white square with a dark border, then the QR centered inside
+      const qrPlateX = cardX + qrPad + qrBorder;
+      const qrPlateY = cardY + titleBlockH + qrPad;
+      const qrPlateSize = qrSize + qrBorder * 2;
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(qrPlateX - qrBorder, qrPlateY - qrBorder, qrPlateSize, qrPlateSize);
+      ctx.strokeStyle = '#0f172a';
+      ctx.lineWidth = qrBorder;
+      ctx.strokeRect(qrPlateX - qrBorder, qrPlateY - qrBorder, qrPlateSize, qrPlateSize);
+      ctx.drawImage(img, qrPlateX, qrPlateY, qrSize, qrSize);
+
       canvas.toBlob((blob) => {
         if (!blob) return resolve(false);
         const url = URL.createObjectURL(blob);
@@ -70,6 +116,32 @@ function downloadQrPng(svgId, filename) {
     img.onerror = () => resolve(false);
     img.src = dataUrl;
   });
+}
+
+function roundRect(ctx, x, y, w, h, r) {
+  const rr = Math.min(r, w / 2, h / 2);
+  ctx.beginPath();
+  ctx.moveTo(x + rr, y);
+  ctx.lineTo(x + w - rr, y);
+  ctx.quadraticCurveTo(x + w, y, x + w, y + rr);
+  ctx.lineTo(x + w, y + h - rr);
+  ctx.quadraticCurveTo(x + w, y + h, x + w - rr, y + h);
+  ctx.lineTo(x + rr, y + h);
+  ctx.quadraticCurveTo(x, y + h, x, y + h - rr);
+  ctx.lineTo(x, y + rr);
+  ctx.quadraticCurveTo(x, y, x + rr, y);
+  ctx.closePath();
+}
+
+// Truncate `text` with an ellipsis so it fits within `maxWidth` for the current ctx font.
+function fitText(ctx, text, maxWidth) {
+  if (ctx.measureText(text).width <= maxWidth) return text;
+  const ellipsis = '…';
+  let trimmed = text;
+  while (trimmed.length > 0 && ctx.measureText(trimmed + ellipsis).width > maxWidth) {
+    trimmed = trimmed.slice(0, -1);
+  }
+  return trimmed + ellipsis;
 }
 
 export function BlockQrModal({ block, isOpen, onClose }) {
@@ -145,7 +217,7 @@ export function BlockQrModal({ block, isOpen, onClose }) {
   };
 
   const download = async () => {
-    const ok = await downloadQrPng('block-qr-svg', `${(block.name || 'block').replace(/[^\w\-]+/g, '_')}-QR.png`);
+    const ok = await downloadQrPng('block-qr-svg', `${(block.name || 'block').replace(/[^\w\-]+/g, '_')}-QR.png`, block);
     if (ok) toast.success('PNG юклаб олинди');
     else    toast.error('PNG яратиб бўлмади');
   };
