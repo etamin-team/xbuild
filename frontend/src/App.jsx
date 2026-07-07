@@ -112,9 +112,14 @@ function Private({ children }) {
   const ok = useAuthStore(s => s.isAuthenticated);
   const isAuthLoading = useAuthStore(s => s.isAuthLoading);
   const hasHydrated = useAuthStore(s => s.hasHydrated);
+  const location = useLocation();
 
   if (!hasHydrated || isAuthLoading) return <PageLoader />;
-  return ok ? children : <Navigate to="/login" replace />;
+  if (ok) return children;
+  // Preserve the requested URL so deep links from a phone camera scan
+  // (e.g. /usta/transfer?code=BLK-XXX) survive the login round-trip.
+  const redirect = encodeURIComponent(location.pathname + location.search);
+  return <Navigate to={`/login?redirect=${redirect}`} replace />;
 }
 
 function Public({ children }) {

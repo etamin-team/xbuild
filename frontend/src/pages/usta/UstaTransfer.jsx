@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useEffect, useState } from 'react';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import toast from 'react-hot-toast';
 import {
@@ -23,6 +23,11 @@ import { ScannerOverlay } from '../../components/common/ScannerOverlay';
 
 function normalizeCode(raw) {
   if (!raw) return '';
+  // If the input is a deep link like https://.../usta/transfer?code=BLK-XXX
+  // (scanned with the phone's native camera app), pull the ?code= value out
+  // before normalising. Falls through to plain text for manually-typed codes.
+  const urlMatch = String(raw).match(/[?&]code=([^&]+)/);
+  if (urlMatch) raw = decodeURIComponent(urlMatch[1]);
   // Strip BLK- prefix (case-insensitive), trim whitespace, uppercase
   return raw.trim().toUpperCase().replace(/^BLK-/, '').replace(/\s+/g, '');
 }
@@ -46,10 +51,13 @@ export default function UstaTransfer() {
     select: (r) => r?.data || [],
   });
 
+  const [searchParams, setSearchParams] = useSearchParams();
+  const urlCode = searchParams.get('code') || '';
+
   const [scannedCode, setScannedCode] = useState(null);
   const [showConfirm, setShowConfirm] = useState(false);
   const [showScanner, setShowScanner] = useState(false);
-  const [manualCode, setManualCode] = useState('');
+  const [manualCode, setManualCode] = useState(urlCode);
 
   const transferMut = useMutation({
     mutationFn: (blockCode) => api.post('/custody/transfer-to-block', { blockCode: `BLK-${blockCode}` }),
@@ -105,7 +113,23 @@ export default function UstaTransfer() {
     setShowConfirm(false);
     setScannedCode(null);
     setManualCode('');
+    // Drop the deep-link ?code= once the user has acted on it, so refresh
+    // doesn't keep reopening the confirm modal.
+    if (urlCode) setSearchParams({}, { replace: true });
   };
+
+  // Deep link from a phone camera scan: if we landed with ?code=XXX and
+  // the user has materials in custody, jump straight to the confirm modal.
+  useEffect(() => {
+    if (!urlCode) return;
+    if (isLoading) return;
+    if (materials.length === 0) return;       // wait — empty-state UI is friendlier
+    if (scannedCode || showConfirm) return;   // already handled this code
+    const code = normalizeCode(urlCode);
+    if (!code) return;
+    setScannedCode(code);
+    setShowConfirm(true);
+  }, [urlCode, isLoading, materials.length, scannedCode, showConfirm]);
 
   if (isLoading) {
     return (

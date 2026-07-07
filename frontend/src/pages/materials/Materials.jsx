@@ -125,8 +125,8 @@ export default function Materials() {
       subtitle="Ишлаб чиқарувчи ва маркаси мажбурий бўлган материаллар рўйхати"
       actions={canManageMaterials ? <Button icon={<Plus size={15} />} onClick={() => setShowModal(true)}>Материал қўшиш</Button> : null}
     >
-      <div className="flex gap-3 mb-2">
-        <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Қидириш..." className="input max-w-xs" />
+      <div className="flex flex-col sm:flex-row gap-3 mb-2">
+        <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Қидириш..." className="input max-w-xs w-full sm:w-auto" />
       </div>
 
       {isLoading ? <LoadingOverlay /> : !data?.length ? (
@@ -136,7 +136,7 @@ export default function Materials() {
           action={canManageMaterials ? <Button size="sm" onClick={() => setShowModal(true)}>Қўшиш</Button> : null}
         />
       ) : (
-        <div className="table-wrap">
+        <div className="overflow-x-auto rounded-xl border border-slate-200 shadow-sm">
           <table className="table">
             <thead>
               <tr>
@@ -193,7 +193,7 @@ export default function Materials() {
           </>
         )}
       >
-        <div className="grid grid-cols-2 gap-4">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <div className="col-span-2">
             <label className="label">Материал номи *</label>
             <input {...register('name')} placeholder="Семент М400" className={`input ${errors.name ? 'border-red-400' : ''}`} />

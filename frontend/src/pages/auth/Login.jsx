@@ -1,5 +1,5 @@
 import { useState, useRef, useEffect, useCallback } from 'react';
-import { useNavigate, Link } from 'react-router-dom';
+import { useNavigate, Link, useSearchParams } from 'react-router-dom';
 import { useController, useForm } from 'react-hook-form';
 import {
   AlertCircle,
@@ -621,6 +621,8 @@ function OtpStep({ phone, otpDigits, onOtpDigitsChange, onBack, onSuccess }) {
 
 export default function Login() {
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  const redirectTo = searchParams.get('redirect');
   const { setSession, setProfile } = useAuthStore();
   const [mode, setMode] = useState('password');
   const [step, setStep] = useState('phone');
@@ -643,7 +645,19 @@ export default function Login() {
     const me = await api.get('/users/me');
     setProfile(me.data.user, me.data.tenant);
     connectSocket();
-    navigate(useAuthStore.getState().getDefaultHomePath());
+    // Honour the ?redirect=... set by Private when a deep link bounced
+    // through the auth wall (e.g. a phone camera scan landing here).
+    // Only follow it if it points back at our own app.
+    const target = (() => {
+      if (!redirectTo) return useAuthStore.getState().getDefaultHomePath();
+      try {
+        const decoded = decodeURIComponent(redirectTo);
+        return decoded.startsWith('/') ? decoded : useAuthStore.getState().getDefaultHomePath();
+      } catch {
+        return useAuthStore.getState().getDefaultHomePath();
+      }
+    })();
+    navigate(target);
   };
 
   const title =

@@ -168,6 +168,12 @@ export function BlockQrModal({ block, isOpen, onClose }) {
 
   if (!block) return null;
   const code = localCode;
+  // Deep link — when scanned with any phone camera, opens the app's
+  // /usta/transfer page with the block code pre-filled. Works for both
+  // logged-in and (after auth redirect) freshly-logged-in ustа.
+  const transferUrl = code
+    ? `${window.location.origin}/usta/transfer?code=${encodeURIComponent(code)}`
+    : '';
 
   const handlePrint = () => {
     const svgEl = document.getElementById('block-qr-svg');
@@ -193,7 +199,7 @@ export function BlockQrModal({ block, isOpen, onClose }) {
           <h2>${block.address || ''}</h2>
           <div class="qr">${svgHtml}</div>
           <div class="code">${code}</div>
-          <div class="hint">Уста бу QR кодни сканерлаб материалларни блокка ўтказади</div>
+          <div class="hint">Уста телефон камераси билан сканерлаб материалларни блокка ўтказади</div>
         </div>
         <script>window.onload = () => setTimeout(() => window.print(), 250);</script>
       </body></html>`;
@@ -230,7 +236,7 @@ export function BlockQrModal({ block, isOpen, onClose }) {
           {code ? (
             <QRCodeSVG
               id="block-qr-svg"
-              value={code}
+              value={transferUrl}
               size={220}
               level="M"
               includeMargin={false}
