@@ -220,7 +220,7 @@ export default function UstaTransfer() {
           <Keyboard size={14} className="text-slate-500" />
           Блок QR коди
         </label>
-        <div className="flex gap-2">
+        <div className="flex flex-col xs:flex-row gap-2">
           <input
             value={manualCode}
             onChange={(e) => setManualCode(e.target.value)}

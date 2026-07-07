@@ -200,7 +200,7 @@ export default function Ustas() {
       )}
 
       {isLoading ? <LoadingOverlay /> : (
-        <div className="table-wrap">
+        <div className="overflow-x-auto rounded-xl border border-slate-200 shadow-sm">
           <table className="table">
             <thead>
               <tr>{['Уста', 'Email', 'Телефон', 'Блоклар', 'Ҳолат', 'Қўшилган', 'Амаллар'].map(h => <th key={h}>{h}</th>)}</tr>
@@ -297,7 +297,7 @@ export default function Ustas() {
           <Button loading={createMut.isPending} onClick={createForm.handleSubmit(d => createMut.mutate(d))}>Яратиш</Button>
         </>}
       >
-        <div className="grid grid-cols-2 gap-4">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <div>
             <label className="label">Исм *</label>
             <input {...createForm.register('firstName')} className={`input ${createForm.formState.errors.firstName ? 'border-red-400' : ''}`} placeholder="Алишер" />
@@ -308,21 +308,21 @@ export default function Ustas() {
             <input {...createForm.register('lastName')} className={`input ${createForm.formState.errors.lastName ? 'border-red-400' : ''}`} placeholder="Каримов" />
             {createForm.formState.errors.lastName && <p className="form-error">{createForm.formState.errors.lastName.message}</p>}
           </div>
-          <div className="col-span-2">
+          <div className="sm:col-span-2">
             <label className="label">Email *</label>
             <input {...createForm.register('email')} type="email" className={`input ${createForm.formState.errors.email ? 'border-red-400' : ''}`} placeholder="usta@company.com" />
             {createForm.formState.errors.email && <p className="form-error">{createForm.formState.errors.email.message}</p>}
           </div>
-          <div className="col-span-2">
+          <div className="sm:col-span-2">
             <label className="label">Телефон</label>
             <input {...createForm.register('phone')} className="input" placeholder="+998901234567" />
           </div>
-          <div className="col-span-2">
+          <div className="sm:col-span-2">
             <label className="label">Парол *</label>
             <input {...createForm.register('password')} type="password" className={`input ${createForm.formState.errors.password ? 'border-red-400' : ''}`} placeholder="Камида 6 та белги" />
             {createForm.formState.errors.password && <p className="form-error">{createForm.formState.errors.password.message}</p>}
           </div>
-          <div className="col-span-2">
+          <div className="sm:col-span-2">
             <label className="label">Иш блоклари</label>
             <p className="text-[11px] text-slate-400 mb-2">Уста ишлайдиган блокларни танланг (ихтиёрий)</p>
             <BlocksMultiSelect
@@ -345,7 +345,7 @@ export default function Ustas() {
           <div className="space-y-5">
             <div>
               <p className="text-xs font-bold text-slate-500 uppercase tracking-wide mb-3">Шахсий маълумотлар</p>
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="label">Исм</label>
                   <input {...editForm.register('firstName')} className={`input ${editForm.formState.errors.firstName ? 'border-red-400' : ''}`} />

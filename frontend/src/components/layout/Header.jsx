@@ -66,16 +66,19 @@ export function Header({ title, subtitle, actions }) {
   const unreadCount = unreadData?.count || 0;
 
   return (
-    <header className="bg-white border-b border-slate-200 px-5 py-0 flex items-center justify-between sticky top-0 z-30 h-16">
-      <div className="flex items-center gap-4">
-        <div>
-          {title && <h1 className="text-lg font-bold text-slate-900 leading-none">{title}</h1>}
-          {subtitle && <p className="text-xs text-slate-400 mt-0.5">{subtitle}</p>}
+    <header className="bg-white border-b border-slate-200 px-5 py-3 md:py-0 flex flex-col md:flex-row md:items-center md:justify-between sticky top-0 z-30 min-h-16">
+      <div className="flex items-center justify-between md:justify-start gap-4">
+        <div className="min-w-0 flex-1">
+          {title && <h1 className="text-base md:text-lg font-bold text-slate-900 leading-tight truncate">{title}</h1>}
+          {subtitle && <p className="text-[11px] text-slate-400 mt-0.5 truncate">{subtitle}</p>}
         </div>
+        {/* Mobile: actions inline with title on narrow screens */}
+        <div className="md:hidden shrink-0">{actions}</div>
       </div>
 
-      <div className="flex items-center gap-2">
-        {actions}
+      <div className="flex items-center gap-2 mt-2 md:mt-0">
+        {/* Desktop: actions show in the row */}
+        <div className="hidden md:block">{actions}</div>
         <div className="hidden md:flex items-center gap-2 bg-slate-100 rounded-lg px-3.5 py-2 w-48">
           <Search size={14} className="text-slate-400 shrink-0" />
           <input placeholder="Қидириш..." className="bg-transparent text-sm text-slate-700 placeholder:text-slate-400 outline-none w-full" />
