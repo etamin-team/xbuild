@@ -6,8 +6,9 @@ import api from '../../api';
 import { PageWrapper } from '../../components/layout/PageWrapper';
 import { Button } from '../../components/common/Button';
 import { LoadingOverlay } from '../../components/common/Spinner';
+import { Combobox } from '../../components/common/Combobox';
 import { cn } from '../../utils/cn';
-import { formatDateTime } from '../../utils/format';
+import { formatDateTime, formatNumber } from '../../utils/format';
 
 const TABS = [
   { id: 'issue-material',   label: 'Материал чиқариш', icon: Package },
@@ -58,27 +59,29 @@ function useReference() {
   });
 }
 
-function UstaPicker({ ustas, value, onChange, error }) {
-  return (
-    <div>
-      <label className="label">Уста *</label>
-      <select
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
-        className={cn('input', error && 'border-red-400')}
-      >
-        <option value="">— Танланг —</option>
-        {ustas.map((u) => (
-          <option key={u._id} value={u._id}>
-            {u.firstName} {u.lastName}
-            {u.assignedBlocks?.length ? ` · ${u.assignedBlocks.map((b) => b.name || b.blockName).join(', ')}` : ''}
-          </option>
-        ))}
-      </select>
-      {error && <p className="form-error">{error}</p>}
-    </div>
-  );
-}
+// ---- Shared combobox helpers ----------------------------------------------
+
+const ustaLabel = (u) => `${u.firstName} ${u.lastName}`;
+const ustaSubLabel = (u) =>
+  u.assignedBlocks?.length
+    ? u.assignedBlocks.map((b) => b.name || b.blockName).join(', ')
+    : '';
+
+const equipmentLabel = (eq) => {
+  const parts = [eq.name];
+  if (eq.brand)  parts.push(eq.brand);
+  if (eq.model)  parts.push(eq.model);
+  let s = parts.join(' · ');
+  if (eq.plateNumber) s += ` (${eq.plateNumber})`;
+  return s;
+};
+
+const custodyLabel = (c) => {
+  const name = c.equipmentSnapshot?.name || '';
+  const plate = c.equipmentSnapshot?.plateNumber ? ` (${c.equipmentSnapshot.plateNumber})` : '';
+  return `${name}${plate}`;
+};
+const custodySubLabel = (c) => (c.issuedAt ? `Олинган: ${formatDateTime(c.issuedAt)}` : '');
 
 function IssueMaterialTab() {
   const qc = useQueryClient();
@@ -138,41 +141,62 @@ function IssueMaterialTab() {
 
   return (
     <form onSubmit={submit} className="space-y-4 max-w-2xl">
-      <UstaPicker ustas={ref.ustas || []} value={ustaId} onChange={setUstaId} error={errs.ustaId} />
+      <div>
+        <label className="label">Уста *</label>
+        <Combobox
+          value={ustaId}
+          onChange={setUstaId}
+          options={ref.ustas || []}
+          optionLabel={ustaLabel}
+          optionSubLabel={ustaSubLabel}
+          placeholder="— Устани қидиринг —"
+          searchPlaceholder="Исм бўйича қидиринг..."
+          emptyMessage="Уста топилмади"
+          required
+          error={errs.ustaId}
+        />
+      </div>
 
       <div className="grid grid-cols-2 gap-3">
         <div>
           <label className="label">Омбор *</label>
-          <select
+          <Combobox
             value={warehouseId}
-            onChange={(e) => { setWarehouseId(e.target.value); setMaterialId(''); }}
-            className={cn('input', errs.warehouseId && 'border-red-400')}
-          >
-            <option value="">— Танланг —</option>
-            {(ref.warehouses || []).map((w) => (
-              <option key={w._id} value={w._id}>{w.name}</option>
-            ))}
-          </select>
-          {errs.warehouseId && <p className="form-error">{errs.warehouseId}</p>}
+            onChange={(v) => { setWarehouseId(v); setMaterialId(''); }}
+            options={ref.warehouses || []}
+            optionLabel={(w) => w.name}
+            optionSubLabel={(w) => w.address}
+            placeholder="— Омборни қидиринг —"
+            searchPlaceholder="Омбор номи бўйича..."
+            emptyMessage="Омбор топилмади"
+            required
+            error={errs.warehouseId}
+          />
         </div>
         <div>
           <label className="label">Материал *</label>
-          <select
+          <Combobox
             value={materialId}
-            onChange={(e) => setMaterialId(e.target.value)}
+            onChange={setMaterialId}
+            options={stock}
+            optionId={(s) => s.materialId}
+            optionLabel={(s) => s.name}
+            optionSubLabel={(s) => `${formatNumber(s.currentStock)} ${s.unit}`}
+            placeholder={
+              !warehouseId
+                ? '— Аввал омборни танланг —'
+                : stockLoading
+                  ? 'Юкланмоқда...'
+                  : stock.length === 0
+                    ? '— Бу омбор бўш —'
+                    : '— Материални қидиринг —'
+            }
+            searchPlaceholder={warehouseId ? 'Материал номи бўйича...' : 'Омборни танланг'}
+            emptyMessage="Материал топилмади"
             disabled={!warehouseId}
-            className={cn('input', errs.materialId && 'border-red-400')}
-          >
-            {!warehouseId && <option value="">Аввал омборни танланг</option>}
-            {warehouseId && stock.length === 0 && <option value="">— Бу омбор бўш —</option>}
-            {warehouseId && stock.length > 0 && <option value="">— Танланг —</option>}
-            {stock.map((s) => (
-              <option key={s._id} value={s.materialId}>
-                {s.name} ({s.currentStock} {s.unit})
-              </option>
-            ))}
-          </select>
-          {errs.materialId && <p className="form-error">{errs.materialId}</p>}
+            required
+            error={errs.materialId}
+          />
           {warehouseId && !stockLoading && stock.length === 0 && (
             <a
               href="/warehouse"
@@ -209,7 +233,7 @@ function IssueMaterialTab() {
           {errs.quantity && <p className="form-error">{errs.quantity}</p>}
         </div>
         <div>
-          <label className="label">Изоһ</label>
+          <label className="label">Изоҳ</label>
           <input
             value={notes}
             onChange={(e) => setNotes(e.target.value)}
@@ -266,26 +290,36 @@ function IssueEquipmentTab() {
 
   return (
     <form onSubmit={submit} className="space-y-4 max-w-2xl">
-      <UstaPicker ustas={ref.ustas || []} value={ustaId} onChange={setUstaId} error={errs.ustaId} />
+      <div>
+        <label className="label">Уста *</label>
+        <Combobox
+          value={ustaId}
+          onChange={setUstaId}
+          options={ref.ustas || []}
+          optionLabel={ustaLabel}
+          optionSubLabel={ustaSubLabel}
+          placeholder="— Устани қидиринг —"
+          searchPlaceholder="Исм бўйича қидиринг..."
+          emptyMessage="Уста топилмади"
+          required
+          error={errs.ustaId}
+        />
+      </div>
 
       <div>
         <label className="label">Ускуна *</label>
-        <select
+        <Combobox
           value={equipmentId}
-          onChange={(e) => setEquipmentId(e.target.value)}
-          className={cn('input', errs.equipmentId && 'border-red-400')}
-        >
-          <option value="">— Танланг —</option>
-          {(ref.equipment || []).map((eq) => (
-            <option key={eq._id} value={eq._id}>
-              {eq.name}
-              {eq.brand ? ` · ${eq.brand}` : ''}
-              {eq.model ? ` · ${eq.model}` : ''}
-              {eq.plateNumber ? ` (${eq.plateNumber})` : ''}
-            </option>
-          ))}
-        </select>
-        {errs.equipmentId && <p className="form-error">{errs.equipmentId}</p>}
+          onChange={setEquipmentId}
+          options={ref.equipment || []}
+          optionLabel={equipmentLabel}
+          optionSubLabel={(eq) => eq.status}
+          placeholder="— Ускунани қидиринг —"
+          searchPlaceholder="Ном, бренд, модель ёки давлат рақами бўйича..."
+          emptyMessage="Ускуна топилмади"
+          required
+          error={errs.equipmentId}
+        />
         <p className="text-[11px] text-slate-400 mt-1">Фақат "мавжуд" (available) ускуналар кўрсатилади</p>
       </div>
 
@@ -337,16 +371,17 @@ function ReturnEquipmentTab() {
     <div className="space-y-4 max-w-2xl">
       <div>
         <label className="label">Уста *</label>
-        <select
+        <Combobox
           value={ustaId}
-          onChange={(e) => { setUstaId(e.target.value); setCustodyId(''); }}
-          className="input"
-        >
-          <option value="">— Танланг —</option>
-          {(ref.ustas || []).map((u) => (
-            <option key={u._id} value={u._id}>{u.firstName} {u.lastName}</option>
-          ))}
-        </select>
+          onChange={(v) => { setUstaId(v); setCustodyId(''); }}
+          options={ref.ustas || []}
+          optionLabel={ustaLabel}
+          optionSubLabel={ustaSubLabel}
+          placeholder="— Устани қидиринг —"
+          searchPlaceholder="Исм бўйича қидиринг..."
+          emptyMessage="Уста топилмади"
+          required
+        />
       </div>
 
       {ustaId && custodyForUsta.length === 0 && (
@@ -359,20 +394,17 @@ function ReturnEquipmentTab() {
       {custodyForUsta.length > 0 && (
         <div>
           <label className="label">Ускуна *</label>
-          <select
+          <Combobox
             value={custodyId}
-            onChange={(e) => setCustodyId(e.target.value)}
-            className="input"
-          >
-            <option value="">— Танланг —</option>
-            {custodyForUsta.map((c) => (
-              <option key={c._id} value={c._id}>
-                {c.equipmentSnapshot?.name}
-                {c.equipmentSnapshot?.plateNumber ? ` (${c.equipmentSnapshot.plateNumber})` : ''}
-                {' · '}{formatDateTime(c.issuedAt)}
-              </option>
-            ))}
-          </select>
+            onChange={setCustodyId}
+            options={custodyForUsta}
+            optionLabel={custodyLabel}
+            optionSubLabel={custodySubLabel}
+            placeholder="— Ускунани қидиринг —"
+            searchPlaceholder="Ном ёки давлат рақами бўйича..."
+            emptyMessage="Ускуна топилмади"
+            required
+          />
         </div>
       )}
 

@@ -41,6 +41,8 @@
     --duration-modal-close: 180ms;
     --duration-scanner-open:  320ms;
     --duration-scanner-close: 180ms;
+    --duration-dropdown-open:  180ms;
+    --duration-dropdown-close: 120ms;
     --ease-smooth-out: cubic-bezier(0.22, 1, 0.36, 1);
   }
 }
@@ -269,6 +271,37 @@
   pointer-events: none;
 }
 
+/* ----- Combobox dropdown (transitions.dev menu-dropdown) ----- */
+.t-dropdown {
+  transform-origin: top left;
+  transform: scale(0.97);
+  opacity: 0;
+  pointer-events: none;
+  transition:
+    transform var(--duration-dropdown-open)  var(--ease-smooth-out),
+    opacity   var(--duration-dropdown-open)  var(--ease-smooth-out);
+  will-change: transform, opacity;
+}
+.t-dropdown[data-origin="top-right"]   { transform-origin: top right; }
+.t-dropdown[data-origin="top-center"]  { transform-origin: top center; }
+.t-dropdown[data-origin="bottom-left"] { transform-origin: bottom left; }
+.t-dropdown[data-origin="bottom-center"]{ transform-origin: bottom center; }
+.t-dropdown[data-origin="bottom-right"]{ transform-origin: bottom right; }
+
+.t-dropdown.is-open {
+  transform: scale(1);
+  opacity: 1;
+  pointer-events: auto;
+}
+.t-dropdown.is-closing {
+  transform: scale(0.99);
+  opacity: 0;
+  pointer-events: none;
+  transition:
+    transform var(--duration-dropdown-close) var(--ease-smooth-out),
+    opacity   var(--duration-dropdown-close) var(--ease-smooth-out);
+}
+
 @keyframes spin {
   to {
     transform: rotate(360deg);
@@ -313,8 +346,10 @@
   .t-modal-backdrop.is-closing,
   .t-scanner-frame,
   .t-scanner-frame.is-closing,
-  .t-scan-line {
-    animation: none !important;
+  .t-scan-line,
+  .t-dropdown,
+  .t-dropdown.is-closing {
+    transition: none !important;
   }
 }
 .pdf-pages-host { width: 100%; }
