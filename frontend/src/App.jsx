@@ -36,6 +36,10 @@ const DepartmentSaleDetail = lazy(() => import('./pages/department-sales/Departm
 const Workers = lazy(() => import('./pages/workers/Workers'));
 const Equipment = lazy(() => import('./pages/equipment/Equipment'));
 const Finance = lazy(() => import('./pages/finance/Finance'));
+const BuxgalteriyaOverview = lazy(() => import('./pages/buxgalteriya/BuxgalteriyaOverview'));
+const BuxgalteriyaPayroll = lazy(() => import('./pages/buxgalteriya/BuxgalteriyaPayroll'));
+const BuxgalteriyaCadence = lazy(() => import('./pages/buxgalteriya/BuxgalteriyaCadence'));
+const BuxgalteriyaInvoices = lazy(() => import('./pages/buxgalteriya/BuxgalteriyaInvoices'));
 const Reports = lazy(() => import('./pages/reports/Reports'));
 const Suppliers = lazy(() => import('./pages/suppliers/Suppliers'));
 const Purchases = lazy(() => import('./pages/purchases/Purchases'));
@@ -295,6 +299,10 @@ export default function App() {
         <Route path="workers" element={<Workers />} />
         <Route path="equipment" element={<Equipment />} />
         <Route path="finance" element={<Finance />} />
+        <Route path="buxgalteriya" element={<BuxgalteriyaOverview />} />
+        <Route path="invoices" element={<BuxgalteriyaInvoices />} />
+        <Route path="payroll" element={<BuxgalteriyaPayroll />} />
+        <Route path="cadence" element={<BuxgalteriyaCadence />} />
         <Route path="cashier" element={<Cashier />} />
         <Route path="debts" element={<Debts />} />
         <Route path="debt-ledger" element={<Debtledger />} />

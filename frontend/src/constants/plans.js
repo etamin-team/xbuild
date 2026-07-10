@@ -66,10 +66,10 @@ export const PLANS = [
     icon: Shield,
     color: 'from-blue-600 to-blue-800',
     ring: 'ring-blue-400/50',
-    modules: ['construction', 'warehouse', 'crm', 'finance', 'equipment'],
+    modules: ['construction', 'warehouse', 'crm', 'finance', 'equipment', 'buxgalteriya'],
     limits: { projects: 3, users: 30, warehouses: 3, skus: 500 },
     roles: ['admin', 'supervisor', 'foreman', 'storekeeper', 'sales_manager', 'accountant'],
-    sections: ['Qurilish', 'Ombor', 'CRM', 'Moliya', 'Texnika'],
+    sections: ['Qurilish', 'Ombor', 'CRM', 'Moliya', 'Texnika', 'Buxgalteriya'],
     highlights: ['O\'rta kompaniya', 'CRM va moliya'],
     features: [
       '3 ta loyiha',
@@ -78,6 +78,7 @@ export const PLANS = [
       '500 SKU',
       'CRM va savdo',
       'Moliya moduli',
+      'Buxgalteriya moduli',
       'Texnika moduli',
     ],
   },
@@ -90,10 +91,10 @@ export const PLANS = [
     icon: Users,
     color: 'from-orange-500 to-red-600',
     ring: 'ring-orange-400/50',
-    modules: ['sales_department', 'cash', 'hrm', 'crm'],
+    modules: ['sales_department', 'cash', 'hrm', 'crm', 'buxgalteriya'],
     limits: { projects: 3, users: 15, warehouses: 0, skus: 0 },
     roles: ['admin', 'sales_manager', 'accountant', 'supervisor'],
-    sections: ['Sotuv bo\'limi', 'Kassa', 'HRM', 'CRM mijozlar'],
+    sections: ['Sotuv bo\'limi', 'Kassa', 'HRM', 'CRM mijozlar', 'Buxgalteriya'],
     highlights: ['Ko\'chmas mulk', 'HRM va kassa'],
     features: [
       '3 ta loyiha',
@@ -102,6 +103,7 @@ export const PLANS = [
       'Kassa va moliya',
       'HRM va oylik maosh',
       'CRM mijozlar',
+      'Buxgalteriya moduli',
     ],
   },
   {
@@ -113,7 +115,7 @@ export const PLANS = [
     icon: Star,
     color: 'from-indigo-600 to-blue-700',
     ring: 'ring-indigo-400/50',
-    modules: ['construction', 'warehouse', 'crm', 'finance', 'equipment', 'hrm', 'ai', 'cash', 'sales_department'],
+    modules: ['construction', 'warehouse', 'crm', 'finance', 'equipment', 'hrm', 'ai', 'cash', 'sales_department', 'buxgalteriya'],
     limits: { projects: 9999, users: 9999, warehouses: 9999, skus: 9999 },
     roles: ['admin', 'supervisor', 'foreman', 'storekeeper', 'sales_manager', 'accountant', 'usta', 'viewer'],
     sections: ['Barcha modullar va rollar'],
@@ -130,6 +132,13 @@ export const PLANS = [
 ];
 
 export const ADDONS = [
+  {
+    key: 'buxgalteriya',
+    name: 'Buxgalteriya moduli',
+    description: 'Маош, ойлик жадвал, пул оқими ва ҳисоб-китоб.',
+    includedIn: ['enterprise', 'sales_pro', 'professional', 'trial'],
+    icon: Shield,
+  },
   {
     key: 'hrm',
     name: 'HRM moduli',
@@ -156,6 +165,7 @@ export const MODULE_LABELS = {
   ai: 'AI yordamchi',
   cash: 'Kassa',
   sales_department: "Sotuv bo'limi",
+  buxgalteriya: 'Buxgalteriya',
 };
 
 export const LIMIT_LABELS = {

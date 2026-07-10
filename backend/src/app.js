@@ -83,6 +83,11 @@ app.use('/api/v1/cash-registers',    ...cash, require('./routes/cash-registers')
 app.use('/api/v1/cash-transactions', ...cash, require('./routes/cash-transactions'));
 app.use('/api/v1/exchange-rates',    ...cash, require('./routes/exchange-rates'));
 app.use('/api/v1/debts',             ...cash, require('./routes/debts'));
+const buxgalteriya = [authenticate, checkSubscription('buxgalteriya')];
+app.use('/api/v1/buxgalteriya/payroll',  ...buxgalteriya, require('./routes/buxgalteriya-payroll'));
+app.use('/api/v1/buxgalteriya/cadence',  ...buxgalteriya, require('./routes/buxgalteriya-cadence'));
+app.use('/api/v1/buxgalteriya/invoices', ...buxgalteriya, require('./routes/buxgalteriya-invoices'));
+app.use('/api/v1/buxgalteriya',          ...buxgalteriya, require('./routes/buxgalteriya-overview'));
 app.use('/api/v1/karzdorlar',        ...cash, require('./routes/karzdorlar'));
 app.use('/api/v1/crm-tasks',         ...crm, require('./routes/crm-tasks'));
 app.use('/api/v1/sales-department/crm-tasks', ...salesDept, require('./routes/sales-crm-tasks'));
