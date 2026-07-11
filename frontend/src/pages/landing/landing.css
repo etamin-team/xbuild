@@ -1551,6 +1551,14 @@
     padding-top: var(--landing-space-9);
   }
 
+  .landing-features-rail {
+    display: none;
+  }
+
+  .landing-features-grid {
+    display: block;
+  }
+
   .landing-announcement {
     max-width: 100%;
     font-size: 0.8125rem;
@@ -1616,6 +1624,16 @@
   .landing-mock-stage {
     min-height: 8.5rem;
     padding: var(--landing-space-3);
+  }
+}
+
+@media (max-width: 899px) {
+  .landing-features-rail {
+    display: none;
+  }
+
+  .landing-features-grid {
+    display: block;
   }
 }
 
