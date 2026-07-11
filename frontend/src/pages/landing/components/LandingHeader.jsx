@@ -4,7 +4,7 @@ import { Link } from 'react-router-dom';
 
 const navigation = [
   { label: 'Mahsulot', href: '#product' },
-  { label: 'Imkoniyatlar', href: '#product' },
+  { label: 'Imkoniyatlar', href: '#features' },
   { label: 'Tariflar', to: '/pricing' },
 ];
 
