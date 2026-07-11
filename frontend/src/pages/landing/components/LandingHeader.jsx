@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Building2, Menu, X } from 'lucide-react';
+import { Menu, X } from 'lucide-react';
 import { Link } from 'react-router-dom';
 
 const navigation = [
@@ -20,9 +20,12 @@ export function LandingHeader() {
       <div className="landing-nav-shell">
         <Link to="/" className="landing-brand" aria-label="XBuild bosh sahifa">
           <span className="landing-brand-mark" aria-hidden="true">
-            <Building2 size={20} strokeWidth={2.2} />
+            <svg viewBox="0 0 32 32" focusable="false">
+              <path d="M5 4h8l-7.2 12 6.6 12H4.6L0 16 5 4Z" />
+              <path d="M17 7h7l-5.6 9 5.2 9h-7l-5.1-9L17 7Z" className="landing-brand-mark-secondary" />
+            </svg>
           </span>
-          <span>XBuild</span>
+          <span className="landing-brand-name">XBuild</span>
         </Link>
 
         <nav className="landing-desktop-nav" aria-label="Asosiy navigatsiya">
