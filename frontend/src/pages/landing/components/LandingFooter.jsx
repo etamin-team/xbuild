@@ -1,69 +1,92 @@
-import { ArrowRight, Building2 } from 'lucide-react';
+import { Building2 } from 'lucide-react';
 import { Link } from 'react-router-dom';
 
-const productLinks = [
-  'Loyihalar boshqaruvi',
-  'Ombor va xaridlar',
-  'Savdo va CRM',
-  'Moliya va tahlil',
+const footerColumns = [
+  {
+    title: 'Mahsulot',
+    links: [
+      { label: 'Qurilish', href: '#qurilish' },
+      { label: 'Ombor', href: '#ombor' },
+      { label: 'Buxgalteriya', href: '#buxgalteriya' },
+      { label: 'Savdo CRM', href: '#savdo' },
+      { label: 'HRM', href: '#hrm' },
+    ],
+  },
+  {
+    title: 'Kompaniya',
+    links: [
+      { label: 'Biz haqimizda', href: '#about' },
+      { label: 'Mijozlar', href: '#customers' },
+      { label: 'Narxlar', to: '/pricing' },
+      { label: 'Aloqa', href: 'mailto:hello@xbuild.uz' },
+    ],
+  },
+  {
+    title: 'Resurslar',
+    links: [
+      { label: 'Bilimlar bazasi', href: '#docs' },
+      { label: 'Videoqo‘llanmalar', href: '#tutorials' },
+      { label: 'Yangiliklar', href: '#changelog' },
+      { label: 'Yordam', href: 'mailto:support@xbuild.uz' },
+    ],
+  },
+];
+
+const legalLinks = [
+  { label: 'Maxfiylik siyosati', href: '#privacy' },
+  { label: 'Foydalanish shartlari', href: '#terms' },
+  { label: 'Cookies', href: '#cookies' },
 ];
 
 export function LandingFooter() {
   return (
     <footer className="landing-footer">
       <div className="landing-footer-shell">
-        <section className="landing-footer-cta" aria-labelledby="footer-cta-title">
-          <div>
-            <p className="landing-footer-eyebrow">Ishni bugun boshlang</p>
-            <h2 id="footer-cta-title">Qurilish biznesingizni aniq raqamlar bilan boshqaring.</h2>
-          </div>
-
-          <div className="landing-footer-cta-actions">
-            <a href="#product" className="landing-button landing-button-inverse-secondary">
-              Demoni ko‘rish
-            </a>
-            <Link to="/register" className="landing-button landing-button-inverse-primary">
-              Bepul boshlash
-              <ArrowRight size={16} aria-hidden="true" />
-            </Link>
-          </div>
-        </section>
-
-        <div className="landing-footer-main">
+        <div className="landing-footer-grid">
           <div className="landing-footer-brand-column">
             <Link to="/" className="landing-footer-brand" aria-label="XBuild bosh sahifa">
               <span className="landing-brand-mark" aria-hidden="true">
-                <Building2 size={20} strokeWidth={2.2} />
+                <Building2 size={18} strokeWidth={2.2} />
               </span>
               <span>XBuild</span>
             </Link>
             <p>
-              Qurilish kompaniyalari uchun loyihalar, resurslar, savdo va moliyani
+              Qurilish kompaniyalari uchun loyihalar, ombor, savdo va moliyani
               birlashtiradigan boshqaruv platformasi.
             </p>
           </div>
 
-          <nav className="landing-footer-links" aria-label="Mahsulot havolalari">
-            <h3>Mahsulot</h3>
-            {productLinks.map((label) => (
-              <a key={label} href="#product">{label}</a>
-            ))}
-          </nav>
-
-          <nav className="landing-footer-links" aria-label="Boshlash havolalari">
-            <h3>Boshlash</h3>
-            <a href="#product">Mahsulot demosi</a>
-            <Link to="/register">Bepul ro‘yxatdan o‘tish</Link>
-            <Link to="/login">Hisobga kirish</Link>
-          </nav>
+          {footerColumns.map((col) => (
+            <nav
+              key={col.title}
+              className="landing-footer-column"
+              aria-label={`${col.title} havolalari`}
+            >
+              <h3>{col.title}</h3>
+              <ul>
+                {col.links.map((link) => (
+                  <li key={link.label}>
+                    {link.to ? (
+                      <Link to={link.to}>{link.label}</Link>
+                    ) : (
+                      <a href={link.href}>{link.label}</a>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            </nav>
+          ))}
         </div>
 
         <div className="landing-footer-bottom">
           <p>© {new Date().getFullYear()} XBuild. Barcha huquqlar himoyalangan.</p>
-          <div>
-            <a href="#main-content">Bosh sahifa</a>
-            <a href="#product">Mahsulot</a>
-          </div>
+          <ul className="landing-footer-legal">
+            {legalLinks.map((link) => (
+              <li key={link.label}>
+                <a href={link.href}>{link.label}</a>
+              </li>
+            ))}
+          </ul>
         </div>
       </div>
     </footer>

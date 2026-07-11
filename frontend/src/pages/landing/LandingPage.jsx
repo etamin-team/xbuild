@@ -1,7 +1,9 @@
+import { FaqSection } from './components/FaqSection';
 import { FeaturesSection } from './components/FeaturesSection';
 import { HeroSection } from './components/HeroSection';
 import { LandingFooter } from './components/LandingFooter';
 import { LandingHeader } from './components/LandingHeader';
+import { TestimonialsSection } from './components/TestimonialsSection';
 import './landing.tokens.css';
 import './landing.css';
 
@@ -12,6 +14,8 @@ export default function LandingPage() {
       <main id="main-content">
         <HeroSection />
         <FeaturesSection />
+        <TestimonialsSection />
+        <FaqSection />
       </main>
       <LandingFooter />
     </div>
