@@ -298,7 +298,12 @@ export function FeaturesSection() {
   }, [activeId]);
 
   return (
-    <section ref={sectionRef} className="landing-features" aria-labelledby="landing-features-title">
+    <section
+      ref={sectionRef}
+      id="features"
+      className="landing-features"
+      aria-labelledby="landing-features-title"
+    >
       <header className="landing-features-header">
         <p>XBuild platformasi</p>
         <h2 id="landing-features-title">
