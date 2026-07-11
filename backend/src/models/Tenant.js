@@ -22,7 +22,7 @@ const tenantSchema = new mongoose.Schema({
   },
   subscription: {
     plan: { type: String, enum: ['trial', 'starter', 'warehouse_pro', 'professional', 'enterprise', 'sales_pro'], default: 'trial' },
-    modules: [{ type: String, enum: ['construction', 'warehouse', 'crm', 'finance', 'equipment', 'hrm', 'ai', 'cash', 'sales_department'] }],
+    modules: [{ type: String, enum: ['construction', 'warehouse', 'crm', 'finance', 'equipment', 'hrm', 'ai', 'cash', 'sales_department', 'buxgalteriya'] }],
     trialEndsAt: { type: Date },
     currentPeriodStart: { type: Date },
     currentPeriodEnd: { type: Date },

@@ -10,6 +10,9 @@ import Login from './pages/auth/Login';
 import Register from './pages/auth/Register';
 import Upgrade from './pages/upgrade/Upgrade';
 
+const LandingPage = lazy(() => import('./pages/landing/LandingPage'));
+const PricingPage = lazy(() => import('./pages/pricing/PricingPage'));
+
 import Users from './pages/users/Users';
 import Settings from './pages/settings/Settings';
 import Tenants from './pages/tenants/Tenants';
@@ -36,6 +39,10 @@ const DepartmentSaleDetail = lazy(() => import('./pages/department-sales/Departm
 const Workers = lazy(() => import('./pages/workers/Workers'));
 const Equipment = lazy(() => import('./pages/equipment/Equipment'));
 const Finance = lazy(() => import('./pages/finance/Finance'));
+const BuxgalteriyaOverview = lazy(() => import('./pages/buxgalteriya/BuxgalteriyaOverview'));
+const BuxgalteriyaPayroll = lazy(() => import('./pages/buxgalteriya/BuxgalteriyaPayroll'));
+const BuxgalteriyaCadence = lazy(() => import('./pages/buxgalteriya/BuxgalteriyaCadence'));
+const BuxgalteriyaInvoices = lazy(() => import('./pages/buxgalteriya/BuxgalteriyaInvoices'));
 const Reports = lazy(() => import('./pages/reports/Reports'));
 const Suppliers = lazy(() => import('./pages/suppliers/Suppliers'));
 const Purchases = lazy(() => import('./pages/purchases/Purchases'));
@@ -131,11 +138,6 @@ function Public({ children }) {
 
   if (!hasHydrated || isAuthLoading) return <PageLoader />;
   return !ok ? children : <Navigate to={home} replace />;
-}
-
-function HomeRedirect() {
-  const home = useAuthStore(s => s.getDefaultHomePath());
-  return <Navigate to={home} replace />;
 }
 
 function TrialGate({ children }) {
@@ -266,12 +268,13 @@ export default function App() {
   return (
     <ChunkErrorBoundary>
     <TransitionRoutes>
+      <Route path="/" element={<Public><LandingPage /></Public>} />
+      <Route path="/pricing" element={<Public><PricingPage /></Public>} />
       <Route path="/login" element={<Public><Login /></Public>} />
       <Route path="/register" element={<Public><Register /></Public>} />
       <Route path="/upgrade" element={<Private><Upgrade /></Private>} />
 
       <Route path="/" element={<Private><TrialGate><Layout /></TrialGate></Private>}>
-        <Route index element={<HomeRedirect />} />
         <Route path="dashboard" element={<Dashboard />} />
         <Route path="projects" element={<Projects />} />
         <Route path="projects/:id" element={<ProjectDetail />} />
@@ -296,6 +299,10 @@ export default function App() {
         <Route path="workers" element={<Workers />} />
         <Route path="equipment" element={<Equipment />} />
         <Route path="finance" element={<Finance />} />
+        <Route path="buxgalteriya" element={<BuxgalteriyaOverview />} />
+        <Route path="invoices" element={<BuxgalteriyaInvoices />} />
+        <Route path="payroll" element={<BuxgalteriyaPayroll />} />
+        <Route path="cadence" element={<BuxgalteriyaCadence />} />
         <Route path="cashier" element={<Cashier />} />
         <Route path="debts" element={<Debts />} />
         <Route path="debt-ledger" element={<Debtledger />} />

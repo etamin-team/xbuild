@@ -109,6 +109,16 @@ export const GROUPS = [
     ],
   },
   {
+    id: 'buxgalteriya',
+    label: 'Buxgalteriya',
+    children: [
+      { to: '/buxgalteriya', label: 'Умумий', roles: ['admin', 'super_admin', 'accountant'], module: 'buxgalteriya' },
+      { to: '/invoices', label: 'Инвойслар', roles: ['admin', 'super_admin', 'accountant'], module: 'buxgalteriya' },
+      { to: '/payroll', label: 'Маош', roles: ['admin', 'super_admin', 'accountant'], module: 'buxgalteriya' },
+      { to: '/cadence', label: 'Ойлик жадвал', roles: ['admin', 'super_admin', 'accountant'], module: 'buxgalteriya' },
+    ],
+  },
+  {
     id: 'system',
     label: 'Тизим',
     children: [
