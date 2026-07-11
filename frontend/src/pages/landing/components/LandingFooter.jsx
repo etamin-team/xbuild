@@ -1,5 +1,6 @@
 import { Building2 } from 'lucide-react';
 import { Link } from 'react-router-dom';
+import { LandingFooterCta } from './LandingFooterCta';
 
 const footerColumns = [
   {
@@ -41,6 +42,7 @@ const legalLinks = [
 export function LandingFooter() {
   return (
     <footer className="landing-footer">
+      <LandingFooterCta />
       <div className="landing-footer-shell">
         <div className="landing-footer-grid">
           <div className="landing-footer-brand-column">
