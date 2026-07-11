@@ -28,7 +28,7 @@ export const GROUPS = [
       { to: '/workers', label: 'Ишчилар', roles: ['admin', 'super_admin', 'supervisor', 'foreman'], module: 'construction' },
       { to: '/ustas',   label: 'Усталар',  roles: ['admin', 'super_admin', 'supervisor', 'foreman'], module: 'construction' },
       { to: '/usta-activity', label: 'Усталар фаолияти', roles: ['admin', 'super_admin', 'supervisor', 'foreman'], module: 'construction' },
-      { to: '/equipment', label: 'Техника', roles: ['admin', 'super_admin', 'supervisor', 'foreman'], module: 'equipment' },
+      { to: '/equipment', label: 'Авто техника', roles: ['admin', 'super_admin', 'supervisor', 'foreman'], module: 'equipment' },
     ],
   },
   {
@@ -37,7 +37,7 @@ export const GROUPS = [
     children: [
       { to: '/warehouse', label: 'Омборлар', roles: ['admin', 'super_admin', 'storekeeper', 'foreman'], module: 'warehouse' },
       { to: '/ombor',     label: 'Чиқариш / Қайтариш', roles: ['admin', 'super_admin', 'storekeeper'], module: 'warehouse' },
-      { to: '/ombor/equipment', label: 'Техника',     roles: ['admin', 'super_admin', 'storekeeper'], module: 'warehouse' },
+      { to: '/ombor/equipment', label: 'Ускуналар', roles: ['admin', 'super_admin', 'storekeeper'], module: 'warehouse' },
       { to: '/custody',   label: 'Чиқариш тарихи',     roles: ['admin', 'super_admin', 'storekeeper'], module: 'warehouse' },
       { to: '/materials', label: 'Материаллар', roles: ['admin', 'super_admin', 'storekeeper', 'foreman', 'supervisor'], module: 'warehouse' },
       { to: '/suppliers', label: 'Таъминотчилар', roles: ['admin', 'super_admin', 'storekeeper'], module: 'warehouse' },
@@ -129,7 +129,15 @@ export const GROUPS = [
   USTA_GROUP,
 ];
 
-const ALL_NAV_ITEMS = [...STANDALONE, ...GROUPS.flatMap((g) => g.children)];
+// Route-only access rules (not shown in the sidebar). Used by RouteAccess for
+// deep-linked / scanned pages. Longest-prefix match wins in findNavRule, so these
+// override a broader parent rule (e.g. /custody/batch is viewable by an usta who
+// scanned the handover QR, even though /custody itself is storekeeper-only).
+const ROUTE_ONLY = [
+  { to: '/custody/batch', roles: ['admin', 'super_admin', 'storekeeper', 'foreman', 'supervisor', 'usta'] },
+];
+
+const ALL_NAV_ITEMS = [...STANDALONE, ...GROUPS.flatMap((g) => g.children), ...ROUTE_ONLY];
 
 /** Longest-prefix match for route access rules. */
 export function findNavRule(pathname) {

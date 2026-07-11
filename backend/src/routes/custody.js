@@ -11,6 +11,7 @@ const StockMovement = require('../models/StockMovement');
 const Project = require('../models/Project');
 const User = require('../models/User');
 const { success, created, error, notFound } = require('../utils/response');
+const { CATEGORIES, isToolCategory } = require('../constants/equipment');
 
 router.use(authenticate);
 
@@ -113,6 +114,9 @@ router.post('/issue', async (req, res, next) => {
       }
       const eq = await Equipment.findOne({ _id: itemId, tenantId: req.tenantId, isActive: true });
       if (!eq) return notFound(res, 'Equipment not found');
+      if (!isToolCategory(eq.category)) {
+        return error(res, 'Faqat usta uskunalari ustaga beriladi (avto texnika emas)', 400);
+      }
       if (eq.status === 'in_use') return error(res, 'Equipment already in use', 400);
       if (eq.status !== 'available') return error(res, `Equipment not available (status: ${eq.status})`, 400);
 
@@ -121,6 +125,7 @@ router.post('/issue', async (req, res, next) => {
 
       snap = {
         name: eq.name,
+        category: eq.category,
         type: eq.type,
         brand: eq.brand,
         model: eq.model,
@@ -151,6 +156,174 @@ router.post('/issue', async (req, res, next) => {
       warehouse: warehouseDoc,
       usta: { _id: usta._id, firstName: usta.firstName, lastName: usta.lastName },
     }, 'Чиқарилди');
+  } catch (err) { next(err); }
+});
+
+// Shared material-issue transaction: decrement stock, log movement, create custody.
+// Returns the created custody doc. Throws { httpError } for caller to translate.
+async function issueOneMaterial({ tenantId, user, itemId, quantity, warehouseId, ustaId, batchCode, notes }) {
+  const qty = Number(quantity);
+  if (!isObjectId(itemId)) throw { httpError: 'Valid materialId is required' };
+  if (!isObjectId(warehouseId)) throw { httpError: 'warehouseId is required' };
+  if (!Number.isFinite(qty) || qty <= 0) throw { httpError: 'Quantity must be > 0' };
+
+  const material = await Material.findOne({ _id: itemId, tenantId, isActive: true });
+  if (!material) throw { httpError: 'Material not found' };
+
+  const stock = await WarehouseStock.findOne({ tenantId, warehouseId, materialId: itemId });
+  if (!stock) throw { httpError: `Омборда "${material.name}" топилмади` };
+  if (stock.currentStock < qty) {
+    throw { httpError: `Омборда етарли "${stock.name}" йўқ (мавжуд: ${stock.currentStock})` };
+  }
+
+  const stockBefore = stock.currentStock;
+  const stockAfter = stockBefore - qty;
+  const unitCost = stock.currentCost;
+  stock.currentStock = stockAfter;
+  stock.totalIssued += qty;
+  stock.lastMovementAt = new Date();
+  stock.updatedBy = user._id;
+  await stock.save();
+
+  const snap = {
+    name: stock.name,
+    sku: stock.sku,
+    unit: stock.unit,
+    category: stock.category,
+    brand: stock.brand,
+    manufacturer: stock.manufacturer,
+    unitCost,
+    totalCost: qty * unitCost,
+  };
+
+  await StockMovement.create({
+    tenantId,
+    materialId: itemId,
+    warehouseId,
+    type: 'issue',
+    quantity: qty,
+    unitCost,
+    totalCost: qty * unitCost,
+    stockBefore,
+    stockAfter,
+    actionLabel: 'Устага чиқариш',
+    actorRole: user.role,
+    notes,
+    materialSnapshot: snap,
+    approvedBy: user._id,
+    approvedAt: new Date(),
+    createdBy: user._id,
+  });
+
+  return Custody.create({
+    tenantId,
+    itemType: 'material',
+    itemId,
+    batchCode,
+    quantity: qty,
+    warehouseId,
+    issuedTo: ustaId,
+    issuedBy: user._id,
+    issuedAt: new Date(),
+    status: 'active',
+    materialSnapshot: snap,
+    ...(notes ? { notes } : {}),
+  });
+}
+
+/**
+ * POST /api/v1/custody/issue-batch
+ * Issue several materials to one usta in a single handover; all share a batchCode.
+ * Body: { ustaId, warehouseId, items: [{ materialId, quantity }], notes }
+ */
+router.post('/issue-batch', async (req, res, next) => {
+  try {
+    if (!ISSUE_ROLES.includes(req.user.role)) {
+      return error(res, 'Only admin, super_admin or storekeeper can issue', 403);
+    }
+    const { ustaId, warehouseId, items, notes } = req.body;
+    if (!isObjectId(ustaId)) return error(res, 'Valid ustaId is required', 400);
+    if (!isObjectId(warehouseId)) return error(res, 'warehouseId is required', 400);
+    if (!Array.isArray(items) || items.length === 0) {
+      return error(res, 'items must be a non-empty array', 400);
+    }
+
+    const usta = await User.findOne({ _id: ustaId, tenantId: req.tenantId, role: 'usta', isActive: true })
+      .select('firstName lastName email role');
+    if (!usta) return notFound(res, 'Usta not found');
+
+    const batchCode = `BATCH-${Date.now().toString(36).toUpperCase()}${Math.random().toString(36).slice(2, 5).toUpperCase()}`;
+
+    const createdRows = [];
+    for (const it of items) {
+      try {
+        const custody = await issueOneMaterial({
+          tenantId: req.tenantId,
+          user: req.user,
+          itemId: it.materialId,
+          quantity: it.quantity,
+          warehouseId,
+          ustaId,
+          batchCode,
+          notes,
+        });
+        createdRows.push(custody);
+      } catch (e) {
+        if (e && e.httpError) {
+          return error(res, e.httpError, 400);
+        }
+        throw e;
+      }
+    }
+
+    const warehouseDoc = await Warehouse.findById(warehouseId).select('name').lean();
+    return created(res, {
+      batchCode,
+      count: createdRows.length,
+      items: createdRows,
+      warehouse: warehouseDoc,
+      usta: { _id: usta._id, firstName: usta.firstName, lastName: usta.lastName },
+    }, `${createdRows.length} та материал чиқарилди`);
+  } catch (err) { next(err); }
+});
+
+/**
+ * GET /api/v1/custody/batch/:batchCode
+ * Scan target: show all materials in a handover batch. Any authenticated user.
+ */
+router.get('/batch/:batchCode', async (req, res, next) => {
+  try {
+    const batchCode = String(req.params.batchCode || '').trim().toUpperCase();
+    if (!batchCode) return error(res, 'batchCode is required', 400);
+
+    const rows = await Custody.find({ tenantId: req.tenantId, batchCode })
+      .populate('issuedTo', 'firstName lastName')
+      .populate('issuedBy', 'firstName lastName role')
+      .populate('warehouseId', 'name')
+      .sort({ issuedAt: 1 })
+      .lean();
+
+    if (rows.length === 0) return notFound(res, 'Batch not found');
+
+    const first = rows[0];
+    const items = rows.map((r) => ({
+      _id: r._id,
+      name: r.materialSnapshot?.name || '—',
+      quantity: r.quantity,
+      unit: r.materialSnapshot?.unit || '',
+      status: r.status,
+      transferredToBlock: r.transferredToBlock || null,
+    }));
+
+    return success(res, {
+      batchCode,
+      issuedAt: first.issuedAt,
+      usta: first.issuedTo || null,
+      issuedBy: first.issuedBy || null,
+      warehouse: first.warehouseId || null,
+      totalItems: items.length,
+      items,
+    });
   } catch (err) { next(err); }
 });
 
@@ -312,8 +485,13 @@ router.get('/reference', async (req, res, next) => {
         .populate('assignedBlocks', 'name code blockName qrCode')
         .sort({ firstName: 1 })
         .lean(),
-      Equipment.find({ tenantId: req.tenantId, isActive: true, status: 'available' })
-        .select('name type brand model plateNumber')
+      Equipment.find({
+        tenantId: req.tenantId,
+        isActive: true,
+        status: 'available',
+        category: CATEGORIES.TOOL,
+      })
+        .select('name category type brand model plateNumber')
         .sort({ name: 1 })
         .lean(),
       Warehouse.find({ tenantId: req.tenantId, isActive: true })

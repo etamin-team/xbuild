@@ -6,6 +6,7 @@ import { Button } from '../../components/common/Button';
 import { LoadingOverlay } from '../../components/common/Spinner';
 import { EmptyState } from '../../components/common/EmptyState';
 import { formatDateTime } from '../../utils/format';
+import { formatEquipmentType, EQUIPMENT_CATEGORIES } from '../../constants/equipment';
 
 export default function UstaEquipment() {
   const { data: records = [], isLoading } = useQuery({
@@ -66,7 +67,7 @@ export default function UstaEquipment() {
                 <div className="flex items-center gap-3 mt-1 text-xs text-slate-500 flex-wrap">
                   {r.equipmentSnapshot?.type && (
                     <span className="px-1.5 py-0.5 bg-slate-100 rounded text-[10px] font-medium">
-                      {r.equipmentSnapshot.type}
+                      {formatEquipmentType(r.equipmentSnapshot.type, r.equipmentSnapshot.category || EQUIPMENT_CATEGORIES.TOOL)}
                     </span>
                   )}
                   {r.equipmentSnapshot?.brand && <span>{r.equipmentSnapshot.brand}</span>}

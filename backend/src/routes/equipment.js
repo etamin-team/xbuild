@@ -2,16 +2,22 @@ const express = require('express');
 const router = express.Router();
 const { authenticate } = require('../middleware/auth');
 const Equipment = require('../models/Equipment');
+const { CATEGORIES, categoryForType } = require('../constants/equipment');
 const { success, created, paginated, notFound } = require('../utils/response');
 
 router.use(authenticate);
 
 router.get('/', async (req, res, next) => {
   try {
-    const { page = 1, limit = 50, projectId, status } = req.query;
+    const { page = 1, limit = 50, projectId, status, category } = req.query;
     const filter = { tenantId: req.tenantId, isActive: true };
     if (projectId) filter.assignedProject = projectId;
     if (status) filter.status = status;
+    if (category === CATEGORIES.VEHICLE) {
+      filter.$or = [{ category: CATEGORIES.VEHICLE }, { category: { $exists: false } }];
+    } else if (category === CATEGORIES.TOOL) {
+      filter.category = CATEGORIES.TOOL;
+    }
     const [data, total] = await Promise.all([
       Equipment.find(filter).populate('assignedProject', 'name').sort({ name: 1 }).skip((page - 1) * limit).limit(Number(limit)),
       Equipment.countDocuments(filter),
@@ -22,7 +28,14 @@ router.get('/', async (req, res, next) => {
 
 router.post('/', async (req, res, next) => {
   try {
-    const eq = new Equipment({ ...req.body, tenantId: req.tenantId, createdBy: req.user._id });
+    const body = { ...req.body };
+    if (!body.category && body.type) {
+      body.category = categoryForType(body.type);
+    }
+    if (!body.category) {
+      body.category = CATEGORIES.VEHICLE;
+    }
+    const eq = new Equipment({ ...body, tenantId: req.tenantId, createdBy: req.user._id });
     await eq.save();
     return created(res, eq);
   } catch (err) { next(err); }
@@ -38,7 +51,11 @@ router.get('/:id', async (req, res, next) => {
 
 router.put('/:id', async (req, res, next) => {
   try {
-    const eq = await Equipment.findOneAndUpdate({ _id: req.params.id, tenantId: req.tenantId }, req.body, { new: true });
+    const body = { ...req.body };
+    if (body.type) {
+      body.category = categoryForType(body.type);
+    }
+    const eq = await Equipment.findOneAndUpdate({ _id: req.params.id, tenantId: req.tenantId }, body, { new: true });
     if (!eq) return notFound(res);
     return success(res, eq, 'Updated');
   } catch (err) { next(err); }

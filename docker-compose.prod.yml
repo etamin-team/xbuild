@@ -1,10 +1,10 @@
 # Production overrides — use: docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build
 services:
   mongodb:
-    ports: []  # never expose MongoDB publicly
+    ports: !reset []
 
   backend:
-    ports: []  # API only via frontend nginx proxy
+    ports: !reset []
     environment:
       NODE_ENV: production
       FRONTEND_URL: ${FRONTEND_URL:-https://xbuild.uz}
@@ -14,7 +14,7 @@ services:
       JWT_REFRESH_SECRET: ${JWT_REFRESH_SECRET:?JWT_REFRESH_SECRET required}
 
   frontend:
-    ports: []  # served via Caddy
+    ports: !reset []
 
   caddy:
     image: caddy:2-alpine

@@ -4,8 +4,8 @@ import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import {
-  Plus, Truck, Pencil, Trash2, Search, User, Wrench, Boxes,
-  CheckCircle2, Filter, ChevronDown,
+  Plus, Pencil, Trash2, Search, User, Wrench, Boxes,
+  CheckCircle2,
 } from 'lucide-react';
 import api from '../../api';
 import { PageWrapper } from '../../components/layout/PageWrapper';
@@ -14,41 +14,25 @@ import { Modal } from '../../components/common/Modal';
 import { LoadingOverlay } from '../../components/common/Spinner';
 import { EmptyState } from '../../components/common/EmptyState';
 import { Combobox } from '../../components/common/Combobox';
-import { SumInput } from '../../components/common/SumInput';
 import { useNotify } from '../../hooks/useNotify';
 import { useConfirm } from '../../hooks/useConfirm';
 import { useAuthStore } from '../../store/authStore';
-import { formatCurrency, formatDateTime } from '../../utils/format';
+import { formatDateTime } from '../../utils/format';
 import { cn } from '../../utils/cn';
+import {
+  EQUIPMENT_CATEGORIES,
+  TOOL_TYPES,
+  TOOL_TYPE_LABELS,
+  STATUS_OPTIONS,
+  STATUS_COLORS,
+  STATUS_LABELS,
+  formatEquipmentType,
+} from '../../constants/equipment';
 
 const TABS = [
-  { id: 'catalog', label: 'Техника рўйхати', icon: Truck },
-  { id: 'custody', label: 'Кимда қайси',    icon: User },
+  { id: 'catalog', label: 'Ускуналар рўйхати', icon: Wrench },
+  { id: 'custody', label: 'Кимда қайси',         icon: User },
 ];
-
-const EQ_TYPES = [
-  'excavator', 'crane', 'bulldozer', 'concrete_mixer',
-  'dump_truck', 'forklift', 'generator', 'compressor', 'other',
-];
-const EQ_LABELS = {
-  excavator: 'Экскаватор', crane: 'Кран', bulldozer: 'Бульдозер',
-  concrete_mixer: 'Бетономешалка', dump_truck: 'Самосвал', forklift: 'Погрузчик',
-  generator: 'Генератор', compressor: 'Компрессор', other: 'Бошқа',
-};
-
-const STATUS_OPTIONS = [
-  { value: 'available',   label: 'Бўш' },
-  { value: 'in_use',      label: 'Ишда' },
-  { value: 'maintenance', label: 'ТО / Таъмир' },
-  { value: 'broken',      label: 'Бузилган' },
-];
-const statusColors = {
-  available: 'badge-green', in_use: 'badge-blue',
-  maintenance: 'badge-yellow', broken: 'badge-red',
-};
-const statusLabels = {
-  available: 'Бўш', in_use: 'Ишда', maintenance: 'ТО', broken: 'Бузилган',
-};
 
 const optionalNumber = (min, max) =>
   z.preprocess(
@@ -68,7 +52,6 @@ const schema = z.object({
   model:       z.string().optional(),
   plateNumber: z.string().optional(),
   year:        optionalNumber(1990, 2030),
-  hourlyRate:  optionalNumber(0),
   status:      z.string().optional(),
 });
 
@@ -79,8 +62,8 @@ export default function OmborEquipment() {
 
   // Equipment list (used by both tabs for stats / cross-ref)
   const { data: equipment = [], isLoading: eqLoading } = useQuery({
-    queryKey: ['ombor-equipment'],
-    queryFn: () => api.get('/equipment?limit=200'),
+    queryKey: ['ombor-equipment', EQUIPMENT_CATEGORIES.TOOL],
+    queryFn: () => api.get(`/equipment?limit=200&category=${EQUIPMENT_CATEGORIES.TOOL}`),
     select: (r) => r?.data || [],
   });
 
@@ -92,6 +75,13 @@ export default function OmborEquipment() {
     staleTime: 30_000,
   });
 
+  const toolCustody = useMemo(
+    () => (ref.activeEquipmentCustody || []).filter(
+      (c) => !c.equipmentSnapshot?.category || c.equipmentSnapshot.category === EQUIPMENT_CATEGORIES.TOOL,
+    ),
+    [ref.activeEquipmentCustody],
+  );
+
   const stats = useMemo(() => {
     const total = equipment.length;
     const inUse  = equipment.filter((e) => e.status === 'in_use').length;
@@ -102,15 +92,15 @@ export default function OmborEquipment() {
 
   return (
     <PageWrapper
-      title="Омбор техникаси"
-      subtitle="Қурилиш техникаси ҳисоби ва усталарга бириктирилгани"
+      title="Ускуналар"
+      subtitle="Усталар учун дрель, болгарка ва бошқа қўл uskunlari"
     >
       {/* Stats */}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mb-5">
-        <StatCard icon={Boxes}       label="Жами"        value={stats.total} tone="slate" />
-        <StatCard icon={CheckCircle2} label="Бўш"        value={stats.free}   tone="emerald" />
-        <StatCard icon={Wrench}      label="Ишда"        value={stats.inUse}  tone="blue" />
-        <StatCard icon={Truck}       label="ТО / Бузилган" value={stats.broken} tone="amber" />
+        <StatCard icon={Boxes}       label="Жами uskuna"   value={stats.total} tone="slate" />
+        <StatCard icon={CheckCircle2} label="Бўш"          value={stats.free}   tone="emerald" />
+        <StatCard icon={Wrench}      label="Устада"        value={stats.inUse}  tone="blue" />
+        <StatCard icon={Wrench}      label="ТО / Бузилган" value={stats.broken} tone="amber" />
       </div>
 
       {/* Tabs */}
@@ -138,14 +128,14 @@ export default function OmborEquipment() {
         <CatalogTab
           equipment={equipment}
           isLoading={eqLoading}
-          activeCustody={ref.activeEquipmentCustody || []}
+          activeCustody={toolCustody}
           canManage={canManage}
         />
       )}
       {tab === 'custody' && (
         <CustodyTab
           ustases={ref.ustas || []}
-          activeCustody={ref.activeEquipmentCustody || []}
+          activeCustody={toolCustody}
         />
       )}
     </PageWrapper>
@@ -220,11 +210,12 @@ function CatalogTab({ equipment, isLoading, activeCustody, canManage }) {
   const saveMut = useMutation({
     mutationFn: (payload) => editing?._id
       ? api.put(`/equipment/${editing._id}`, payload)
-      : api.post('/equipment', payload),
+      : api.post('/equipment', { ...payload, category: EQUIPMENT_CATEGORIES.TOOL }),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['ombor-equipment'] });
       qc.invalidateQueries({ queryKey: ['equipment'] });
-      notify.success(editing ? 'Техника янгиланди' : 'Техника қўшилди');
+      qc.invalidateQueries({ queryKey: ['custody-reference'] });
+      notify.success(editing ? 'Ускуна янгиланди' : 'Ускуна қўшилди');
       closeModal();
     },
     onError: (e) => notify.error(e?.message || 'Сақлашда хато'),
@@ -235,14 +226,14 @@ function CatalogTab({ equipment, isLoading, activeCustody, canManage }) {
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['ombor-equipment'] });
       qc.invalidateQueries({ queryKey: ['equipment'] });
-      notify.success('Техника ўчирилди');
+      notify.success('Ускуна ўчирилди');
     },
     onError: (e) => notify.error(e?.message || 'Ўчиришда хато'),
   });
 
   const openCreate = () => {
     setEditing(null);
-    reset({ name: '', type: '', brand: '', model: '', plateNumber: '', year: '', hourlyRate: '', status: 'available' });
+    reset({ name: '', type: '', brand: '', model: '', plateNumber: '', year: '', status: 'available' });
     setShowModal(true);
   };
   const openEdit = (eq) => {
@@ -254,7 +245,6 @@ function CatalogTab({ equipment, isLoading, activeCustody, canManage }) {
       model: eq.model || '',
       plateNumber: eq.plateNumber || '',
       year: eq.year ?? '',
-      hourlyRate: eq.hourlyRate ?? '',
       status: eq.status || 'available',
     });
     setShowModal(true);
@@ -271,7 +261,7 @@ function CatalogTab({ equipment, isLoading, activeCustody, canManage }) {
           <input
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Ном, бренд, модель ёки давлат рақами бўйича қидириш..."
+            placeholder="Ном, бренд, модель ёки инвентар рақами бўйича қидириш..."
             className="w-full pl-9 pr-3 py-2 text-sm rounded-lg border border-slate-200 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent placeholder:text-slate-400"
           />
         </div>
@@ -290,7 +280,7 @@ function CatalogTab({ equipment, isLoading, activeCustody, canManage }) {
           <Combobox
             value={typeFilter}
             onChange={setTypeFilter}
-            options={EQ_TYPES.map((t) => ({ value: t, label: EQ_LABELS[t] }))}
+            options={TOOL_TYPES.map((t) => ({ value: t, label: TOOL_TYPE_LABELS[t] }))}
             optionId={(o) => o.value}
             optionLabel={(o) => o.label}
             placeholder="Барча турлар"
@@ -305,14 +295,14 @@ function CatalogTab({ equipment, isLoading, activeCustody, canManage }) {
       </div>
 
       {/* Table */}
-      {isLoading ? <LoadingOverlay text="Техника юкланмоқда..." /> : (
+      {isLoading ? <LoadingOverlay text="Ускунalar yuklanmoqda..." /> : (
         filtered.length === 0 ? (
           <EmptyState
-            icon={Truck}
-            title={equipment.length === 0 ? 'Техника йўқ' : 'Мос техника топилмади'}
+            icon={Wrench}
+            title={equipment.length === 0 ? 'Ускуна йўқ' : 'Мос uskuna topilmadi'}
             description={
               equipment.length === 0
-                ? 'Биринчи техникани қўшиб бошланг'
+                ? 'Birinchi uskunani qo\'shib boshlang'
                 : 'Филтр ёки қидирув сўзини ўзгартириб кўринг'
             }
             action={canManage && equipment.length === 0 ? <Button size="sm" onClick={openCreate}>Қўшиш</Button> : null}
@@ -322,7 +312,7 @@ function CatalogTab({ equipment, isLoading, activeCustody, canManage }) {
             <table className="table">
               <thead>
                 <tr>
-                  {['Техника', 'Тури', 'Давлат рақами', 'Йили', 'Соатбай нарх', 'Ҳолати', 'Кимда', canManage ? 'Амал' : ''].filter(Boolean).map((h) => <th key={h}>{h}</th>)}
+                  {['Ускуна', 'Тури', 'Инвентар №', 'Йили', 'Ҳолати', 'Кимда', canManage ? 'Амал' : ''].filter(Boolean).map((h) => <th key={h}>{h}</th>)}
                 </tr>
               </thead>
               <tbody>
@@ -336,20 +326,12 @@ function CatalogTab({ equipment, isLoading, activeCustody, canManage }) {
                           <p className="text-xs text-slate-400">{[eq.brand, eq.model].filter(Boolean).join(' · ')}</p>
                         )}
                       </td>
-                      <td><span className="badge badge-purple">{EQ_LABELS[eq.type] || eq.type}</span></td>
+                      <td><span className="badge badge-purple">{formatEquipmentType(eq.type, EQUIPMENT_CATEGORIES.TOOL)}</span></td>
                       <td className="font-mono text-sm text-slate-600">{eq.plateNumber || '—'}</td>
                       <td className="text-slate-500 text-sm">{eq.year || '—'}</td>
-                      <td className="text-sm">
-                        {eq.hourlyRate ? (
-                          <>
-                            {formatCurrency(eq.hourlyRate)}
-                            <span className="text-xs text-slate-400 ml-1">/соат</span>
-                          </>
-                        ) : <span className="text-slate-300">—</span>}
-                      </td>
                       <td>
-                        <span className={cn('badge', statusColors[eq.status] || 'badge-gray')}>
-                          {statusLabels[eq.status] || eq.status}
+                        <span className={cn('badge', STATUS_COLORS[eq.status] || 'badge-gray')}>
+                          {STATUS_LABELS[eq.status] || eq.status}
                         </span>
                       </td>
                       <td>
@@ -378,7 +360,7 @@ function CatalogTab({ equipment, isLoading, activeCustody, canManage }) {
                               title="Ўчириш"
                               onClick={async () => {
                                 const ok = await confirm({
-                                  title: 'Техникани ўчириш',
+                                  title: 'Uskunani o\'chirish',
                                   message: `"${eq.name}" тизимдан бутунлай ўчирилади. Бу амални қайтариб бўлмайди.`,
                                   confirmText: 'Ҳа, ўчириш',
                                   variant: 'danger',
@@ -405,7 +387,7 @@ function CatalogTab({ equipment, isLoading, activeCustody, canManage }) {
       <Modal
         isOpen={showModal}
         onClose={closeModal}
-        title={editing ? 'Техникани таҳрирлаш' : 'Янги техника'}
+        title={editing ? 'Ускунani tahrirlash' : 'Yangi uskuna'}
         footer={(
           <>
             <Button variant="secondary" onClick={closeModal}>Бекор қилиш</Button>
@@ -419,7 +401,7 @@ function CatalogTab({ equipment, isLoading, activeCustody, canManage }) {
             <input
               {...register('name')}
               className={cn('input', errors.name && 'border-red-400')}
-              placeholder="Komatsu PC200"
+              placeholder="Bosch GSB 13 RE"
             />
             {errors.name && <p className="form-error">{errors.name.message}</p>}
           </div>
@@ -428,7 +410,7 @@ function CatalogTab({ equipment, isLoading, activeCustody, canManage }) {
             <label className="label">Тури *</label>
             <select {...register('type')} className={cn('input', errors.type && 'border-red-400')}>
               <option value="">— Танланг —</option>
-              {EQ_TYPES.map((t) => <option key={t} value={t}>{EQ_LABELS[t]}</option>)}
+              {TOOL_TYPES.map((t) => <option key={t} value={t}>{TOOL_TYPE_LABELS[t]}</option>)}
             </select>
             {errors.type && <p className="form-error">{errors.type.message}</p>}
           </div>
@@ -441,16 +423,16 @@ function CatalogTab({ equipment, isLoading, activeCustody, canManage }) {
 
           <div>
             <label className="label">Брэнд</label>
-            <input {...register('brand')} className="input" placeholder="Komatsu" />
+            <input {...register('brand')} className="input" placeholder="Bosch" />
           </div>
           <div>
             <label className="label">Модел</label>
-            <input {...register('model')} className="input" placeholder="PC200-8" />
+            <input {...register('model')} className="input" placeholder="GSB 13 RE" />
           </div>
 
           <div>
-            <label className="label">Давлат рақами</label>
-            <input {...register('plateNumber')} className="input" placeholder="01 A 123 AA" />
+            <label className="label">Инвентар / серия №</label>
+            <input {...register('plateNumber')} className="input" placeholder="OM-0042" />
           </div>
           <div>
             <label className="label">Йили</label>
@@ -460,20 +442,9 @@ function CatalogTab({ equipment, isLoading, activeCustody, canManage }) {
               min="1990"
               max="2030"
               className={cn('input', errors.year && 'border-red-400')}
-              placeholder="2020"
+              placeholder="2024"
             />
             {errors.year && <p className="form-error">{errors.year.message}</p>}
-          </div>
-
-          <div className="col-span-2">
-            <label className="label">Соатбай нарх (so'm)</label>
-            <SumInput
-              value={watch('hourlyRate') ?? ''}
-              onChange={(raw) => setValue('hourlyRate', raw === '' ? undefined : raw, { shouldValidate: true })}
-              placeholder="500 000"
-              className="input"
-            />
-            {errors.hourlyRate && <p className="form-error">{errors.hourlyRate.message}</p>}
           </div>
         </div>
       </Modal>
@@ -508,7 +479,7 @@ function CustodyTab({ ustases, activeCustody }) {
         return {
           id: u._id,
           label: `${u.firstName} ${u.lastName}`,
-          sub: `${items.length} та техника`,
+          sub: `${items.length} ta uskuna`,
         };
       });
   }, [ustases, byUsta]);
@@ -530,11 +501,11 @@ function CustodyTab({ ustases, activeCustody }) {
         <div className="flex items-center gap-3 text-xs text-slate-500">
           <div className="flex items-center gap-1.5">
             <User size={13} className="text-slate-400" />
-            <span><strong className="text-slate-800">{ustasesWithEquipment}</strong> устада техника бор</span>
+            <span><strong className="text-slate-800">{ustasesWithEquipment}</strong> ustada uskuna bor</span>
           </div>
           <div className="w-px h-4 bg-slate-200" />
           <div className="flex items-center gap-1.5">
-            <Truck size={13} className="text-slate-400" />
+            <Wrench size={13} className="text-slate-400" />
             <span>Жами <strong className="text-slate-800">{totalActive}</strong> та фаол бириктириш</span>
           </div>
         </div>
@@ -548,7 +519,7 @@ function CustodyTab({ ustases, activeCustody }) {
             optionSubLabel={(o) => o.sub}
             placeholder="Барча усталар"
             searchPlaceholder="Устани қидириш..."
-            emptyMessage="Техникаси бор уста топилмади"
+            emptyMessage="Uskunasi bor usta topilmadi"
           />
         </div>
       </div>
@@ -556,8 +527,8 @@ function CustodyTab({ ustases, activeCustody }) {
       {totalActive === 0 ? (
         <EmptyState
           icon={User}
-          title="Ҳозирча ҳеч кимда техника йўқ"
-          description="Усталарга техника чиқарилганда шу ерда кўринади"
+          title="Hozircha hech kimda uskuna yo'q"
+          description="Ustalarga uskuna chiqarilganda shu yerda ko'rinadi"
         />
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
@@ -577,7 +548,7 @@ function CustodyTab({ ustases, activeCustody }) {
                         {usta.firstName} {usta.lastName}
                       </p>
                       <p className="text-xs text-slate-500">
-                        {items.length} та техника
+                        {items.length} ta uskuna
                         {usta.assignedBlocks?.length ? ` · ${usta.assignedBlocks.length} блок` : ''}
                       </p>
                     </div>
@@ -587,7 +558,7 @@ function CustodyTab({ ustases, activeCustody }) {
                   {items.map((c) => (
                     <li key={c._id} className="px-4 py-3 flex items-start gap-3">
                       <div className="w-9 h-9 rounded-lg bg-amber-50 text-amber-700 flex items-center justify-center shrink-0">
-                        <Truck size={15} />
+                        <Wrench size={15} />
                       </div>
                       <div className="min-w-0 flex-1">
                         <p className="font-medium text-slate-900 text-sm">

@@ -15,17 +15,15 @@ import { useNotify } from '../../hooks/useNotify';
 import { useAuthStore } from '../../store/authStore';
 import { useConfirm } from '../../hooks/useConfirm';
 import { SumInput } from '../../components/common/SumInput';
-
-const EQ_TYPES = ['excavator','crane','bulldozer','concrete_mixer','dump_truck','forklift','generator','compressor','other'];
-const EQ_LABELS = { excavator:'Экскаватор', crane:'Кран', bulldozer:'Бульдозер', concrete_mixer:'Бетономешалка', dump_truck:'Самосвал', forklift:'Погрузчик', generator:'Генератор', compressor:'Компрессор', other:'Бошқа' };
-const STATUS_OPTIONS = [
-  { value: 'available', label: 'Бўш' },
-  { value: 'in_use',    label: 'Ишда' },
-  { value: 'maintenance', label: 'ТО / Таъмир' },
-  { value: 'broken',    label: 'Бузилган' },
-];
-const statusColors = { available:'badge-green', in_use:'badge-blue', maintenance:'badge-yellow', broken:'badge-red' };
-const statusLabels = { available:'Бўш', in_use:'Ишда', maintenance:'ТО', broken:'Бузилган' };
+import {
+  EQUIPMENT_CATEGORIES,
+  VEHICLE_TYPES,
+  VEHICLE_TYPE_LABELS,
+  STATUS_OPTIONS,
+  STATUS_COLORS,
+  STATUS_LABELS,
+  formatEquipmentType,
+} from '../../constants/equipment';
 
 const schema = z.object({
   name:        z.string().min(2, 'Номини киритинг'),
@@ -49,8 +47,8 @@ export default function Equipment() {
   const [editingEq, setEditingEq] = useState(null);
 
   const { data, isLoading } = useQuery({
-    queryKey: ['equipment'],
-    queryFn: () => api.get('/equipment?limit=100'),
+    queryKey: ['equipment', EQUIPMENT_CATEGORIES.VEHICLE],
+    queryFn: () => api.get(`/equipment?limit=100&category=${EQUIPMENT_CATEGORIES.VEHICLE}`),
     select: r => r.data,
   });
 
@@ -61,10 +59,10 @@ export default function Equipment() {
   const saveMut = useMutation({
     mutationFn: payload => editingEq?._id
       ? api.put(`/equipment/${editingEq._id}`, payload)
-      : api.post('/equipment', payload),
+      : api.post('/equipment', { ...payload, category: EQUIPMENT_CATEGORIES.VEHICLE }),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['equipment'] });
-      notify.success(editingEq ? 'Техника янгиланди' : 'Техника қўшилди');
+      notify.success(editingEq ? 'Авто техника янгиланди' : 'Авто техника қўшилди');
       closeModal();
     },
     onError: e => notify.error(e.message || 'Сақлашда хато'),
@@ -74,7 +72,7 @@ export default function Equipment() {
     mutationFn: id => api.delete(`/equipment/${id}`),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['equipment'] });
-      notify.success('Техника ўчирилди');
+      notify.success('Авто техника ўчирилди');
     },
     onError: e => notify.error(e.message || 'Ўчиришда хато'),
   });
@@ -104,18 +102,18 @@ export default function Equipment() {
   const onSubmit = handleSubmit(data => saveMut.mutate(data));
 
   return (
-    <PageWrapper title="Техника" subtitle="Қурилиш техникаси ва транспорт"
-      actions={canManage ? <Button icon={<Plus size={15} />} onClick={openCreate}>Техника қўшиш</Button> : null}
+    <PageWrapper title="Авто техника" subtitle="Экскаватор, кран, самосвал ва бошқа қурилиш техникаси"
+      actions={canManage ? <Button icon={<Plus size={15} />} onClick={openCreate}>Авто техника қўшиш</Button> : null}
     >
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 mb-4">
-        <div className="card p-4"><p className="text-xs text-slate-500 mb-1">Жами техника</p><p className="text-2xl font-bold text-slate-900">{data?.length || 0}</p></div>
+        <div className="card p-4"><p className="text-xs text-slate-500 mb-1">Жами авто техника</p><p className="text-2xl font-bold text-slate-900">{data?.length || 0}</p></div>
         <div className="card p-4"><p className="text-xs text-slate-500 mb-1">Ишда</p><p className="text-2xl font-bold text-blue-600">{data?.filter(e => e.status === 'in_use')?.length || 0}</p></div>
         <div className="card p-4"><p className="text-xs text-slate-500 mb-1">Бўш</p><p className="text-2xl font-bold text-emerald-600">{data?.filter(e => e.status === 'available')?.length || 0}</p></div>
         <div className="card p-4"><p className="text-xs text-slate-500 mb-1">ТО/Таъмир</p><p className="text-2xl font-bold text-amber-600">{data?.filter(e => ['maintenance','broken'].includes(e.status))?.length || 0}</p></div>
       </div>
 
       {isLoading ? <LoadingOverlay /> : !data?.length ? (
-        <EmptyState icon={Truck} title="Техника топилмади"
+        <EmptyState icon={Truck} title="Авто техника топилмади"
           action={canManage ? <Button size="sm" onClick={openCreate}>Қўшиш</Button> : null}
         />
       ) : (
@@ -123,7 +121,7 @@ export default function Equipment() {
           <table className="table">
             <thead>
               <tr>
-                {['Техника','Тури','Давлат рақами','Йили','Соатбай нарх','Ҳолат','Қўшилган', canManage ? 'Амал' : ''].map(h => h && <th key={h}>{h}</th>)}
+                {['Авто техника','Тури','Давлат рақами','Йили','Соатбай нарх','Ҳолат','Қўшилган', canManage ? 'Амал' : ''].map(h => h && <th key={h}>{h}</th>)}
               </tr>
             </thead>
             <tbody>
@@ -133,11 +131,11 @@ export default function Equipment() {
                     <p className="font-semibold text-slate-900">{eq.name}</p>
                     {eq.brand && <p className="text-xs text-slate-400">{eq.brand} {eq.model}</p>}
                   </td>
-                  <td><span className="badge badge-purple">{EQ_LABELS[eq.type] || eq.type}</span></td>
+                  <td><span className="badge badge-purple">{formatEquipmentType(eq.type, EQUIPMENT_CATEGORIES.VEHICLE)}</span></td>
                   <td className="font-mono text-sm text-slate-600">{eq.plateNumber || '—'}</td>
                   <td className="text-slate-500 text-sm">{eq.year || '—'}</td>
                   <td className="text-sm">{formatCurrency(eq.hourlyRate)}<span className="text-xs text-slate-400">/соат</span></td>
-                  <td><span className={`badge ${statusColors[eq.status] || 'badge-gray'}`}>{statusLabels[eq.status] || eq.status}</span></td>
+                  <td><span className={`badge ${STATUS_COLORS[eq.status] || 'badge-gray'}`}>{STATUS_LABELS[eq.status] || eq.status}</span></td>
                   <td className="text-slate-400 text-xs">{formatDate(eq.createdAt)}</td>
                   {canManage && (
                     <td>
@@ -167,7 +165,7 @@ export default function Equipment() {
       <Modal
         isOpen={showModal}
         onClose={closeModal}
-        title={editingEq ? 'Техникани таҳрирлаш' : 'Янги техника'}
+        title={editingEq ? 'Авто техникани таҳрирлаш' : 'Янги авто техника'}
         footer={(
           <>
             <Button variant="secondary" onClick={closeModal}>Бекор қилиш</Button>
@@ -185,7 +183,7 @@ export default function Equipment() {
             <label className="label">Тури *</label>
             <select {...register('type')} className={`input ${errors.type ? 'border-red-400' : ''}`}>
               <option value="">— Танланг —</option>
-              {EQ_TYPES.map(t => <option key={t} value={t}>{EQ_LABELS[t]}</option>)}
+              {VEHICLE_TYPES.map(t => <option key={t} value={t}>{VEHICLE_TYPE_LABELS[t]}</option>)}
             </select>
             {errors.type && <p className="form-error">{errors.type.message}</p>}
           </div>

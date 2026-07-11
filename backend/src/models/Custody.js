@@ -5,6 +5,8 @@ const custodySchema = new mongoose.Schema({
   itemType:     { type: String, enum: ['material', 'equipment'], required: true },
   itemId:       { type: mongoose.Schema.Types.ObjectId, required: true },
 
+  batchCode:    { type: String, index: true },
+
   quantity:     { type: Number, required: true, min: 0, default: 1 },
   warehouseId:  { type: mongoose.Schema.Types.ObjectId, ref: 'Warehouse' },
 

@@ -7,6 +7,12 @@ const { createMaterialNotifications } = require('../utils/materialNotifications'
 
 router.use(authenticate);
 
+// Build a stable, human-scannable code from a material's ObjectId.
+function barcodeForId(id) {
+  const tail = String(id).slice(-8);
+  return `MAT-${parseInt(tail, 16).toString(36).toUpperCase().padStart(6, '0')}`;
+}
+
 router.get('/', checkPermission('materials', 'view'), async (req, res, next) => {
   try {
     const { page = 1, limit = 50, category, search, warehouseId } = req.query;
@@ -38,6 +44,7 @@ router.post('/', checkPermission('materials', 'create'), async (req, res, next) 
       tenantId: req.tenantId,
       createdBy: req.user._id,
     });
+    if (!material.barcode) material.barcode = barcodeForId(material._id);
     await material.save();
 
     await createMaterialNotifications({
@@ -51,10 +58,36 @@ router.post('/', checkPermission('materials', 'create'), async (req, res, next) 
   } catch (err) { next(err); }
 });
 
+// Scan-to-select: resolve a scanned code (barcode, sku, or _id) to a material.
+router.get('/lookup', checkPermission('materials', 'view'), async (req, res, next) => {
+  try {
+    const raw = String(req.query.code || '').trim();
+    if (!raw) return error(res, 'code is required', 400);
+    const code = raw.toUpperCase();
+
+    const or = [{ barcode: code }, { sku: raw }, { sku: code }];
+    if (/^[0-9a-fA-F]{24}$/.test(raw)) or.push({ _id: raw });
+
+    let material = await Material.findOne({ tenantId: req.tenantId, isActive: true, $or: or });
+
+    // Backfill a barcode if this material never had one (older records).
+    if (material && !material.barcode) {
+      material.barcode = barcodeForId(material._id);
+      await material.save();
+    }
+    if (!material) return notFound(res, 'Material not found');
+    return success(res, material);
+  } catch (err) { next(err); }
+});
+
 router.get('/:id', checkPermission('materials', 'view'), async (req, res, next) => {
   try {
     const material = await Material.findOne({ _id: req.params.id, tenantId: req.tenantId });
     if (!material) return notFound(res);
+    if (!material.barcode) {
+      material.barcode = barcodeForId(material._id);
+      await material.save();
+    }
     return success(res, material);
   } catch (err) { next(err); }
 });

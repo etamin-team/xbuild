@@ -4,7 +4,7 @@ import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import toast from 'react-hot-toast';
-import { Plus, Package, AlertTriangle, Pencil } from 'lucide-react';
+import { Plus, Package, AlertTriangle, Pencil, QrCode, Printer } from 'lucide-react';
 import api from '../../api';
 import { PageWrapper } from '../../components/layout/PageWrapper';
 import { Button } from '../../components/common/Button';
@@ -14,6 +14,20 @@ import { EmptyState } from '../../components/common/EmptyState';
 import { formatCurrency, formatNumber } from '../../utils/format';
 import { useAuthStore } from '../../store/authStore';
 import { SumInput } from '../../components/common/SumInput';
+import { useLabelPrint } from '../../components/common/LabelPrint';
+
+function materialLabel(item) {
+  return {
+    qrValue: item.barcode || item.sku || item._id,
+    code: item.barcode || item.sku || '',
+    title: item.name,
+    lines: [
+      item.sku ? `SKU: ${item.sku}` : null,
+      [item.brand, item.manufacturer].filter(Boolean).join(' · ') || null,
+      item.unit ? `Ўлчов: ${item.unit}` : null,
+    ].filter(Boolean),
+  };
+}
 
 const schema = z.object({
   name: z.string().min(2, 'Материал номи мажбурий'),
@@ -50,6 +64,8 @@ export default function Materials() {
   const [showModal, setShowModal] = useState(false);
   const [search, setSearch] = useState('');
   const [editingMaterial, setEditingMaterial] = useState(null);
+  const [selected, setSelected] = useState(() => new Set());
+  const { printLabels, labelPrinterNode } = useLabelPrint();
   const tableHeaders = canManageMaterials
     ? ['Материал', 'SKU', 'Категория', 'Ўлчов', 'Ишлаб чиқарувчи', 'Марка', 'Қолдиқ', 'Мин. захира', 'Нарх', 'Жами', 'Амал']
     : ['Материал', 'SKU', 'Категория', 'Ўлчов', 'Ишлаб чиқарувчи', 'Марка', 'Қолдиқ', 'Мин. захира', 'Нарх', 'Жами'];
@@ -119,15 +135,34 @@ export default function Materials() {
     reset(defaultValues);
   };
 
+  const rows = data || [];
+  const toggleOne = (id) => setSelected((prev) => {
+    const next = new Set(prev);
+    if (next.has(id)) next.delete(id); else next.add(id);
+    return next;
+  });
+  const allSelected = rows.length > 0 && rows.every((m) => selected.has(m._id));
+  const toggleAll = () => setSelected(() => (allSelected ? new Set() : new Set(rows.map((m) => m._id))));
+  const printSelected = () => {
+    const chosen = rows.filter((m) => selected.has(m._id));
+    printLabels(chosen.map(materialLabel));
+  };
+
   return (
     <PageWrapper
       title="Материаллар"
       subtitle="Ишлаб чиқарувчи ва маркаси мажбурий бўлган материаллар рўйхати"
       actions={canManageMaterials ? <Button icon={<Plus size={15} />} onClick={() => setShowModal(true)}>Материал қўшиш</Button> : null}
     >
-      <div className="flex flex-col sm:flex-row gap-3 mb-2">
+      <div className="flex flex-col sm:flex-row gap-3 mb-2 sm:items-center">
         <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Қидириш..." className="input max-w-xs w-full sm:w-auto" />
+        {canManageMaterials && selected.size > 0 && (
+          <Button variant="secondary" size="sm" icon={<Printer size={14} />} onClick={printSelected}>
+            Yorliq chop etish ({selected.size})
+          </Button>
+        )}
       </div>
+      {labelPrinterNode}
 
       {isLoading ? <LoadingOverlay /> : !data?.length ? (
         <EmptyState
@@ -140,6 +175,11 @@ export default function Materials() {
           <table className="table">
             <thead>
               <tr>
+                {canManageMaterials && (
+                  <th className="w-8">
+                    <input type="checkbox" checked={allSelected} onChange={toggleAll} aria-label="Ҳаммаси" />
+                  </th>
+                )}
                 {tableHeaders.map((label) => (
                   <th key={label}>{label}</th>
                 ))}
@@ -150,6 +190,16 @@ export default function Materials() {
                 const isLow = item.currentStock <= item.minStock;
                 return (
                   <tr key={item._id}>
+                    {canManageMaterials && (
+                      <td className="w-8">
+                        <input
+                          type="checkbox"
+                          checked={selected.has(item._id)}
+                          onChange={() => toggleOne(item._id)}
+                          aria-label={`Танлаш: ${item.name}`}
+                        />
+                      </td>
+                    )}
                     <td>
                       <div className="flex items-center gap-2">
                         {isLow && <AlertTriangle size={13} className="text-amber-500" />}
@@ -167,11 +217,18 @@ export default function Materials() {
                     <td className="text-xs font-medium">{formatCurrency(item.currentStock * item.currentCost)}</td>
                     {canManageMaterials && (
                       <td>
-                        <button title="Таҳрирлаш"
-                          onClick={() => { setEditingMaterial(item); setShowModal(true); }}
-                          className="p-2 rounded-lg text-slate-400 hover:text-blue-600 hover:bg-blue-50 transition-colors">
-                          <Pencil size={15} />
-                        </button>
+                        <div className="flex items-center gap-0.5">
+                          <button title="QR yorliq chop etish"
+                            onClick={() => printLabels([materialLabel(item)])}
+                            className="p-2 rounded-lg text-slate-400 hover:text-emerald-600 hover:bg-emerald-50 transition-colors">
+                            <QrCode size={15} />
+                          </button>
+                          <button title="Таҳрирлаш"
+                            onClick={() => { setEditingMaterial(item); setShowModal(true); }}
+                            className="p-2 rounded-lg text-slate-400 hover:text-blue-600 hover:bg-blue-50 transition-colors">
+                            <Pencil size={15} />
+                          </button>
+                        </div>
                       </td>
                     )}
                   </tr>

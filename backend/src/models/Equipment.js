@@ -1,8 +1,10 @@
 const mongoose = require('mongoose');
+const { CATEGORIES, categoryForType } = require('../constants/equipment');
 
 const equipmentSchema = new mongoose.Schema({
   tenantId: { type: mongoose.Schema.Types.ObjectId, ref: 'Tenant', required: true, index: true },
   name: { type: String, required: true },
+  category: { type: String, enum: [CATEGORIES.VEHICLE, CATEGORIES.TOOL], default: CATEGORIES.VEHICLE, index: true },
   type: { type: String },
   brand: { type: String },
   model: { type: String },
@@ -38,5 +40,14 @@ const equipmentSchema = new mongoose.Schema({
   isActive: { type: Boolean, default: true },
   createdBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' }
 }, { timestamps: true });
+
+equipmentSchema.pre('validate', function syncCategory(next) {
+  if (this.type && !this.isModified('category')) {
+    this.category = categoryForType(this.type);
+  } else if (this.type && this.isModified('type')) {
+    this.category = categoryForType(this.type);
+  }
+  next();
+});
 
 module.exports = mongoose.model('Equipment', equipmentSchema);
