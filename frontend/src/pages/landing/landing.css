@@ -39,12 +39,12 @@
 .landing-nav-shell {
   display: flex;
   min-height: var(--landing-nav-height);
-  max-width: var(--landing-content-width);
+  max-width: 78rem;
   align-items: center;
   justify-content: space-between;
-  gap: var(--landing-space-5);
+  gap: var(--landing-space-4);
   margin-inline: auto;
-  padding-inline: var(--landing-page-gutter);
+  padding-inline: clamp(var(--landing-space-5), 3vw, var(--landing-space-8));
 }
 
 .landing-brand {
@@ -97,7 +97,14 @@
 .landing-nav-actions {
   display: flex;
   align-items: center;
-  gap: var(--landing-space-3);
+  gap: var(--landing-space-2);
+}
+
+.landing-nav-actions .landing-button {
+  min-height: 2.25rem;
+  padding: 0 var(--landing-space-4);
+  font-size: var(--landing-font-size-small);
+  font-weight: 550;
 }
 
 .landing-button {
