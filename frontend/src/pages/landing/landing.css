@@ -72,10 +72,6 @@
   fill: currentColor;
 }
 
-.landing-brand-mark-secondary {
-  opacity: 0.7;
-}
-
 .landing-brand-name {
   font-family: "Trebuchet MS", "Arial Rounded MT Bold", sans-serif;
   font-size: 1.125rem;
