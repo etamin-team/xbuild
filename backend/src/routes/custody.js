@@ -47,105 +47,68 @@ router.post('/issue', async (req, res, next) => {
       .select('firstName lastName email role');
     if (!usta) return notFound(res, 'Usta not found');
 
-    let snap = {};
-    let stockBefore = 0;
-    let stockAfter = 0;
-    let unitCost = 0;
-    let warehouseDoc = null;
-
     if (itemType === 'material') {
-      if (!isObjectId(warehouseId)) return error(res, 'warehouseId is required for material', 400);
-      const qty = Number(quantity);
-      if (!Number.isFinite(qty) || qty <= 0) return error(res, 'Quantity must be > 0', 400);
-
-      const material = await Material.findOne({ _id: itemId, tenantId: req.tenantId, isActive: true });
-      if (!material) return notFound(res, 'Material not found');
-
-      const stock = await WarehouseStock.findOne({ tenantId: req.tenantId, warehouseId, materialId: itemId });
-      if (!stock) return notFound(res, 'Stock not found in that warehouse');
-      if (stock.currentStock < qty) {
-        return error(res, `Омборда етарли материал йўқ (мавжуд: ${stock.currentStock})`, 400);
+      // Atomic decrement + movement + custody, with rollback on failure.
+      try {
+        const r = await issueOneMaterial({
+          tenantId: req.tenantId,
+          user: req.user,
+          itemId,
+          quantity,
+          warehouseId,
+          ustaId,
+          notes,
+        });
+        const warehouseDoc = await Warehouse.findById(warehouseId).select('name').lean();
+        return created(res, {
+          custody: r.custody,
+          itemType,
+          item: { _id: itemId, ...r.snap },
+          warehouse: warehouseDoc,
+          usta: { _id: usta._id, firstName: usta.firstName, lastName: usta.lastName },
+        }, 'Чиқарилди');
+      } catch (e) {
+        if (e && e.httpError) return error(res, e.httpError, 400);
+        throw e;
       }
-
-      stockBefore = stock.currentStock;
-      stockAfter = stockBefore - qty;
-      unitCost = stock.currentCost;
-      stock.currentStock = stockAfter;
-      stock.totalIssued += qty;
-      stock.lastMovementAt = new Date();
-      stock.updatedBy = req.user._id;
-      await stock.save();
-
-      snap = {
-        name: stock.name,
-        sku: stock.sku,
-        unit: stock.unit,
-        category: stock.category,
-        brand: stock.brand,
-        manufacturer: stock.manufacturer,
-        unitCost,
-        totalCost: qty * unitCost,
-      };
-
-      warehouseDoc = await Warehouse.findById(warehouseId).select('name').lean();
-
-      await StockMovement.create({
-        tenantId: req.tenantId,
-        materialId: itemId,
-        warehouseId,
-        type: 'issue',
-        quantity: qty,
-        unitCost,
-        totalCost: qty * unitCost,
-        stockBefore,
-        stockAfter,
-        actionLabel: 'Устага чиқариш',
-        actorRole: req.user.role,
-        notes,
-        materialSnapshot: snap,
-        approvedBy: req.user._id,
-        approvedAt: new Date(),
-        createdBy: req.user._id,
-      });
-    } else {
-      // equipment — single unit, no quantity/warehouse
-      if (quantity && Number(quantity) !== 1) {
-        return error(res, 'Equipment is unit-tracked, quantity must be 1', 400);
-      }
-      const eq = await Equipment.findOne({ _id: itemId, tenantId: req.tenantId, isActive: true });
-      if (!eq) return notFound(res, 'Equipment not found');
-      if (!isToolCategory(eq.category)) {
-        return error(res, 'Faqat usta uskunalari ustaga beriladi (avto texnika emas)', 400);
-      }
-      if (eq.status === 'in_use') return error(res, 'Equipment already in use', 400);
-      if (eq.status !== 'available') return error(res, `Equipment not available (status: ${eq.status})`, 400);
-
-      eq.status = 'in_use';
-      await eq.save();
-
-      snap = {
-        name: eq.name,
-        category: eq.category,
-        type: eq.type,
-        brand: eq.brand,
-        model: eq.model,
-        plateNumber: eq.plateNumber,
-        unitCost: 0,
-        totalCost: 0,
-      };
     }
+
+    // equipment — single unit, no quantity/warehouse
+    if (quantity && Number(quantity) !== 1) {
+      return error(res, 'Equipment is unit-tracked, quantity must be 1', 400);
+    }
+    const eq = await Equipment.findOne({ _id: itemId, tenantId: req.tenantId, isActive: true });
+    if (!eq) return notFound(res, 'Equipment not found');
+    if (!isToolCategory(eq.category)) {
+      return error(res, 'Faqat usta uskunalari ustaga beriladi (avto texnika emas)', 400);
+    }
+    if (eq.status === 'in_use') return error(res, 'Equipment already in use', 400);
+    if (eq.status !== 'available') return error(res, `Equipment not available (status: ${eq.status})`, 400);
+
+    eq.status = 'in_use';
+    await eq.save();
+
+    const snap = {
+      name: eq.name,
+      category: eq.category,
+      type: eq.type,
+      brand: eq.brand,
+      model: eq.model,
+      plateNumber: eq.plateNumber,
+      unitCost: 0,
+      totalCost: 0,
+    };
 
     const custody = await Custody.create({
       tenantId: req.tenantId,
       itemType,
       itemId,
-      quantity: itemType === 'material' ? Number(quantity) : 1,
-      warehouseId: itemType === 'material' ? warehouseId : undefined,
+      quantity: 1,
       issuedTo: ustaId,
       issuedBy: req.user._id,
       issuedAt: new Date(),
       status: 'active',
-      ...(itemType === 'material' ? { materialSnapshot: snap } : { equipmentSnapshot: snap }),
+      equipmentSnapshot: snap,
       ...(notes ? { notes } : {}),
     });
 
@@ -153,38 +116,50 @@ router.post('/issue', async (req, res, next) => {
       custody,
       itemType,
       item: { _id: itemId, ...snap },
-      warehouse: warehouseDoc,
+      warehouse: null,
       usta: { _id: usta._id, firstName: usta.firstName, lastName: usta.lastName },
     }, 'Чиқарилди');
   } catch (err) { next(err); }
 });
 
-// Shared material-issue transaction: decrement stock, log movement, create custody.
-// Returns the created custody doc. Throws { httpError } for caller to translate.
+// Reverse a material issue's stock effect (used for batch rollback).
+async function revertStock(stockDocId, qty) {
+  await WarehouseStock.updateOne(
+    { _id: stockDocId },
+    { $inc: { currentStock: qty, totalIssued: -qty } },
+  );
+}
+
+// Shared material-issue step: atomically decrement stock, log movement, create custody.
+// The stock decrement is a single conditional update (decrement only if enough stock),
+// which makes overselling impossible even under concurrent requests.
+// Returns { custody, movementId, stockDocId, qty } so a batch caller can roll back.
+// Throws { httpError } for the caller to translate to a 400.
 async function issueOneMaterial({ tenantId, user, itemId, quantity, warehouseId, ustaId, batchCode, notes }) {
   const qty = Number(quantity);
   if (!isObjectId(itemId)) throw { httpError: 'Valid materialId is required' };
   if (!isObjectId(warehouseId)) throw { httpError: 'warehouseId is required' };
   if (!Number.isFinite(qty) || qty <= 0) throw { httpError: 'Quantity must be > 0' };
 
-  const material = await Material.findOne({ _id: itemId, tenantId, isActive: true });
+  const material = await Material.findOne({ _id: itemId, tenantId, isActive: true }).select('_id name');
   if (!material) throw { httpError: 'Material not found' };
 
-  const stock = await WarehouseStock.findOne({ tenantId, warehouseId, materialId: itemId });
-  if (!stock) throw { httpError: `Омборда "${material.name}" топилмади` };
-  if (stock.currentStock < qty) {
-    throw { httpError: `Омборда етарли "${stock.name}" йўқ (мавжуд: ${stock.currentStock})` };
+  // Atomic conditional decrement — returns the PRE-update doc (new:false).
+  const stock = await WarehouseStock.findOneAndUpdate(
+    { tenantId, warehouseId, materialId: itemId, currentStock: { $gte: qty } },
+    { $inc: { currentStock: -qty, totalIssued: qty }, $set: { lastMovementAt: new Date(), updatedBy: user._id } },
+    { new: false },
+  );
+  if (!stock) {
+    const existing = await WarehouseStock.findOne({ tenantId, warehouseId, materialId: itemId })
+      .select('name currentStock unit');
+    if (!existing) throw { httpError: `Омборда "${material.name}" топилмади` };
+    throw { httpError: `Омборда етарли "${existing.name}" йўқ (мавжуд: ${existing.currentStock} ${existing.unit || ''})` };
   }
 
   const stockBefore = stock.currentStock;
   const stockAfter = stockBefore - qty;
   const unitCost = stock.currentCost;
-  stock.currentStock = stockAfter;
-  stock.totalIssued += qty;
-  stock.lastMovementAt = new Date();
-  stock.updatedBy = user._id;
-  await stock.save();
-
   const snap = {
     name: stock.name,
     sku: stock.sku,
@@ -196,39 +171,49 @@ async function issueOneMaterial({ tenantId, user, itemId, quantity, warehouseId,
     totalCost: qty * unitCost,
   };
 
-  await StockMovement.create({
-    tenantId,
-    materialId: itemId,
-    warehouseId,
-    type: 'issue',
-    quantity: qty,
-    unitCost,
-    totalCost: qty * unitCost,
-    stockBefore,
-    stockAfter,
-    actionLabel: 'Устага чиқариш',
-    actorRole: user.role,
-    notes,
-    materialSnapshot: snap,
-    approvedBy: user._id,
-    approvedAt: new Date(),
-    createdBy: user._id,
-  });
+  // If logging/custody creation fails, undo this item's decrement before rethrowing.
+  let movement;
+  try {
+    movement = await StockMovement.create({
+      tenantId,
+      materialId: itemId,
+      warehouseId,
+      type: 'issue',
+      quantity: qty,
+      unitCost,
+      totalCost: qty * unitCost,
+      stockBefore,
+      stockAfter,
+      actionLabel: 'Устага чиқариш',
+      actorRole: user.role,
+      notes,
+      materialSnapshot: snap,
+      approvedBy: user._id,
+      approvedAt: new Date(),
+      createdBy: user._id,
+    });
 
-  return Custody.create({
-    tenantId,
-    itemType: 'material',
-    itemId,
-    batchCode,
-    quantity: qty,
-    warehouseId,
-    issuedTo: ustaId,
-    issuedBy: user._id,
-    issuedAt: new Date(),
-    status: 'active',
-    materialSnapshot: snap,
-    ...(notes ? { notes } : {}),
-  });
+    const custody = await Custody.create({
+      tenantId,
+      itemType: 'material',
+      itemId,
+      batchCode,
+      quantity: qty,
+      warehouseId,
+      issuedTo: ustaId,
+      issuedBy: user._id,
+      issuedAt: new Date(),
+      status: 'active',
+      materialSnapshot: snap,
+      ...(notes ? { notes } : {}),
+    });
+
+    return { custody, snap, movementId: movement._id, stockDocId: stock._id, qty };
+  } catch (e) {
+    await revertStock(stock._id, qty);
+    if (movement) await StockMovement.deleteOne({ _id: movement._id });
+    throw e;
+  }
 }
 
 /**
@@ -254,10 +239,12 @@ router.post('/issue-batch', async (req, res, next) => {
 
     const batchCode = `BATCH-${Date.now().toString(36).toUpperCase()}${Math.random().toString(36).slice(2, 5).toUpperCase()}`;
 
+    // All-or-nothing: if any item fails, undo every item already issued in this batch.
+    const applied = [];
     const createdRows = [];
-    for (const it of items) {
-      try {
-        const custody = await issueOneMaterial({
+    try {
+      for (const it of items) {
+        const r = await issueOneMaterial({
           tenantId: req.tenantId,
           user: req.user,
           itemId: it.materialId,
@@ -267,13 +254,21 @@ router.post('/issue-batch', async (req, res, next) => {
           batchCode,
           notes,
         });
-        createdRows.push(custody);
-      } catch (e) {
-        if (e && e.httpError) {
-          return error(res, e.httpError, 400);
-        }
-        throw e;
+        applied.push({ stockDocId: r.stockDocId, qty: r.qty, movementId: r.movementId, custodyId: r.custody._id });
+        createdRows.push(r.custody);
       }
+    } catch (e) {
+      for (const a of applied) {
+        try {
+          await revertStock(a.stockDocId, a.qty);
+          await StockMovement.deleteOne({ _id: a.movementId });
+          await Custody.deleteOne({ _id: a.custodyId });
+        } catch (rollbackErr) {
+          console.error('[issue-batch] rollback failed for', a, rollbackErr);
+        }
+      }
+      if (e && e.httpError) return error(res, e.httpError, 400);
+      throw e;
     }
 
     const warehouseDoc = await Warehouse.findById(warehouseId).select('name').lean();

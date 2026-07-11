@@ -30,5 +30,10 @@ const materialSchema = new mongoose.Schema({
 
 materialSchema.index({ tenantId: 1, sku: 1 });
 materialSchema.index({ tenantId: 1, category: 1 });
+// Enforce barcode uniqueness per tenant (only for docs that actually have a barcode).
+materialSchema.index(
+  { tenantId: 1, barcode: 1 },
+  { unique: true, partialFilterExpression: { barcode: { $type: 'string' } } },
+);
 
 module.exports = mongoose.model('Material', materialSchema);

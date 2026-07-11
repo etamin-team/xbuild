@@ -68,21 +68,39 @@ export function useLabelPrint() {
           .code { font-family: monospace; font-size: 8pt; font-weight: 700; letter-spacing: 0.5px; margin-top: 1mm; }
           .ln { font-size: 7pt; line-height: 1.25; }
         </style></head>
-        <body>${pages}
-        <script>
-          window.onload = function () {
-            setTimeout(function () { window.print(); }, 150);
-            window.onafterprint = function () { window.close(); };
-          };
-        <\/script>
-        </body></html>`;
+        <body>${pages}</body></html>`;
 
-      const w = window.open('', '_blank', 'width=420,height=640');
-      if (w) {
-        w.document.write(html);
-        w.document.close();
-      } else {
-        toast.error('Chop etish oynasi bloklandi — popup ruxsatini bering');
+      // Print via a hidden iframe — no popup window, so no popup-blocker issues.
+      try {
+        const iframe = document.createElement('iframe');
+        iframe.setAttribute('aria-hidden', 'true');
+        iframe.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0;';
+        document.body.appendChild(iframe);
+
+        const cleanup = () => {
+          if (iframe.parentNode) iframe.parentNode.removeChild(iframe);
+        };
+
+        const doc = iframe.contentWindow.document;
+        doc.open();
+        doc.write(html);
+        doc.close();
+
+        const cw = iframe.contentWindow;
+        cw.onafterprint = cleanup;
+        // Give the QR SVG + fonts a moment to lay out before printing.
+        setTimeout(() => {
+          try {
+            cw.focus();
+            cw.print();
+          } catch (err) {
+            toast.error('Chop etishда xato');
+          }
+          // Fallback cleanup in case onafterprint never fires.
+          setTimeout(cleanup, 60000);
+        }, 250);
+      } catch (err) {
+        toast.error('Chop etishда xato');
       }
       setLabels(null);
     }, 60);

@@ -13,6 +13,21 @@ function barcodeForId(id) {
   return `MAT-${parseInt(tail, 16).toString(36).toUpperCase().padStart(6, '0')}`;
 }
 
+// Save, retrying with a random-suffixed barcode on the (astronomically rare)
+// unique-index collision so a create never 500s over a duplicate code.
+async function saveWithUniqueBarcode(material, tries = 3) {
+  for (let i = 0; i < tries; i += 1) {
+    try {
+      return await material.save();
+    } catch (e) {
+      const dupBarcode = e && e.code === 11000 && e.keyPattern && e.keyPattern.barcode;
+      if (!dupBarcode || i === tries - 1) throw e;
+      material.barcode = `${barcodeForId(material._id)}-${Math.random().toString(36).slice(2, 5).toUpperCase()}`;
+    }
+  }
+  return undefined;
+}
+
 router.get('/', checkPermission('materials', 'view'), async (req, res, next) => {
   try {
     const { page = 1, limit = 50, category, search, warehouseId } = req.query;
@@ -45,7 +60,7 @@ router.post('/', checkPermission('materials', 'create'), async (req, res, next) 
       createdBy: req.user._id,
     });
     if (!material.barcode) material.barcode = barcodeForId(material._id);
-    await material.save();
+    await saveWithUniqueBarcode(material);
 
     await createMaterialNotifications({
       tenantId: req.tenantId,
