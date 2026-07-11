@@ -11,7 +11,7 @@ export default function LandingPage() {
   return (
     <div className="landing-theme min-h-screen bg-[var(--landing-surface-page)] text-[var(--landing-text-primary)]">
       <LandingHeader />
-      <main id="main-content">
+      <main id="main-content" className="landing-main">
         <HeroSection />
         <FeaturesSection />
         <TestimonialsSection />

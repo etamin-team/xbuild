@@ -2,11 +2,20 @@
   overflow-x: clip;
 }
 
+.landing-main {
+  padding-top: var(--landing-nav-height);
+}
+
 .landing-header {
-  position: relative;
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
   z-index: 20;
   border-bottom: 1px solid var(--landing-border-subtle);
-  background: color-mix(in srgb, var(--landing-surface-page) 96%, transparent);
+  background: color-mix(in srgb, var(--landing-surface-page) 82%, transparent);
+  backdrop-filter: saturate(180%) blur(10px);
+  -webkit-backdrop-filter: saturate(180%) blur(10px);
 }
 
 .landing-skip-link {
@@ -33,7 +42,7 @@
   max-width: var(--landing-content-width);
   align-items: center;
   justify-content: space-between;
-  gap: var(--landing-space-6);
+  gap: var(--landing-space-5);
   margin-inline: auto;
   padding-inline: var(--landing-page-gutter);
 }
@@ -41,19 +50,19 @@
 .landing-brand {
   display: inline-flex;
   align-items: center;
-  gap: var(--landing-space-3);
+  gap: var(--landing-space-2);
   color: var(--landing-text-primary);
   font-family: var(--landing-font-display);
-  font-size: 1.25rem;
-  font-weight: 650;
-  letter-spacing: -0.025em;
+  font-size: 0.9375rem;
+  font-weight: 600;
+  letter-spacing: -0.015em;
   text-decoration: none;
 }
 
 .landing-brand-mark {
   display: grid;
-  width: 2.25rem;
-  height: 2.25rem;
+  width: 1.75rem;
+  height: 1.75rem;
   place-items: center;
   border-radius: var(--landing-radius-sm);
   background: var(--landing-action-accent);
@@ -64,19 +73,19 @@
 .landing-desktop-nav {
   display: none;
   align-items: center;
-  gap: var(--landing-space-7);
+  gap: var(--landing-space-6);
   margin-right: auto;
-  margin-left: var(--landing-space-8);
+  margin-left: var(--landing-space-7);
 }
 
 .landing-nav-link {
   display: inline-flex;
-  min-height: 2.75rem;
+  min-height: 2.5rem;
   align-items: center;
   color: var(--landing-text-primary);
-  font-size: var(--landing-font-size-control);
-  font-weight: 500;
-  letter-spacing: var(--landing-tracking-body);
+  font-size: 0.9375rem;
+  font-weight: 450;
+  letter-spacing: -0.005em;
   text-decoration: none;
   transition: color var(--landing-duration-fast) var(--landing-ease-standard);
 }
