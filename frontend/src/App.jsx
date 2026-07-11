@@ -10,6 +10,9 @@ import Login from './pages/auth/Login';
 import Register from './pages/auth/Register';
 import Upgrade from './pages/upgrade/Upgrade';
 
+const LandingPage = lazy(() => import('./pages/landing/LandingPage'));
+const PricingPage = lazy(() => import('./pages/pricing/PricingPage'));
+
 import Users from './pages/users/Users';
 import Settings from './pages/settings/Settings';
 import Tenants from './pages/tenants/Tenants';
@@ -134,11 +137,6 @@ function Public({ children }) {
 
   if (!hasHydrated || isAuthLoading) return <PageLoader />;
   return !ok ? children : <Navigate to={home} replace />;
-}
-
-function HomeRedirect() {
-  const home = useAuthStore(s => s.getDefaultHomePath());
-  return <Navigate to={home} replace />;
 }
 
 function TrialGate({ children }) {
@@ -269,12 +267,13 @@ export default function App() {
   return (
     <ChunkErrorBoundary>
     <TransitionRoutes>
+      <Route path="/" element={<Public><LandingPage /></Public>} />
+      <Route path="/pricing" element={<Public><PricingPage /></Public>} />
       <Route path="/login" element={<Public><Login /></Public>} />
       <Route path="/register" element={<Public><Register /></Public>} />
       <Route path="/upgrade" element={<Private><Upgrade /></Private>} />
 
       <Route path="/" element={<Private><TrialGate><Layout /></TrialGate></Private>}>
-        <Route index element={<HomeRedirect />} />
         <Route path="dashboard" element={<Dashboard />} />
         <Route path="projects" element={<Projects />} />
         <Route path="projects/:id" element={<ProjectDetail />} />

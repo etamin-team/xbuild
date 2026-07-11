@@ -1,0 +1,139 @@
+/*
+ * XBuild landing tokens
+ * Direction: Attio-inspired restraint and density, adapted for XBuild.
+ * Keep all landing components inside `.landing-theme` so these values do not
+ * leak into the authenticated ERP interface.
+ */
+.landing-theme {
+  /* Primitive colors */
+  --landing-neutral-0: #ffffff;
+  --landing-neutral-25: #fbfbfb;
+  --landing-neutral-50: #f4f5f6;
+  --landing-neutral-100: #eeeff1;
+  --landing-neutral-150: #e6e7ea;
+  --landing-neutral-200: #e4e7ec;
+  --landing-neutral-300: #d1d3d6;
+  --landing-neutral-400: #9fa1a7;
+  --landing-neutral-500: #75777c;
+  --landing-neutral-600: #5c5e63;
+  --landing-neutral-800: #23252a;
+  --landing-neutral-900: #1c1d1f;
+  --landing-neutral-950: #111111;
+  --landing-blue-500: #407ff2;
+  --landing-blue-600: #266df0;
+  --landing-green-500: #0fc27b;
+  --landing-orange-500: #fd9038;
+
+  /* Primitive typography */
+  --landing-font-display: "Inter Display", "Inter", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --landing-font-body: "Inter", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --landing-font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --landing-font-size-display-xl: 4rem;
+  --landing-font-size-display-lg: 3.5rem;
+  --landing-font-size-heading: 2rem;
+  --landing-font-size-lead: 1.125rem;
+  --landing-font-size-body: 1rem;
+  --landing-font-size-control: 0.9375rem;
+  --landing-font-size-small: 0.875rem;
+  --landing-font-size-caption: 0.75rem;
+  --landing-line-height-display: 1;
+  --landing-line-height-heading: 1.1875;
+  --landing-line-height-body: 1.375;
+  --landing-tracking-display: -0.02em;
+  --landing-tracking-heading: -0.01em;
+  --landing-tracking-body: -0.01em;
+
+  /* Primitive spacing: intentionally compact and slightly irregular. */
+  --landing-space-0: 0;
+  --landing-space-1: 0.125rem;
+  --landing-space-2: 0.375rem;
+  --landing-space-3: 0.625rem;
+  --landing-space-4: 0.8125rem;
+  --landing-space-5: 1rem;
+  --landing-space-6: 1.5rem;
+  --landing-space-7: 2rem;
+  --landing-space-8: 3rem;
+  --landing-space-9: 4rem;
+  --landing-space-10: 5rem;
+  --landing-space-11: 6rem;
+  --landing-space-12: 8rem;
+
+  /* Primitive shape, border, depth, and motion */
+  --landing-radius-xs: 0.25rem;
+  --landing-radius-sm: 0.5rem;
+  --landing-radius-control: 0.625rem;
+  --landing-radius-md: 0.8125rem;
+  --landing-radius-lg: 1rem;
+  --landing-radius-xl: 1.5rem;
+  --landing-radius-full: 9999px;
+  --landing-border-width: 1px;
+  --landing-shadow-raised:
+    0 1px 2px rgb(28 29 31 / 5%),
+    0 2px 4px -1px rgb(28 29 31 / 3%),
+    0 4px 8px -2px rgb(28 29 31 / 3%);
+  --landing-shadow-floating:
+    0 0 0 1px rgb(28 29 31 / 10%),
+    0 1px 2px rgb(28 29 31 / 5%),
+    0 8px 16px -4px rgb(28 29 31 / 4%),
+    0 24px 48px -8px rgb(28 29 31 / 6%);
+  --landing-duration-fast: 150ms;
+  --landing-duration-normal: 250ms;
+  --landing-ease-standard: cubic-bezier(0.4, 0, 0.2, 1);
+  --landing-ease-emphasized: cubic-bezier(0.2, 0, 0, 1);
+
+  /* Semantic colors */
+  --landing-surface-page: var(--landing-neutral-0);
+  --landing-surface-subtle: var(--landing-neutral-25);
+  --landing-surface-muted: var(--landing-neutral-50);
+  --landing-surface-raised: var(--landing-neutral-0);
+  --landing-surface-inverse: var(--landing-neutral-900);
+  --landing-text-primary: var(--landing-neutral-900);
+  --landing-text-secondary: var(--landing-neutral-500);
+  --landing-text-tertiary: var(--landing-neutral-600);
+  --landing-text-inverse: var(--landing-neutral-25);
+  --landing-text-inverse-muted: #b8bbc1;
+  --landing-border-subtle: var(--landing-neutral-200);
+  --landing-border-control: var(--landing-neutral-300);
+  --landing-border-inverse: #383a3f;
+  --landing-action-primary: var(--landing-neutral-900);
+  --landing-action-primary-hover: var(--landing-neutral-950);
+  --landing-action-primary-text: var(--landing-neutral-0);
+  --landing-action-accent: var(--landing-blue-600);
+  --landing-focus-ring: var(--landing-blue-500);
+
+  /* Semantic layout and component tokens */
+  --landing-content-width: 75rem;
+  --landing-copy-width: 40rem;
+  --landing-page-gutter: var(--landing-space-6);
+  --landing-space-section: var(--landing-space-10);
+  --landing-nav-height: 4.1875rem;
+  --landing-control-height: 2.75rem;
+  --landing-button-radius: var(--landing-radius-control);
+  --landing-button-padding-x: var(--landing-space-4);
+  --landing-card-radius: var(--landing-radius-md);
+  --landing-card-shadow: var(--landing-shadow-floating);
+
+  min-height: 100vh;
+  font-family: var(--landing-font-body);
+  font-feature-settings: "ss03", "calt";
+  background: var(--landing-surface-page);
+  color: var(--landing-text-primary);
+}
+
+@media (max-width: 600px) {
+  .landing-theme {
+    --landing-font-size-display-xl: 2.5rem;
+    --landing-line-height-display: 1.1;
+    --landing-tracking-display: -0.01em;
+    --landing-page-gutter: var(--landing-space-5);
+    --landing-space-section: var(--landing-space-9);
+    --landing-nav-height: 3.1875rem;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .landing-theme {
+    --landing-duration-fast: 0ms;
+    --landing-duration-normal: 0ms;
+  }
+}
