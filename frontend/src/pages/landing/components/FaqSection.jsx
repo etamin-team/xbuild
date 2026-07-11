@@ -53,15 +53,10 @@ const faqs = [
 ];
 
 export function FaqSection() {
-  const [openIds, setOpenIds] = useState(new Set([faqs[0].id]));
+  const [openId, setOpenId] = useState(faqs[0].id);
 
   const toggle = (id) => {
-    setOpenIds((prev) => {
-      const next = new Set(prev);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
-      return next;
-    });
+    setOpenId((prev) => (prev === id ? null : id));
   };
 
   return (
@@ -78,7 +73,7 @@ export function FaqSection() {
 
         <ul className="landing-faq-list" aria-label="Tezkor savollar">
           {faqs.map((item) => {
-            const isOpen = openIds.has(item.id);
+            const isOpen = openId === item.id;
             return (
               <li key={item.id} className="landing-faq-item" data-open={isOpen}>
                 <button

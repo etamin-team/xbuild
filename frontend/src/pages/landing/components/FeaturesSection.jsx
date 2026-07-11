@@ -22,50 +22,45 @@ const features = [
     id: 'qurilish',
     number: '01',
     railLabel: 'Qurilish',
-    title: 'Loyihalarni bir ekrandan boshqaring.',
-    accent: 'Loyiha muddati, byudjet va jamoa doim bir joyda.',
-    description:
-      'XBuild har bir qurilish loyihasi uchun reja, xarajat va bajarilish ko‘rsatkichlarini yagona panelda jamlaydi — kechikishlar va ustaga to‘g‘ri kelmaydigan xarajatlar haqida darhol xabar olasiz.',
+    title: 'Loyihalar bir joyda.',
+    accent: 'Muddat, byudjet, jamoa.',
+    description: 'Har bir bosqichni bitta panelda ko‘ring.',
     visual: 'construction',
   },
   {
     id: 'ombor',
     number: '02',
     railLabel: 'Ombor',
-    title: 'Ombor qoldiqlari hech qachon chalkash bo‘lmaydi.',
-    accent: 'Keldi, ketdi, qoldi — hammasi real vaqtda.',
-    description:
-      'Materiallar harakati avtomatik yoziladi. O‘rta va quyi omborlar o‘rtasida transfers, shikastlanishlar va kamomadlar haqida aniq hisobot.',
+    title: 'Ombor nazoratda.',
+    accent: 'Keldi, ketdi, qoldi.',
+    description: 'Material harakati real vaqtda ko‘rinadi.',
     visual: 'warehouse',
   },
   {
     id: 'buxgalteriya',
     number: '03',
     railLabel: 'Buxgalteriya',
-    title: 'Moliyani yuritish — xatosiz va tez.',
-    accent: 'Daromad, xarajat, soliq — barchasi uyg‘unlashgan.',
-    description:
-      'Kassalar, bank ko‘chirmalari va xarajat schyot-fakturalari avtomatik bog‘lanadi. Soliq hisobotlari bir necha daqiqada tayyorlanadi.',
+    title: 'Moliya aniq.',
+    accent: 'Daromad, xarajat, soliq.',
+    description: 'Bank, kassa va hisobotlar bir joyda.',
     visual: 'finance',
   },
   {
     id: 'savdo',
     number: '04',
     railLabel: 'Savdo CRM',
-    title: 'Savdo jarayoni har bir bosqichda nazoratda.',
-    accent: 'Lead dan close g‘alabagacha — aniq raqamlar bilan.',
-    description:
-      'CRM trubkaga tushgan mijozni avtomatik ushlab, to‘g‘ri menejerga yo‘naltiradi. Bitimning har bir bosqichi va ehtimoli ko‘rinadi.',
+    title: 'Savdo boshqaruvda.',
+    accent: 'Lead dan bitimgacha.',
+    description: 'Har bir mijoz to‘g‘ri menejerga tushadi.',
     visual: 'sales',
   },
   {
     id: 'hrm',
     number: '05',
     railLabel: 'HRM',
-    title: 'HR va jamoa boshqaruvi soddalashadi.',
-    accent: 'Ish haqi, grafik va hujjatlar — yagona tizimda.',
-    description:
-      'Xodimlar ro‘yxati, ish jadvali, ta’til va oylik hisoblash bitta joyda. HR bo‘limi qog‘ozbozlikdan qutiladi.',
+    title: 'Jamoa bir joyda.',
+    accent: 'Ish haqi, grafik, hujjatlar.',
+    description: 'Xodimlar va ish jadvali yagona tizimda.',
     visual: 'hrm',
   },
 ];
@@ -152,13 +147,13 @@ function WarehouseMock() {
 function FinanceMock() {
   const rows = [
     { date: '11 iyul', title: 'Aksiyadorlar dividendi', tag: 'Daromad', amount: '+ 84 200 000', tone: 'pos' },
-    { date: '10 iyul', title: 'Sement M500 — 2 partiyа', tag: 'Xarajat', amount: '− 18 600 000', tone: 'neg' },
-    { date: '09 iyul', title: 'Yangi shartnoma — Yunusobod', tag: 'Daromad', amount: '+ 240 000 000', tone: 'pos' },
+    { date: '10 iyul', title: 'Sement M500', tag: 'Xarajat', amount: '− 18 600 000', tone: 'neg' },
+    { date: '09 iyul', title: 'Shartnoma · Yunusobod', tag: 'Daromad', amount: '+ 240 000 000', tone: 'pos' },
     { date: '08 iyul', title: 'Ustalar oyligi', tag: 'Xarajat', amount: '− 32 400 000', tone: 'neg' },
   ];
   return (
     <WindowChrome title="XBuild · Buxgalteriya">
-      <div className="landing-mock-table">
+      <div className="landing-mock-table landing-mock-table-finance">
         <div className="landing-mock-table-row landing-mock-table-head">
           <span>Sana</span>
           <span>Izoh</span>
@@ -182,10 +177,10 @@ function FinanceMock() {
 
 function SalesMock() {
   const stages = [
-    { label: 'Yangi', count: 14, color: 'blue' },
-    { label: 'Muloqot', count: 9, color: 'orange' },
+    { label: 'Lead', count: 14, color: 'blue' },
+    { label: 'Aloqa', count: 9, color: 'orange' },
     { label: 'Taklif', count: 5, color: 'green' },
-    { label: 'Yakun', count: 2, color: 'default' },
+    { label: 'Bitim', count: 2, color: 'default' },
   ];
   return (
     <WindowChrome title="XBuild · Savdo CRM">
@@ -198,7 +193,7 @@ function SalesMock() {
               <span className="landing-mock-count">{s.count}</span>
             </header>
             <ul>
-              {Array.from({ length: Math.min(s.count, 3) }).map((_, i) => (
+              {Array.from({ length: Math.min(s.count, 2) }).map((_, i) => (
                 <li key={i}>
                   <ContactRound size={12} aria-hidden="true" />
                   <span>Mijoz #{s.count * 7 + i}</span>
@@ -307,7 +302,7 @@ export function FeaturesSection() {
       <header className="landing-features-header">
         <p>XBuild platformasi</p>
         <h2 id="landing-features-title">
-          Bir tizim. Barcha bo‘limlar uchun chuqur yechimlar.
+          Barcha bo‘limlar. Bitta tizim.
         </h2>
       </header>
 
@@ -361,32 +356,32 @@ export function FeaturesSection() {
               <ul className="landing-features-panel-points">
                 {f.id === 'qurilish' && (
                   <>
-                    <li><BarChart3 size={14} aria-hidden="true" /> Progress va deadline nazorati</li>
-                    <li><HardHat size={14} aria-hidden="true" /> Ustalar va brigadalar taqsimoti</li>
+                    <li><BarChart3 size={14} aria-hidden="true" /> Progress va deadline</li>
+                    <li><HardHat size={14} aria-hidden="true" /> Jamoa taqsimoti</li>
                   </>
                 )}
                 {f.id === 'ombor' && (
                   <>
-                    <li><Boxes size={14} aria-hidden="true" /> Bir nechta ombor birlashtirilgan</li>
-                    <li><PackageCheck size={14} aria-hidden="true" /> Inventarizatsiya bir necha daqiqada</li>
+                    <li><Boxes size={14} aria-hidden="true" /> Bir nechta ombor</li>
+                    <li><PackageCheck size={14} aria-hidden="true" /> Tez inventarizatsiya</li>
                   </>
                 )}
                 {f.id === 'buxgalteriya' && (
                   <>
-                    <li><Wallet size={14} aria-hidden="true" /> Avtomatik bank ko‘chirmalari</li>
-                    <li><TrendingUp size={14} aria-hidden="true" /> Real vaqt moliyaviy hisobot</li>
+                    <li><Wallet size={14} aria-hidden="true" /> Bank ko‘chirmalari</li>
+                    <li><TrendingUp size={14} aria-hidden="true" /> Real vaqt hisobotlari</li>
                   </>
                 )}
                 {f.id === 'savdo' && (
                   <>
                     <li><ContactRound size={14} aria-hidden="true" /> Lead → Taklif → Bitim</li>
-                    <li><BarChart3 size={14} aria-hidden="true" /> Konversiya bo‘yicha tahlil</li>
+                    <li><BarChart3 size={14} aria-hidden="true" /> Konversiya tahlili</li>
                   </>
                 )}
                 {f.id === 'hrm' && (
                   <>
-                    <li><UsersRound size={14} aria-hidden="true" /> Jamoa va bo‘limlar ierarxiyasi</li>
-                    <li><Clock4 size={14} aria-hidden="true" /> Ish jadvali va ta’til hisobi</li>
+                    <li><UsersRound size={14} aria-hidden="true" /> Jamoa ierarxiyasi</li>
+                    <li><Clock4 size={14} aria-hidden="true" /> Grafik va ta’til</li>
                   </>
                 )}
               </ul>
