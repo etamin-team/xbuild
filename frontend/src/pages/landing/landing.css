@@ -13,9 +13,7 @@
   right: 0;
   z-index: 20;
   border-bottom: 1px solid var(--landing-border-subtle);
-  background: color-mix(in srgb, var(--landing-surface-page) 82%, transparent);
-  backdrop-filter: saturate(180%) blur(10px);
-  -webkit-backdrop-filter: saturate(180%) blur(10px);
+  background: var(--landing-surface-page);
 }
 
 .landing-skip-link {
