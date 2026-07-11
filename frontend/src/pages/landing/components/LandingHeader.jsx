@@ -21,8 +21,7 @@ export function LandingHeader() {
         <Link to="/" className="landing-brand" aria-label="XBuild bosh sahifa">
           <span className="landing-brand-mark" aria-hidden="true">
             <svg viewBox="0 0 32 32" focusable="false">
-              <path d="M5 4h8l-7.2 12 6.6 12H4.6L0 16 5 4Z" />
-              <path d="M17 7h7l-5.6 9 5.2 9h-7l-5.1-9L17 7Z" className="landing-brand-mark-secondary" />
+              <path d="M5 5h6.5l4.5 6.5L20.5 5H27l-7.75 11L27 27h-6.5L16 20.5 11.5 27H5l7.75-11L5 5Z" />
             </svg>
           </span>
           <span className="landing-brand-name">XBuild</span>
