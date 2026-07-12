@@ -4,8 +4,8 @@ import api from '../../api';
 import { PageWrapper } from '../../components/layout/PageWrapper';
 import { useAuthStore } from '../../store/authStore';
 import HrmDashboard from './HrmDashboard';
-import HrmEmployees from './HrmEmployees';
 import HrmDepartments from './HrmDepartments';
+import HrmPeople from './HrmPeople';
 import HrmAttendance from './HrmAttendance';
 import HrmLeaves from './HrmLeaves';
 import HrmPayroll from './HrmPayroll';
@@ -65,7 +65,7 @@ export default function HRM() {
       case 'overview':
         return <HrmOverview />;
       case 'employees':
-        return <HrmEmployees departments={departments} />;
+        return <HrmPeople departments={departments} employees={employees} onRefresh={refetchDepts} />;
       case 'departments':
         return <HrmDepartments onRefresh={refetchDepts} />;
       case 'attendance':

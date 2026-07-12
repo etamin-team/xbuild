@@ -2,13 +2,14 @@ import { useEffect, useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useForm } from 'react-hook-form';
 import {
-  AlertTriangle, ArrowLeftRight, Boxes, ClipboardList, Pencil, Plus,
+  AlertTriangle, ArrowLeftRight, ClipboardList, Pencil, Plus,
   Trash2, Warehouse as WarehouseIcon,
 } from 'lucide-react';
 import api from '../../api';
 import { PageWrapper } from '../../components/layout/PageWrapper';
 import { Button } from '../../components/common/Button';
 import { Modal } from '../../components/common/Modal';
+import { Combobox } from '../../components/common/Combobox';
 import { LoadingOverlay } from '../../components/common/Spinner';
 import { EmptyState } from '../../components/common/EmptyState';
 import { formatCurrency, formatDateTime, formatNumber } from '../../utils/format';
@@ -113,6 +114,7 @@ export default function Warehouse() {
       batchNumber: '',
       invoiceNumber: '',
       supplierName: '',
+      supplierId: '',
       notes: '',
       brand: '',
       manufacturer: '',
@@ -239,6 +241,7 @@ export default function Warehouse() {
         batchNumber: '',
         invoiceNumber: '',
         supplierName: '',
+      supplierId: '',
         notes: '',
         brand: '',
         manufacturer: '',
@@ -284,6 +287,7 @@ export default function Warehouse() {
       batchNumber: '',
       invoiceNumber: '',
       supplierName: '',
+      supplierId: '',
       notes: '',
       brand: '',
       manufacturer: '',
@@ -408,7 +412,6 @@ export default function Warehouse() {
                     {canEdit && (
                       <div className="flex flex-wrap gap-2">
                         <Button variant="secondary" size="sm" icon={<Pencil size={14} />} onClick={openEditWarehouse}>Омборни ўзгартириш</Button>
-                        <Button variant="secondary" size="sm" icon={<Boxes size={14} />} onClick={() => openOperation('issue')}>Чиқим</Button>
                         <Button variant="secondary" size="sm" icon={<ArrowLeftRight size={14} />} onClick={() => openOperation('transfer')}>Кўчириш</Button>
                         <Button variant="secondary" size="sm" icon={<Trash2 size={14} />} onClick={() => openOperation('writeoff')}>Ҳисобдан чиқариш</Button>
                         <Button variant="secondary" size="sm" onClick={() => openOperation('adjust')}>Тўғрилаш</Button>
@@ -624,7 +627,21 @@ export default function Warehouse() {
               </div>
               <div>
                 <label className="label">Етказиб берувчи</label>
-                <input {...operationForm.register('supplierName')} className="input" placeholder="OOO Beton Trade" />
+                <Combobox
+                  value={operationForm.watch('supplierId')}
+                  onChange={(id) => {
+                    const sup = (referenceData?.suppliers || []).find((s) => s._id === id);
+                    operationForm.setValue('supplierId', id);
+                    operationForm.setValue('supplierName', sup?.name || '');
+                  }}
+                  options={referenceData?.suppliers || []}
+                  optionLabel={(s) => s.name}
+                  optionSubLabel={(s) => s.phone || ''}
+                  placeholder={(referenceData?.suppliers || []).length ? '— Таъминотчини танланг —' : '— Аввал таъминотчи қўшинг —'}
+                  searchPlaceholder="Таъминотчи номи бўйича..."
+                  emptyMessage="Таъминотчи топилмади"
+                  disabled={!(referenceData?.suppliers || []).length}
+                />
               </div>
               <div>
                 <label className="label">Юк хати рақами</label>

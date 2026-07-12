@@ -12,6 +12,8 @@ const Project = require('../models/Project');
 const User = require('../models/User');
 const { success, created, error, notFound } = require('../utils/response');
 const { CATEGORIES, isToolCategory } = require('../constants/equipment');
+const { floorLabel, floorLabelFor, computeUndergroundCount } = require('../utils/floors');
+const costing = require('../services/costing');
 
 router.use(authenticate);
 
@@ -36,12 +38,28 @@ router.post('/issue', async (req, res, next) => {
       return error(res, 'Only admin, super_admin or storekeeper can issue', 403);
     }
 
-    const { itemType, itemId, quantity, warehouseId, ustaId, notes } = req.body;
+    const { itemType, itemId, quantity, warehouseId, ustaId, notes, blockId, floor } = req.body;
     if (!['material', 'equipment'].includes(itemType)) {
       return error(res, 'itemType must be material or equipment', 400);
     }
     if (!isObjectId(itemId)) return error(res, 'Valid itemId is required', 400);
     if (!isObjectId(ustaId))   return error(res, 'Valid ustaId is required', 400);
+
+    let destBlockId = null;
+    let destBlock = null;
+    if (itemType === 'material' && blockId) {
+      if (!isObjectId(blockId)) return error(res, 'Invalid blockId', 400);
+      destBlock = await Project.findOne({ _id: blockId, tenantId: req.tenantId })
+        .select('_id podvalFloors parkingFloors basementFloors').lean();
+      if (!destBlock) return error(res, 'Манзил (блок) топилмади', 400);
+      destBlockId = destBlock._id;
+    }
+    let destFloor = null;
+    if (floor !== undefined && floor !== null && floor !== '') {
+      destFloor = Number(floor);
+      if (!Number.isInteger(destFloor)) return error(res, 'Invalid floor', 400);
+    }
+    const destFloorLabel = destFloor !== null ? floorLabelFor(destBlock, destFloor) : null;
 
     const usta = await User.findOne({ _id: ustaId, tenantId: req.tenantId, role: 'usta', isActive: true })
       .select('firstName lastName email role');
@@ -58,6 +76,9 @@ router.post('/issue', async (req, res, next) => {
           warehouseId,
           ustaId,
           notes,
+          blockId: destBlockId,
+          floor: destFloor,
+          floorLabel: destFloorLabel,
         });
         const warehouseDoc = await Warehouse.findById(warehouseId).select('name').lean();
         return created(res, {
@@ -135,7 +156,7 @@ async function revertStock(stockDocId, qty) {
 // which makes overselling impossible even under concurrent requests.
 // Returns { custody, movementId, stockDocId, qty } so a batch caller can roll back.
 // Throws { httpError } for the caller to translate to a 400.
-async function issueOneMaterial({ tenantId, user, itemId, quantity, warehouseId, ustaId, batchCode, notes }) {
+async function issueOneMaterial({ tenantId, user, itemId, quantity, warehouseId, ustaId, batchCode, notes, blockId, floor, floorLabel: floorLbl }) {
   const qty = Number(quantity);
   if (!isObjectId(itemId)) throw { httpError: 'Valid materialId is required' };
   if (!isObjectId(warehouseId)) throw { httpError: 'warehouseId is required' };
@@ -159,21 +180,33 @@ async function issueOneMaterial({ tenantId, user, itemId, quantity, warehouseId,
 
   const stockBefore = stock.currentStock;
   const stockAfter = stockBefore - qty;
-  const unitCost = stock.currentCost;
-  const snap = {
-    name: stock.name,
-    sku: stock.sku,
-    unit: stock.unit,
-    category: stock.category,
-    brand: stock.brand,
-    manufacturer: stock.manufacturer,
-    unitCost,
-    totalCost: qty * unitCost,
-  };
 
-  // If logging/custody creation fails, undo this item's decrement before rethrowing.
+  // Everything after the atomic decrement is wrapped so that ANY failure —
+  // including the FIFO layer migration/consumption — reverts the decrement.
+  let consumption;
   let movement;
   try {
+    // FIFO: migrate pre-existing stock into layers, then consume oldest-first at
+    // the true price of the physical goods being issued.
+    await costing.ensureOpeningLayer({
+      tenantId, warehouseId, materialId: itemId,
+      openingQty: stockBefore, openingCost: stock.currentCost, userId: user._id,
+    });
+    consumption = await costing.consumeFIFO({
+      tenantId, warehouseId, materialId: itemId, qty, fallbackUnitCost: stock.currentCost, context: 'custody-issue',
+    });
+    const unitCost = consumption.avgUnitCost;
+    const snap = {
+      name: stock.name,
+      sku: stock.sku,
+      unit: stock.unit,
+      category: stock.category,
+      brand: stock.brand,
+      manufacturer: stock.manufacturer,
+      unitCost,
+      totalCost: consumption.totalCost,
+    };
+
     movement = await StockMovement.create({
       tenantId,
       materialId: itemId,
@@ -181,7 +214,7 @@ async function issueOneMaterial({ tenantId, user, itemId, quantity, warehouseId,
       type: 'issue',
       quantity: qty,
       unitCost,
-      totalCost: qty * unitCost,
+      totalCost: consumption.totalCost,
       stockBefore,
       stockAfter,
       actionLabel: 'Устага чиқариш',
@@ -205,13 +238,23 @@ async function issueOneMaterial({ tenantId, user, itemId, quantity, warehouseId,
       issuedAt: new Date(),
       status: 'active',
       materialSnapshot: snap,
+      // Destination recorded at issue time (defaults to usta's block, changeable).
+      ...(blockId ? { transferredToBlock: blockId } : {}),
+      ...(floor !== null && floor !== undefined ? { transferredToFloor: floor } : {}),
+      ...(floorLbl ? { transferredToFloorLabel: floorLbl } : {}),
       ...(notes ? { notes } : {}),
     });
 
-    return { custody, snap, movementId: movement._id, stockDocId: stock._id, qty };
+    // Refresh display cost = weighted average of remaining layers.
+    await costing.recalcStockCost({ tenantId, warehouseId, materialId: itemId });
+
+    return { custody, snap, movementId: movement._id, stockDocId: stock._id, qty, consumed: consumption.consumed };
   } catch (e) {
     await revertStock(stock._id, qty);
+    if (consumption) await costing.revertConsumption(consumption.consumed);
     if (movement) await StockMovement.deleteOne({ _id: movement._id });
+    // Restore display cost to reflect the reverted layers.
+    await costing.recalcStockCost({ tenantId, warehouseId, materialId: itemId });
     throw e;
   }
 }
@@ -226,7 +269,7 @@ router.post('/issue-batch', async (req, res, next) => {
     if (!ISSUE_ROLES.includes(req.user.role)) {
       return error(res, 'Only admin, super_admin or storekeeper can issue', 403);
     }
-    const { ustaId, warehouseId, items, notes } = req.body;
+    const { ustaId, warehouseId, items, notes, blockId, floor } = req.body;
     if (!isObjectId(ustaId)) return error(res, 'Valid ustaId is required', 400);
     if (!isObjectId(warehouseId)) return error(res, 'warehouseId is required', 400);
     if (!Array.isArray(items) || items.length === 0) {
@@ -236,6 +279,23 @@ router.post('/issue-batch', async (req, res, next) => {
     const usta = await User.findOne({ _id: ustaId, tenantId: req.tenantId, role: 'usta', isActive: true })
       .select('firstName lastName email role');
     if (!usta) return notFound(res, 'Usta not found');
+
+    // Optional destination block (default = usta's block, changeable on the form).
+    let destBlockId = null;
+    let destBlock = null;
+    if (blockId) {
+      if (!isObjectId(blockId)) return error(res, 'Invalid blockId', 400);
+      destBlock = await Project.findOne({ _id: blockId, tenantId: req.tenantId })
+        .select('_id podvalFloors parkingFloors basementFloors').lean();
+      if (!destBlock) return error(res, 'Манзил (блок) топилмади', 400);
+      destBlockId = destBlock._id;
+    }
+    let destFloor = null;
+    if (floor !== undefined && floor !== null && floor !== '') {
+      destFloor = Number(floor);
+      if (!Number.isInteger(destFloor)) return error(res, 'Invalid floor', 400);
+    }
+    const destFloorLabel = destFloor !== null ? floorLabelFor(destBlock, destFloor) : null;
 
     const batchCode = `BATCH-${Date.now().toString(36).toUpperCase()}${Math.random().toString(36).slice(2, 5).toUpperCase()}`;
 
@@ -253,19 +313,36 @@ router.post('/issue-batch', async (req, res, next) => {
           ustaId,
           batchCode,
           notes,
+          blockId: destBlockId,
+          floor: destFloor,
+          floorLabel: destFloorLabel,
         });
-        applied.push({ stockDocId: r.stockDocId, qty: r.qty, movementId: r.movementId, custodyId: r.custody._id });
+        applied.push({ stockDocId: r.stockDocId, qty: r.qty, movementId: r.movementId, custodyId: r.custody._id, consumed: r.consumed, materialId: it.materialId });
         createdRows.push(r.custody);
       }
     } catch (e) {
+      const rollbackFailures = [];
       for (const a of applied) {
         try {
           await revertStock(a.stockDocId, a.qty);
+          await costing.revertConsumption(a.consumed);
+          await costing.recalcStockCost({ tenantId: req.tenantId, warehouseId, materialId: a.materialId });
           await StockMovement.deleteOne({ _id: a.movementId });
           await Custody.deleteOne({ _id: a.custodyId });
         } catch (rollbackErr) {
+          rollbackFailures.push({ custodyId: a.custodyId, materialId: a.materialId });
           console.error('[issue-batch] rollback failed for', a, rollbackErr);
         }
+      }
+      // A failed rollback leaves inconsistent stock — surface it loudly (500)
+      // instead of masking it behind the original 400, so it can't pass silently.
+      if (rollbackFailures.length > 0) {
+        return error(
+          res,
+          `Партияни бекор қилишда хатолик. Омбор қолдиғини текширинг (batch: ${batchCode}). `
+          + `Тикланмаган: ${rollbackFailures.length} та.`,
+          500,
+        );
       }
       if (e && e.httpError) return error(res, e.httpError, 400);
       throw e;
@@ -359,23 +436,87 @@ router.get('/', async (req, res, next) => {
     if (!['admin', 'super_admin', 'storekeeper'].includes(req.user.role)) {
       return error(res, 'Forbidden', 403);
     }
-    const { status, itemType, userId, blockId } = req.query;
-    const filter = { tenantId: req.tenantId };
-    // 'all' or missing → no status filter (return both active + closed)
-    if (status && status !== 'all') filter.status = status;
-    if (itemType) filter.itemType = itemType;
-    if (userId && isObjectId(userId)) filter.issuedTo = userId;
-    if (blockId && isObjectId(blockId)) filter.transferredToBlock = blockId;
+    const { status, itemType, userId, blockId, search } = req.query;
+    const isExport = req.query.export === '1' || req.query.export === 'true';
+    const page = Math.max(1, parseInt(req.query.page, 10) || 1);
+    const limit = isExport
+      ? 5000 // hard safety cap for a single export
+      : Math.min(200, Math.max(1, parseInt(req.query.limit, 10) || 50));
 
-    const records = await Custody.find(filter)
-      .populate('issuedTo', 'firstName lastName email role')
-      .populate('issuedBy', 'firstName lastName role')
-      .populate('transferredToBlock', 'name code blockName')
-      .populate('warehouseId', 'name')
-      .sort({ issuedAt: -1 })
-      .limit(500)
-      .lean();
-    return success(res, records);
+    // Base filter shared by everything except the status tab (so the stat cards
+    // stay stable regardless of which status is being viewed).
+    const base = { tenantId: req.tenantId };
+    if (itemType && itemType !== 'all') base.itemType = itemType;
+    if (userId && isObjectId(userId)) base.issuedTo = userId;
+    if (blockId && isObjectId(blockId)) base.transferredToBlock = blockId;
+
+    if (search && search.trim()) {
+      const rx = new RegExp(search.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i');
+      // Resolve users matching the term so we can search by usta / issuer name too.
+      const users = await User.find({
+        tenantId: req.tenantId,
+        $or: [{ firstName: rx }, { lastName: rx }, { email: rx }],
+      }).select('_id').lean();
+      const userIds = users.map((u) => u._id);
+      base.$or = [
+        { 'materialSnapshot.name': rx },
+        { 'equipmentSnapshot.name': rx },
+        { batchCode: rx },
+        { notes: rx },
+        ...(userIds.length ? [{ issuedTo: { $in: userIds } }, { issuedBy: { $in: userIds } }] : []),
+      ];
+    }
+
+    // The paged query additionally honors the status tab.
+    const pageFilter = { ...base };
+    if (status && status !== 'all') pageFilter.status = status;
+
+    const [items, total, statAgg, blockAgg] = await Promise.all([
+      Custody.find(pageFilter)
+        .populate('issuedTo', 'firstName lastName email role')
+        .populate('issuedBy', 'firstName lastName role')
+        .populate('transferredToBlock', 'name code blockName')
+        .populate('warehouseId', 'name')
+        .sort({ issuedAt: -1 })
+        .skip((page - 1) * limit)
+        .limit(limit)
+        .lean(),
+      Custody.countDocuments(pageFilter),
+      // Stats over the base filter (ignoring the status tab + pagination).
+      Custody.aggregate([
+        { $match: base },
+        {
+          $group: {
+            _id: null,
+            total: { $sum: 1 },
+            active: { $sum: { $cond: [{ $eq: ['$status', 'active'] }, 1, 0] } },
+            transferred: { $sum: { $cond: [{ $eq: ['$closedReason', 'transferred'] }, 1, 0] } },
+            returned: { $sum: { $cond: [{ $eq: ['$closedReason', 'returned'] }, 1, 0] } },
+          },
+        },
+      ]),
+      // Distinct blocks used across ALL of this tenant's custody (for the dropdown,
+      // independent of the current page/filter).
+      Custody.aggregate([
+        { $match: { tenantId: req.tenantId, transferredToBlock: { $ne: null } } },
+        { $group: { _id: '$transferredToBlock' } },
+        { $lookup: { from: 'projects', localField: '_id', foreignField: '_id', as: 'block' } },
+        { $unwind: '$block' },
+        { $project: { _id: 1, name: { $ifNull: ['$block.name', '$block.blockName'] }, code: '$block.code' } },
+        { $sort: { name: 1 } },
+      ]),
+    ]);
+
+    const stats = statAgg[0] || { total: 0, active: 0, transferred: 0, returned: 0 };
+    delete stats._id;
+    const blocks = blockAgg.map((b) => ({ id: b._id, name: b.name || b.code || 'Блок' }));
+
+    return success(res, {
+      items,
+      stats,
+      blocks,
+      pagination: { total, page, limit, pages: Math.ceil(total / limit) || 1 },
+    });
   } catch (err) { next(err); }
 });
 
@@ -391,18 +532,38 @@ router.post('/transfer-to-block', async (req, res, next) => {
     if (!TRANSFER_ROLES.includes(req.user.role)) {
       return error(res, 'Forbidden', 403);
     }
-    const { blockCode, ustaId } = req.body;
+    const { blockCode, ustaId, floor } = req.body;
     if (!blockCode || typeof blockCode !== 'string') {
       return error(res, 'blockCode is required', 400);
+    }
+    // Optional floor (from a floor QR): must be a finite integer when provided.
+    let floorNum = null;
+    if (floor !== undefined && floor !== null && floor !== '') {
+      floorNum = Number(floor);
+      if (!Number.isInteger(floorNum)) return error(res, 'Invalid floor', 400);
     }
     const targetUstaId = (ustaId && isObjectId(ustaId) && ['admin', 'super_admin', 'storekeeper'].includes(req.user.role))
       ? ustaId
       : req.user._id;
 
-    const block = await Project.findOne({ qrCode: blockCode.trim().toUpperCase(), tenantId: req.tenantId, parentId: { $ne: null } })
-      .select('_id name code blockName parentId')
+    const block = await Project.findOne({ qrCode: blockCode.trim().toUpperCase(), tenantId: req.tenantId })
+      .select('_id name code blockName parentId floors basementFloors podvalFloors parkingFloors')
       .lean();
     if (!block) return notFound(res, 'Блок QR коди топилмади');
+
+    // Defensive floor-range check: reject a floor that can't exist in this block.
+    // Only enforced when the block's floor count is known (skip if unset/0).
+    if (floorNum !== null) {
+      const maxFloor = Number(block.floors) || 0;
+      const underCount = await computeUndergroundCount({
+        tenantId: req.tenantId, projectId: block._id,
+        basementFloors: block.basementFloors, podvalFloors: block.podvalFloors, parkingFloors: block.parkingFloors,
+      });
+      if (maxFloor > 0 && (floorNum > maxFloor || floorNum < -underCount)) {
+        return error(res, `Нотўғри қават: ${floorLabelFor(block, floorNum)} (${block.name})`, 400);
+      }
+    }
+    const floorLbl = floorNum !== null ? floorLabelFor(block, floorNum) : null;
 
     // Scan only closes MATERIAL custody. Equipment is returned via omborchi (not via scan).
     const active = await Custody.find({ tenantId: req.tenantId, issuedTo: targetUstaId, status: 'active', itemType: 'material' });
@@ -418,16 +579,20 @@ router.post('/transfer-to-block', async (req, res, next) => {
           closedAt: now,
           closedReason: 'transferred',
           transferredToBlock: block._id,
+          transferredToFloor: floorNum,
+          transferredToFloorLabel: floorLbl,
         },
       },
     );
 
     const closed = await Custody.find({ _id: { $in: ids } }).lean();
+    const floorText = floorLbl ? `, ${floorLbl}` : '';
     return success(res, {
       block,
+      floor: floorNum,
       transferredCount: closed.length,
       items: closed,
-    }, `${block.name} га ${closed.length} та материал ўтказилди`);
+    }, `${block.name}${floorText} га ${closed.length} та материал ўтказилди`);
   } catch (err) { next(err); }
 });
 
@@ -474,7 +639,7 @@ router.get('/reference', async (req, res, next) => {
     if (!['admin', 'super_admin', 'storekeeper'].includes(req.user.role)) {
       return error(res, 'Forbidden', 403);
     }
-    const [ustas, equipment, warehouses, activeEquipmentCustody] = await Promise.all([
+    const [ustas, equipment, warehouses, activeEquipmentCustody, blocks] = await Promise.all([
       User.find({ tenantId: req.tenantId, role: 'usta', isActive: true })
         .select('firstName lastName email assignedBlocks')
         .populate('assignedBlocks', 'name code blockName qrCode')
@@ -497,8 +662,13 @@ router.get('/reference', async (req, res, next) => {
         .select('itemType itemId equipmentSnapshot issuedTo issuedAt')
         .populate('issuedTo', 'firstName lastName')
         .lean(),
+      // All blocks/objects — destination options for the issue form.
+      Project.find({ tenantId: req.tenantId, isComplex: { $ne: true } })
+        .select('name code blockName parentId floors qrCode')
+        .sort({ name: 1 })
+        .lean(),
     ]);
-    return success(res, { ustas, equipment, warehouses, activeEquipmentCustody });
+    return success(res, { ustas, equipment, warehouses, activeEquipmentCustody, blocks });
   } catch (err) { next(err); }
 });
 

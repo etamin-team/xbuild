@@ -73,6 +73,11 @@ const hrmEmployeeSchema = new mongoose.Schema({
 
   userId: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
 
+  // Face ID enrollment (recognition/matching happens on the scanner device;
+  // the server just stores the reference embedding + photo).
+  faceDescriptor: { type: [Number], default: undefined }, // e.g. 128-d face embedding
+  faceEnrolledAt: { type: Date, default: null },
+
   history: [historySchema],
 
   emergencyContact: {

@@ -103,6 +103,8 @@ app.use('/api/v1/hrm/performance',     authenticate, checkSubscription('hrm'), r
 app.use('/api/v1/hrm/documents',       authenticate, checkSubscription('hrm'), require('./routes/hrm-documents'));
 app.use('/api/v1/hrm/sale-categories', authenticate, checkSubscription('hrm'), require('./routes/hrm-sale-categories'));
 app.use('/api/v1/hrm/sales-records',   authenticate, checkSubscription('hrm'), require('./routes/hrm-sales-records'));
+app.use('/api/v1/hrm/devices',         require('./routes/hrm-devices'));            // admin kiosk registry (self-auth)
+app.use('/api/v1/hrm/scanner',         require('./routes/hrm-attendance-device'));  // Face ID terminal (device token)
 
 app.use((req, res) => {
   res.status(404).json({ success: false, message: `Route ${req.originalUrl} not found` });
@@ -122,5 +124,10 @@ app.use((err, req, res, next) => {
 // (safe + idempotent — runs on every boot, generates only for blocks without qrCode)
 const { backfillMissingQrCodes } = require('./controllers/projects.controller');
 backfillMissingQrCodes();
+
+// One-time startup backfill: create opening FIFO cost layers for any existing
+// stock that predates layer tracking (safe + idempotent).
+const { backfillOpeningLayers } = require('./services/costing');
+backfillOpeningLayers();
 
 module.exports = app;

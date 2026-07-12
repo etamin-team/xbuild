@@ -32,6 +32,30 @@ function normalizeCode(raw) {
   return raw.trim().toUpperCase().replace(/^BLK-/, '').replace(/\s+/g, '');
 }
 
+// Parse a floor value into an integer (or null). Accepts a bare number.
+function toFloor(val) {
+  if (val === null || val === undefined || val === '') return null;
+  const s = String(val).trim();
+  if (!/^-?\d+$/.test(s)) return null;
+  const n = parseInt(s, 10);
+  return Number.isInteger(n) ? n : null;
+}
+
+// Extract an optional floor number from a scanned floor QR (deep link
+// contains &floor=N). Bare typed codes never carry a floor.
+function extractFloor(raw) {
+  if (raw === null || raw === undefined) return null;
+  const m = String(raw).match(/[?&]floor=([^&]+)/);
+  return m ? toFloor(decodeURIComponent(m[1])) : null;
+}
+
+function floorLabelUz(n) {
+  if (n === 0) return 'Тех. қават';
+  if (n === -1) return 'Подвал';
+  if (n <= -2) return n === -2 ? 'Паркинг' : `Паркинг-${Math.abs(n) - 1}`;
+  return `${n}-қават`;
+}
+
 function isHttps() {
   if (typeof window === 'undefined') return false;
   // localhost is treated as secure context for camera
@@ -53,19 +77,22 @@ export default function UstaTransfer() {
 
   const [searchParams, setSearchParams] = useSearchParams();
   const urlCode = searchParams.get('code') || '';
+  const urlFloor = searchParams.get('floor');
 
   const [scannedCode, setScannedCode] = useState(null);
+  const [scannedFloor, setScannedFloor] = useState(null);
   const [showConfirm, setShowConfirm] = useState(false);
   const [showScanner, setShowScanner] = useState(false);
   const [manualCode, setManualCode] = useState(urlCode);
 
   const transferMut = useMutation({
-    mutationFn: (blockCode) => api.post('/custody/transfer-to-block', { blockCode: `BLK-${blockCode}` }),
+    mutationFn: ({ code, floor }) => api.post('/custody/transfer-to-block', { blockCode: `BLK-${code}`, floor }),
     onSuccess: (res) => {
       toast.success(res?.message || 'Ўтказилди');
       qc.invalidateQueries({ queryKey: ['custody-mine'] });
       setShowConfirm(false);
       setScannedCode(null);
+      setScannedFloor(null);
       setManualCode('');
       setTimeout(() => navigate('/usta/materials'), 1200);
     },
@@ -81,6 +108,7 @@ export default function UstaTransfer() {
     }
     setShowScanner(false);
     setScannedCode(code);
+    setScannedFloor(extractFloor(rawCode));
     setShowConfirm(true);
   };
 
@@ -94,6 +122,7 @@ export default function UstaTransfer() {
     const code = normalizeCode(manualCode);
     if (!code) return;
     setScannedCode(code);
+    setScannedFloor(extractFloor(manualCode));
     setShowConfirm(true);
   };
 
@@ -112,6 +141,7 @@ export default function UstaTransfer() {
   const closeConfirm = () => {
     setShowConfirm(false);
     setScannedCode(null);
+    setScannedFloor(null);
     setManualCode('');
     // Drop the deep-link ?code= once the user has acted on it, so refresh
     // doesn't keep reopening the confirm modal.
@@ -128,8 +158,9 @@ export default function UstaTransfer() {
     const code = normalizeCode(urlCode);
     if (!code) return;
     setScannedCode(code);
+    setScannedFloor(toFloor(urlFloor));
     setShowConfirm(true);
-  }, [urlCode, isLoading, materials.length, scannedCode, showConfirm]);
+  }, [urlCode, urlFloor, isLoading, materials.length, scannedCode, showConfirm]);
 
   if (isLoading) {
     return (
@@ -272,7 +303,7 @@ export default function UstaTransfer() {
             <Button
               icon={<CheckCircle2 size={15} />}
               loading={transferMut.isPending}
-              onClick={() => transferMut.mutate(scannedCode)}
+              onClick={() => transferMut.mutate({ code: scannedCode, floor: scannedFloor })}
             >
               Ҳа, ўтказиш
             </Button>
@@ -280,11 +311,22 @@ export default function UstaTransfer() {
         }
       >
         <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 mb-4">
-          <p className="text-xs text-emerald-700 font-semibold uppercase tracking-wide mb-1">Блок</p>
-          <p className="font-mono font-bold text-emerald-900">BLK-{scannedCode}</p>
+          <p className="text-xs text-emerald-700 font-semibold uppercase tracking-wide mb-1">
+            {scannedFloor !== null ? 'Блок · Қават' : 'Блок'}
+          </p>
+          <p className="font-mono font-bold text-emerald-900">
+            BLK-{scannedCode}
+            {scannedFloor !== null && (
+              <span className="ml-2 px-2 py-0.5 rounded-md bg-emerald-600 text-white text-xs align-middle">
+                {floorLabelUz(scannedFloor)}
+              </span>
+            )}
+          </p>
         </div>
         <p className="text-sm text-slate-600 mb-3">
-          Қуйидаги материаллар блокка ўтказилади:
+          {scannedFloor !== null
+            ? `Қуйидаги материаллар ${floorLabelUz(scannedFloor)}га ўтказилади:`
+            : 'Қуйидаги материаллар блокка ўтказилади:'}
         </p>
         <div className="space-y-2 max-h-64 overflow-y-auto">
           {materials.map((m) => (

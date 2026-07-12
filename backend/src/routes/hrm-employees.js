@@ -2,7 +2,7 @@ const express = require('express');
 const router = express.Router();
 const { authenticate } = require('../middleware/auth');
 const HrmEmployee = require('../models/HrmEmployee');
-const { success, created, paginated, notFound } = require('../utils/response');
+const { success, created, paginated, notFound, error } = require('../utils/response');
 
 router.use(authenticate);
 
@@ -167,6 +167,36 @@ router.delete('/:id', async (req, res, next) => {
     );
     if (!emp) return notFound(res);
     return success(res, null, 'Terminated');
+  } catch (err) { next(err); }
+});
+
+// Enroll a face descriptor for Face ID attendance (descriptor computed on-device).
+router.post('/:id/face-enroll', async (req, res, next) => {
+  try {
+    const { descriptor, photo } = req.body;
+    if (!Array.isArray(descriptor) || !descriptor.length) {
+      return error(res, 'descriptor (number array) is required', 400);
+    }
+    const update = { faceDescriptor: descriptor.map(Number), faceEnrolledAt: new Date() };
+    if (photo) update.photo = photo;
+    const emp = await HrmEmployee.findOneAndUpdate(
+      { _id: req.params.id, tenantId: req.tenantId }, update, { new: true }
+    ).select('firstName lastName faceEnrolledAt photo');
+    if (!emp) return notFound(res);
+    return success(res, emp, 'Face enrolled');
+  } catch (err) { next(err); }
+});
+
+// Remove Face ID enrollment.
+router.delete('/:id/face-enroll', async (req, res, next) => {
+  try {
+    const emp = await HrmEmployee.findOneAndUpdate(
+      { _id: req.params.id, tenantId: req.tenantId },
+      { $unset: { faceDescriptor: '' }, faceEnrolledAt: null },
+      { new: true }
+    );
+    if (!emp) return notFound(res);
+    return success(res, null, 'Face enrollment removed');
   } catch (err) { next(err); }
 });
 

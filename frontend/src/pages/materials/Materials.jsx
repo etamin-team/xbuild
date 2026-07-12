@@ -34,6 +34,7 @@ const schema = z.object({
   category: z.string().min(1, 'Категория мажбурий'),
   unit: z.string().min(1, 'Ўлчов бирлиги мажбурий'),
   sku: z.string().optional(),
+  location: z.string().optional(),
   manufacturer: z.string().min(1, 'Ишлаб чиқарувчи мажбурий'),
   brand: z.string().min(1, 'Марка мажбурий'),
   minStock: z.preprocess(
@@ -51,11 +52,14 @@ const defaultValues = {
   sku: '',
   category: '',
   unit: '',
+  location: '',
   manufacturer: '',
   brand: '',
   minStock: '',
   currentCost: '',
 };
+
+const isLowStock = (m) => Number(m.currentStock) <= Number(m.minStock || 0);
 
 export default function Materials() {
   const qc = useQueryClient();
@@ -65,10 +69,11 @@ export default function Materials() {
   const [search, setSearch] = useState('');
   const [editingMaterial, setEditingMaterial] = useState(null);
   const [selected, setSelected] = useState(() => new Set());
+  const [lowOnly, setLowOnly] = useState(false);
   const { printLabels, labelPrinterNode } = useLabelPrint();
   const tableHeaders = canManageMaterials
-    ? ['Материал', 'SKU', 'Категория', 'Ўлчов', 'Ишлаб чиқарувчи', 'Марка', 'Қолдиқ', 'Мин. захира', 'Нарх', 'Жами', 'Амал']
-    : ['Материал', 'SKU', 'Категория', 'Ўлчов', 'Ишлаб чиқарувчи', 'Марка', 'Қолдиқ', 'Мин. захира', 'Нарх', 'Жами'];
+    ? ['Материал', 'SKU', 'Категория', 'Ўлчов', 'Ишлаб чиқарувчи', 'Марка', 'Жойлашув', 'Қолдиқ', 'Мин. захира', 'Нарх', 'Жами', 'Амал']
+    : ['Материал', 'SKU', 'Категория', 'Ўлчов', 'Ишлаб чиқарувчи', 'Марка', 'Жойлашув', 'Қолдиқ', 'Мин. захира', 'Нарх', 'Жами'];
 
   const { data, isLoading } = useQuery({
     queryKey: ['materials', search],
@@ -99,6 +104,7 @@ export default function Materials() {
       sku: editingMaterial.sku || '',
       category: editingMaterial.category || '',
       unit: editingMaterial.unit || '',
+      location: editingMaterial.location || '',
       manufacturer: editingMaterial.manufacturer || '',
       brand: editingMaterial.brand || '',
       minStock: editingMaterial.minStock ?? '',
@@ -136,13 +142,15 @@ export default function Materials() {
   };
 
   const rows = data || [];
+  const lowCount = rows.filter(isLowStock).length;
+  const visibleRows = lowOnly ? rows.filter(isLowStock) : rows;
   const toggleOne = (id) => setSelected((prev) => {
     const next = new Set(prev);
     if (next.has(id)) next.delete(id); else next.add(id);
     return next;
   });
-  const allSelected = rows.length > 0 && rows.every((m) => selected.has(m._id));
-  const toggleAll = () => setSelected(() => (allSelected ? new Set() : new Set(rows.map((m) => m._id))));
+  const allSelected = visibleRows.length > 0 && visibleRows.every((m) => selected.has(m._id));
+  const toggleAll = () => setSelected(() => (allSelected ? new Set() : new Set(visibleRows.map((m) => m._id))));
   const printSelected = () => {
     const chosen = rows.filter((m) => selected.has(m._id));
     printLabels(chosen.map(materialLabel));
@@ -156,6 +164,18 @@ export default function Materials() {
     >
       <div className="flex flex-col sm:flex-row gap-3 mb-2 sm:items-center">
         <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Қидириш..." className="input max-w-xs w-full sm:w-auto" />
+        <button
+          type="button"
+          onClick={() => setLowOnly((v) => !v)}
+          className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-sm font-medium border transition-colors ${
+            lowOnly
+              ? 'bg-amber-50 border-amber-300 text-amber-700'
+              : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50'
+          }`}
+        >
+          <AlertTriangle size={14} />
+          Кам қолдиқ{lowCount > 0 ? ` (${lowCount})` : ''}
+        </button>
         {canManageMaterials && selected.size > 0 && (
           <Button variant="secondary" size="sm" icon={<Printer size={14} />} onClick={printSelected}>
             Yorliq chop etish ({selected.size})
@@ -169,6 +189,13 @@ export default function Materials() {
           icon={Package}
           title="Материаллар топилмади"
           action={canManageMaterials ? <Button size="sm" onClick={() => setShowModal(true)}>Қўшиш</Button> : null}
+        />
+      ) : visibleRows.length === 0 ? (
+        <EmptyState
+          icon={AlertTriangle}
+          title="Кам қолдиқли материал йўқ"
+          description="Барча материаллар лимитдан юқори"
+          action={<Button size="sm" variant="secondary" onClick={() => setLowOnly(false)}>Барчасини кўрсатиш</Button>}
         />
       ) : (
         <div className="overflow-x-auto rounded-xl border border-slate-200 shadow-sm">
@@ -186,8 +213,8 @@ export default function Materials() {
               </tr>
             </thead>
             <tbody>
-              {data.map((item) => {
-                const isLow = item.currentStock <= item.minStock;
+              {visibleRows.map((item) => {
+                const isLow = isLowStock(item);
                 return (
                   <tr key={item._id}>
                     {canManageMaterials && (
@@ -211,6 +238,7 @@ export default function Materials() {
                     <td className="text-xs text-slate-500">{item.unit}</td>
                     <td className="text-xs text-slate-600">{item.manufacturer || '—'}</td>
                     <td className="text-xs text-slate-600">{item.brand || '—'}</td>
+                    <td className="text-xs text-slate-600">{item.location || '—'}</td>
                     <td className={`font-semibold ${isLow ? 'text-red-600' : 'text-slate-900'}`}>{formatNumber(item.currentStock)}</td>
                     <td className="text-slate-400 text-xs">{formatNumber(item.minStock)}</td>
                     <td className="text-xs">{formatCurrency(item.currentCost)}</td>
@@ -284,6 +312,10 @@ export default function Materials() {
             <label className="label">Марка *</label>
             <input {...register('brand')} placeholder="М400" className={`input ${errors.brand ? 'border-red-400' : ''}`} />
             {errors.brand && <p className="form-error">{errors.brand.message}</p>}
+          </div>
+          <div className="col-span-2">
+            <label className="label">Жойлашув (омбордаги ўрни)</label>
+            <input {...register('location')} placeholder="Масалан: А қатор, 3-текча" className="input" />
           </div>
           <div>
             <label className="label">Мин. захира</label>

@@ -13,6 +13,8 @@ import { PageWrapper } from '../../components/layout/PageWrapper';
 import { Button } from '../../components/common/Button';
 import { StatusBadge } from '../../components/common/Badge';
 import { BlockQrModal } from '../../components/common/BlockQrModal';
+import { FloorQrModal } from '../../components/common/FloorQrModal';
+import { floorLabelFor, undergroundConfig } from '../../components/common/qrLabel';
 import { ProjectDetailSkeleton, ProjectCardSkeleton } from './ProjectsSkeleton';
 import { ProjectFormModal } from './ProjectFormModal';
 import { ComplexFormModal } from './ComplexFormModal';
@@ -37,6 +39,7 @@ export default function ProjectDetailPage({ apiConfig }) {
   const [blockFilter, setBlockFilter]   = useState('');
   const [isFiltering, setIsFiltering]   = useState(false);
   const [qrBlock, setQrBlock]           = useState(null);
+  const [qrFloor, setQrFloor]           = useState(null);
 
   const { data, isLoading, error } = useQuery({
     queryKey: [queryKeyProject, id],
@@ -544,6 +547,52 @@ export default function ProjectDetailPage({ apiConfig }) {
             </div>
           </div>
         </div>
+
+        {(() => {
+          // Underground count from the typed podval/parking config (with legacy
+          // fallback), but never fewer than the server-computed undergroundFloors.
+          const undergroundCount = Math.max(undergroundConfig(p).total, Number(p.undergroundFloors) || 0);
+          const floorList = [
+            ...Array.from({ length: p.floors || 0 }, (_, i) => i + 1),
+            ...Array.from({ length: undergroundCount }, (_, i) => -(i + 1)), // -1, -2, …
+          ];
+          if (floorList.length === 0) return null;
+          return (
+          <div className="bg-white rounded-xl border border-slate-200 p-5">
+            <div className="flex items-center justify-between mb-4">
+              <div className="flex items-center gap-2">
+                <QrCode size={16} className="text-indigo-600" />
+                <h3 className="text-sm font-semibold text-slate-900">Қаватлар QR кодлари</h3>
+              </div>
+              <span className="text-xs text-slate-400">
+                {p.floors || 0} та қават{undergroundCount > 0 ? ` + ${undergroundCount} ер ости` : ''}
+              </span>
+            </div>
+            <p className="text-xs text-slate-500 mb-4">
+              Ҳар бир қаватнинг QR кодини чоп этиб, қават кириш жойига ёпиштиринг. Уста материалларни олгач,
+              керакли қават QR кодини сканерлаб материалларни ўша қаватга ўтказади.
+            </p>
+            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3">
+              {floorList.map((n) => (
+                <button
+                  key={n}
+                  type="button"
+                  onClick={() => setQrFloor(n)}
+                  className="flex items-center gap-3 p-3 rounded-xl border border-slate-200 bg-slate-50 hover:border-indigo-300 hover:bg-indigo-50/50 transition-all text-left group"
+                >
+                  <div className="flex items-center justify-center w-10 h-10 rounded-xl bg-white border border-slate-200 shrink-0 group-hover:border-indigo-200">
+                    <QrCode size={18} className="text-slate-400 group-hover:text-indigo-600" />
+                  </div>
+                  <div className="min-w-0">
+                    <p className="text-sm font-semibold text-slate-800 truncate">{floorLabelFor(p, n)}</p>
+                    <p className="text-[11px] text-slate-400">QR код</p>
+                  </div>
+                </button>
+              ))}
+            </div>
+          </div>
+          );
+        })()}
       </div>
 
       <ProjectFormModal apiConfig={apiConfig}
@@ -557,6 +606,14 @@ export default function ProjectDetailPage({ apiConfig }) {
         block={qrBlock}
         isOpen={!!qrBlock}
         onClose={() => setQrBlock(null)}
+      />
+
+      <FloorQrModal
+        project={p}
+        floor={qrFloor}
+        isOpen={qrFloor !== null}
+        onClose={() => setQrFloor(null)}
+        onGenerated={() => qc.invalidateQueries({ queryKey: [queryKeyProject, id] })}
       />
 
       {lightboxIdx !== null && Array.isArray(p.images) && (

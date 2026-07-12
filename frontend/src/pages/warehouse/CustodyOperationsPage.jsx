@@ -1,4 +1,4 @@
-import { useState, useMemo } from 'react';
+import { useState, useMemo, useEffect } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import * as XLSX from 'xlsx';
 import {
@@ -14,6 +14,7 @@ import { LoadingOverlay } from '../../components/common/Spinner';
 import { EmptyState } from '../../components/common/EmptyState';
 import { cn } from '../../utils/cn';
 import { formatDateTime, formatDate } from '../../utils/format';
+import { floorLabel } from '../../components/common/qrLabel';
 
 const STATUS_CONFIG = {
   active:     { label: 'Фаол',         color: 'bg-amber-50 text-amber-700 border-amber-200', icon: Clock },
@@ -24,48 +25,48 @@ const REASON_CONFIG = {
   returned:    { label: 'Омборга қайтарилди', color: 'bg-blue-50 text-blue-700' },
 };
 
+const PAGE_SIZE = 50;
+
 export default function CustodyOperationsPage() {
-  // Filters
+  // Filters (all applied server-side now)
   const [statusFilter, setStatusFilter]   = useState('all');   // all | active | closed
   const [itemTypeFilter, setItemType]     = useState('all');   // all | material | equipment
+  const [blockFilter, setBlockFilter]     = useState('all');   // all | <blockId>
   const [search, setSearch]               = useState('');
+  const [page, setPage]                   = useState(1);
   const [showExport, setShowExport]       = useState(false);
 
-  // Query — always fetch closed+active by passing status=all (backend understands)
-  const { data: records = [], isLoading, refetch } = useQuery({
-    queryKey: ['custody-history', statusFilter, itemTypeFilter],
+  // Debounce the search box so we don't fire a request per keystroke.
+  const [debouncedSearch, setDebouncedSearch] = useState('');
+  useEffect(() => {
+    const t = setTimeout(() => setDebouncedSearch(search), 350);
+    return () => clearTimeout(t);
+  }, [search]);
+
+  // Any filter change resets to the first page.
+  useEffect(() => { setPage(1); }, [statusFilter, itemTypeFilter, blockFilter, debouncedSearch]);
+
+  const { data, isLoading, isFetching, refetch } = useQuery({
+    queryKey: ['custody-history', statusFilter, itemTypeFilter, blockFilter, debouncedSearch, page],
     queryFn: () => {
       const params = new URLSearchParams();
-      if (statusFilter !== 'all')    params.append('status', statusFilter);
-      if (itemTypeFilter !== 'all')  params.append('itemType', itemTypeFilter);
-      params.append('limit', '500');
+      if (statusFilter !== 'all')   params.append('status', statusFilter);
+      if (itemTypeFilter !== 'all') params.append('itemType', itemTypeFilter);
+      if (blockFilter !== 'all')    params.append('blockId', blockFilter);
+      if (debouncedSearch.trim())   params.append('search', debouncedSearch.trim());
+      params.append('page', String(page));
+      params.append('limit', String(PAGE_SIZE));
       return api.get(`/custody?${params.toString()}`);
     },
-    select: (r) => r?.data || [],
+    select: (r) => r?.data || {},
+    placeholderData: (prev) => prev, // keep previous page visible while fetching
   });
 
-  // Client-side search across item name, usta, issued-by
-  const filtered = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    if (!q) return records;
-    return records.filter((r) => {
-      const item  = r.materialSnapshot?.name || r.equipmentSnapshot?.name || '';
-      const usta  = r.issuedTo ? `${r.issuedTo.firstName} ${r.issuedTo.lastName}` : '';
-      const by    = r.issuedBy ? `${r.issuedBy.firstName} ${r.issuedBy.lastName}` : '';
-      const block = r.transferredToBlock?.name || '';
-      return [item, usta, by, block, r.itemType].some((s) => String(s).toLowerCase().includes(q));
-    });
-  }, [records, search]);
-
-  // Stats
-  const stats = useMemo(() => {
-    return {
-      total:      records.length,
-      active:     records.filter((r) => r.status === 'active').length,
-      transferred: records.filter((r) => r.closedReason === 'transferred').length,
-      returned:   records.filter((r) => r.closedReason === 'returned').length,
-    };
-  }, [records]);
+  const items       = data?.items || [];
+  const stats       = data?.stats || { total: 0, active: 0, transferred: 0, returned: 0 };
+  const blockOptions = (data?.blocks || []).map((b) => ({ id: b.id, name: b.name }));
+  const pagination  = data?.pagination || { total: 0, page: 1, pages: 1, limit: PAGE_SIZE };
+  const anyFilter   = statusFilter !== 'all' || itemTypeFilter !== 'all' || blockFilter !== 'all' || !!debouncedSearch.trim();
 
   return (
     <PageWrapper
@@ -77,7 +78,7 @@ export default function CustodyOperationsPage() {
             variant="secondary"
             icon={<Download size={14} />}
             onClick={() => setShowExport(true)}
-            disabled={records.length === 0}
+            disabled={stats.total === 0}
           >
             Экспорт
           </Button>
@@ -151,16 +152,31 @@ export default function CustodyOperationsPage() {
             </button>
           ))}
         </div>
+        {blockOptions.length > 0 && (
+          <div className="relative sm:w-48">
+            <Building2 size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
+            <select
+              value={blockFilter}
+              onChange={(e) => setBlockFilter(e.target.value)}
+              className="input pl-9 w-full"
+            >
+              <option value="all">Барча блоклар</option>
+              {blockOptions.map((b) => (
+                <option key={b.id} value={b.id}>{b.name}</option>
+              ))}
+            </select>
+          </div>
+        )}
       </div>
 
       {/* Table */}
       {isLoading ? (
         <LoadingOverlay />
-      ) : filtered.length === 0 ? (
+      ) : items.length === 0 ? (
         <EmptyState
           icon={Inbox}
-          title={records.length === 0 ? 'Тарих бўш' : 'Мос ёзув топилмади'}
-          description={records.length === 0
+          title={!anyFilter ? 'Тарих бўш' : 'Мос ёзув топилмади'}
+          description={!anyFilter
             ? 'Ҳеч қандай чиқариш ёки қайтариш амалга оширилмаган'
             : 'Қидирув ёки фильтрни ўзгартириб кўринг'}
         />
@@ -182,7 +198,7 @@ export default function CustodyOperationsPage() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {filtered.map((r) => {
+                {items.map((r) => {
                   const item = r.materialSnapshot?.name || r.equipmentSnapshot?.name || '—';
                   const itemSubtitle = [
                     r.materialSnapshot?.brand,
@@ -256,6 +272,11 @@ export default function CustodyOperationsPage() {
                           <div className="flex items-center gap-1 text-xs text-slate-700">
                             <Building2 size={11} className="text-slate-400" />
                             <span className="truncate max-w-30">{r.transferredToBlock.name}</span>
+                            {r.transferredToFloor !== null && r.transferredToFloor !== undefined && (
+                              <span className="shrink-0 px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-600 font-medium">
+                                {r.transferredToFloorLabel || floorLabel(r.transferredToFloor)}
+                              </span>
+                            )}
                           </div>
                         ) : <span className="text-slate-300 text-xs">—</span>}
                       </td>
@@ -268,9 +289,29 @@ export default function CustodyOperationsPage() {
               </tbody>
             </table>
           </div>
-          <div className="px-4 py-3 border-t border-slate-100 bg-slate-50/40 text-xs text-slate-500 flex items-center justify-between">
-            <span>Кўрсатилмоқда: <strong className="text-slate-700">{filtered.length}</strong> / {records.length}</span>
-            <span>Энг олдинги 500 та ёзув</span>
+          <div className="px-4 py-3 border-t border-slate-100 bg-slate-50/40 text-xs text-slate-500 flex items-center justify-between gap-3">
+            <span>
+              {((pagination.page - 1) * pagination.limit) + 1}–{Math.min(pagination.page * pagination.limit, pagination.total)}
+              {' / '}<strong className="text-slate-700">{pagination.total}</strong>
+              {isFetching && <span className="ml-2 text-slate-400">янгиланмоқда…</span>}
+            </span>
+            <div className="flex items-center gap-1">
+              <button
+                onClick={() => setPage((p) => Math.max(1, p - 1))}
+                disabled={pagination.page <= 1 || isFetching}
+                className="px-2.5 py-1.5 rounded-md border border-slate-200 bg-white text-slate-600 disabled:opacity-40 disabled:cursor-not-allowed hover:bg-slate-50"
+              >
+                Олдинги
+              </button>
+              <span className="px-2 text-slate-500">{pagination.page} / {pagination.pages}</span>
+              <button
+                onClick={() => setPage((p) => Math.min(pagination.pages, p + 1))}
+                disabled={pagination.page >= pagination.pages || isFetching}
+                className="px-2.5 py-1.5 rounded-md border border-slate-200 bg-white text-slate-600 disabled:opacity-40 disabled:cursor-not-allowed hover:bg-slate-50"
+              >
+                Кейинги
+              </button>
+            </div>
           </div>
         </div>
       )}
@@ -278,7 +319,6 @@ export default function CustodyOperationsPage() {
       <ExportCustodyModal
         isOpen={showExport}
         onClose={() => setShowExport(false)}
-        records={records}
       />
     </PageWrapper>
   );
@@ -312,8 +352,17 @@ const REASONS = [
   { v: 'returned',    l: 'Омборга қайтарилди' },
 ];
 
-function ExportCustodyModal({ isOpen, onClose, records }) {
-  // Build lists of unique ustas + blocks from the already-loaded records
+function ExportCustodyModal({ isOpen, onClose }) {
+  // Fetch the COMPLETE dataset (not just the current page) so the export is never
+  // truncated. Only runs while the modal is open.
+  const { data: records = [], isLoading: recordsLoading } = useQuery({
+    queryKey: ['custody-export'],
+    queryFn: () => api.get('/custody?export=1'),
+    select: (r) => r?.data?.items || [],
+    enabled: isOpen,
+  });
+
+  // Build lists of unique ustas + blocks from the loaded records
   const ustaOptions = useMemo(() => {
     const map = new Map();
     records.forEach((r) => {
@@ -393,6 +442,7 @@ function ExportCustodyModal({ isOpen, onClose, records }) {
         'Якунлаш сабаби':      r.closedReason === 'transferred' ? 'Блокка ўтказилди' : r.closedReason === 'returned' ? 'Қайтарилди' : '',
         'Блок':                r.transferredToBlock?.name || r.transferredToBlock?.blockName || '',
         'Блок QR':             r.transferredToBlock?.qrCode || '',
+        'Қават':               r.transferredToFloorLabel || ((r.transferredToFloor !== null && r.transferredToFloor !== undefined) ? floorLabel(r.transferredToFloor) : ''),
         'Изоҳ':                r.notes || '',
       };
     });
@@ -438,8 +488,9 @@ function ExportCustodyModal({ isOpen, onClose, records }) {
         <div className="p-3 rounded-xl bg-blue-50 border border-blue-200 flex items-start gap-2">
           <FileSpreadsheet size={16} className="text-blue-600 mt-0.5 shrink-0" />
           <p className="text-xs text-blue-800">
-            Фақат жорий саҳифада юкланган ёзувлар ({records.length} та) экспорт қилинади.
-            Экспорт олдин кўпроқ ёзув керак бўлса, кейинроқ back-end'ни кенгайтириш мумкин.
+            {recordsLoading
+              ? 'Ёзувлар юкланмоқда…'
+              : `Барча ёзувлар (${records.length} та) бўйича фильтрлаб экспорт қилинади.`}
           </p>
         </div>
 
@@ -525,7 +576,8 @@ function ExportCustodyModal({ isOpen, onClose, records }) {
             <Button
               icon={<Download size={14} />}
               onClick={handleExport}
-              disabled={previewCount === 0}
+              loading={recordsLoading}
+              disabled={previewCount === 0 || recordsLoading}
             >
               Excel юклаш
             </Button>

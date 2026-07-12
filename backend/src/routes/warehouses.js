@@ -5,12 +5,15 @@ const { authenticate, checkPermission } = require('../middleware/auth');
 const Warehouse = require('../models/Warehouse');
 const WarehouseStock = require('../models/WarehouseStock');
 const StockMovement = require('../models/StockMovement');
+const StockLayer = require('../models/StockLayer');
 const Material = require('../models/Material');
 const Project = require('../models/Project');
 const Stage = require('../models/Stage');
 const User = require('../models/User');
+const Supplier = require('../models/Supplier');
 const { success, created, paginated, notFound, error } = require('../utils/response');
 const { createWarehouseNotifications } = require('../utils/warehouseNotifications');
+const costing = require('../services/costing');
 
 router.use(authenticate);
 
@@ -99,15 +102,16 @@ function buildMovementSnapshot(stock, material, payload = {}) {
 router.get('/reference-data', checkPermission('warehouse', 'view'), async (req, res, next) => {
   try {
     const warehouseFilter = await getAccessibleWarehouseFilter(req);
-    const [materials, warehouses, projects, stages, users] = await Promise.all([
+    const [materials, warehouses, projects, stages, users, suppliers] = await Promise.all([
       Material.find({ tenantId: req.tenantId, isActive: true }).select('name sku unit category brand manufacturer minStock').sort({ name: 1 }).limit(300),
       Warehouse.find(warehouseFilter).select('name type').sort({ name: 1 }),
       Project.find({ tenantId: req.tenantId, isActive: true }).select('name').sort({ name: 1 }).limit(200),
       Stage.find({ tenantId: req.tenantId }).select('name projectId').sort({ name: 1 }).limit(300),
       User.find({ tenantId: req.tenantId, isActive: true, role: { $in: ['storekeeper', 'foreman', 'admin', 'super_admin'] } }).select('firstName lastName role').sort({ firstName: 1 }).limit(100),
+      Supplier.find({ tenantId: req.tenantId, isActive: true }).select('name phone').sort({ name: 1 }).limit(500),
     ]);
 
-    return success(res, { materials, warehouses, projects, stages, users });
+    return success(res, { materials, warehouses, projects, stages, users, suppliers });
   } catch (err) { next(err); }
 });
 
@@ -322,12 +326,19 @@ router.post('/:id/receipt', checkPermission('warehouse', 'edit'), async (req, re
     const stockBefore = stock.currentStock;
     const stockAfter = stockBefore + qty;
     const totalCost = qty * cost;
-    const nextAverageCost = stockAfter > 0
-      ? ((stock.currentCost || 0) * stockBefore + cost * qty) / stockAfter
-      : cost;
+
+    // Migrate any pre-existing on-hand stock into an opening cost layer BEFORE
+    // adding the new lot, so old stock keeps its old price.
+    await costing.ensureOpeningLayer({
+      tenantId: req.tenantId,
+      warehouseId: warehouse._id,
+      materialId,
+      openingQty: stockBefore,
+      openingCost: stock.currentCost,
+      userId: req.user._id,
+    });
 
     stock.currentStock = stockAfter;
-    stock.currentCost = nextAverageCost;
     stock.lastPurchasePrice = cost;
     stock.totalReceived += qty;
     stock.lastMovementAt = new Date();
@@ -370,6 +381,21 @@ router.post('/:id/receipt', checkPermission('warehouse', 'edit'), async (req, re
       createdBy: req.user._id,
     });
 
+    // New receipt = its own FIFO cost layer at the new price.
+    await costing.addLayer({
+      tenantId: req.tenantId,
+      warehouseId: warehouse._id,
+      materialId,
+      qty,
+      unitCost: cost,
+      movementId: movement._id,
+      supplierId: isObjectId(supplierId) ? supplierId : undefined,
+      batchNumber,
+      userId: req.user._id,
+    });
+    // Display cost = weighted average of remaining layers.
+    await costing.recalcStockCost({ tenantId: req.tenantId, warehouseId: warehouse._id, materialId });
+
     await syncMaterialAggregate(req.tenantId, materialId);
     await createWarehouseNotifications({
       tenantId: req.tenantId,
@@ -399,17 +425,44 @@ router.post('/:id/issue', checkPermission('warehouse', 'edit'), async (req, res,
     if (!warehouse) return notFound(res, 'Warehouse not found');
     if (!material) return notFound(res, 'Material not found');
 
-    const stock = await WarehouseStock.findOne({ tenantId: req.tenantId, warehouseId: warehouse._id, materialId });
-    if (!stock) return notFound(res, 'Warehouse stock item not found');
-    if (stock.currentStock < qty) return error(res, `Not enough stock. Available: ${stock.currentStock}`, 400);
+    // Atomic conditional decrement is the real oversell guard: it only succeeds
+    // when currentStock >= qty, so concurrent issues can't drive stock negative.
+    const stock = await WarehouseStock.findOneAndUpdate(
+      { tenantId: req.tenantId, warehouseId: warehouse._id, materialId, currentStock: { $gte: qty } },
+      { $inc: { currentStock: -qty, totalIssued: qty }, $set: { lastMovementAt: new Date(), updatedBy: req.user._id } },
+      { new: false },
+    );
+    if (!stock) {
+      const exists = await WarehouseStock.findOne({ tenantId: req.tenantId, warehouseId: warehouse._id, materialId }).select('currentStock');
+      if (!exists) return notFound(res, 'Warehouse stock item not found');
+      return error(res, `Not enough stock. Available: ${exists.currentStock}`, 400);
+    }
 
-    const stockBefore = stock.currentStock;
+    const stockBefore = stock.currentStock; // pre-update snapshot (new: false)
     const stockAfter = stockBefore - qty;
-    stock.currentStock = stockAfter;
-    stock.totalIssued += qty;
-    stock.lastMovementAt = new Date();
-    stock.updatedBy = req.user._id;
-    await stock.save();
+
+    // Migrate pre-existing stock into layers, then consume oldest-first at true
+    // cost. If anything fails, revert the decrement so nothing is lost.
+    let consumption;
+    try {
+      await costing.ensureOpeningLayer({
+        tenantId: req.tenantId,
+        warehouseId: warehouse._id,
+        materialId,
+        openingQty: stockBefore,
+        openingCost: stock.currentCost,
+        userId: req.user._id,
+      });
+      consumption = await costing.consumeFIFO({
+        tenantId: req.tenantId, warehouseId: warehouse._id, materialId, qty, fallbackUnitCost: stock.currentCost, context: 'issue',
+      });
+      await costing.recalcStockCost({ tenantId: req.tenantId, warehouseId: warehouse._id, materialId });
+    } catch (e) {
+      await WarehouseStock.updateOne({ _id: stock._id }, { $inc: { currentStock: qty, totalIssued: -qty } });
+      if (consumption) await costing.revertConsumption(consumption.consumed);
+      await costing.recalcStockCost({ tenantId: req.tenantId, warehouseId: warehouse._id, materialId });
+      throw e;
+    }
 
     const movement = await StockMovement.create({
       tenantId: req.tenantId,
@@ -417,8 +470,8 @@ router.post('/:id/issue', checkPermission('warehouse', 'edit'), async (req, res,
       warehouseId: warehouse._id,
       type: 'issue',
       quantity: qty,
-      unitCost: stock.currentCost,
-      totalCost: qty * stock.currentCost,
+      unitCost: consumption.avgUnitCost,
+      totalCost: consumption.totalCost,
       stockBefore,
       stockAfter,
       projectId,
@@ -463,45 +516,101 @@ router.post('/:id/transfer', checkPermission('warehouse', 'edit'), async (req, r
     if (!sourceWarehouse || !targetWarehouse) return notFound(res, 'Warehouse not found');
     if (!material) return notFound(res, 'Material not found');
 
-    const sourceStock = await WarehouseStock.findOne({ tenantId: req.tenantId, warehouseId: sourceWarehouse._id, materialId });
-    if (!sourceStock) return notFound(res, 'Source warehouse stock item not found');
-    if (sourceStock.currentStock < qty) return error(res, `Not enough stock. Available: ${sourceStock.currentStock}`, 400);
+    const sourceStockRead = await WarehouseStock.findOne({ tenantId: req.tenantId, warehouseId: sourceWarehouse._id, materialId });
+    if (!sourceStockRead) return notFound(res, 'Source warehouse stock item not found');
+    if (sourceStockRead.currentStock < qty) return error(res, `Not enough stock. Available: ${sourceStockRead.currentStock}`, 400);
 
     const targetStock = await getOrCreateWarehouseStock({
       tenantId: req.tenantId,
       warehouseId: targetWarehouse._id,
       material,
       payload: {
-        brand: sourceStock.brand,
-        manufacturer: sourceStock.manufacturer,
-        location: sourceStock.location,
-        minStock: sourceStock.minStock,
-        unitCost: sourceStock.currentCost,
+        brand: sourceStockRead.brand,
+        manufacturer: sourceStockRead.manufacturer,
+        location: sourceStockRead.location,
+        minStock: sourceStockRead.minStock,
+        unitCost: sourceStockRead.currentCost,
       },
       userId: req.user._id,
     });
 
-    const stockBefore = sourceStock.currentStock;
+    // Atomic source decrement — oversell guard (see issue handler).
+    const sourceStock = await WarehouseStock.findOneAndUpdate(
+      { tenantId: req.tenantId, warehouseId: sourceWarehouse._id, materialId, currentStock: { $gte: qty } },
+      { $inc: { currentStock: -qty, totalTransferredOut: qty }, $set: { lastMovementAt: new Date(), updatedBy: req.user._id } },
+      { new: false },
+    );
+    if (!sourceStock) {
+      const exists = await WarehouseStock.findOne({ tenantId: req.tenantId, warehouseId: sourceWarehouse._id, materialId }).select('currentStock');
+      return error(res, `Not enough stock. Available: ${exists ? exists.currentStock : 0}`, 400);
+    }
+
+    const stockBefore = sourceStock.currentStock; // pre-update snapshot (new: false)
     const stockAfter = stockBefore - qty;
     const targetStockBefore = targetStock.currentStock;
     const targetStockAfter = targetStockBefore + qty;
 
-    sourceStock.currentStock = stockAfter;
-    sourceStock.totalTransferredOut += qty;
-    sourceStock.lastMovementAt = new Date();
-    sourceStock.updatedBy = req.user._id;
-    await sourceStock.save();
+    // Everything after the source decrement is compensated on failure so a
+    // transfer is all-or-nothing even without multi-doc transactions.
+    let consumption;
+    let targetTouched = false;
+    const createdTargetLayerIds = [];
+    try {
+      // Consume source layers FIFO (migrating pre-existing stock first).
+      await costing.ensureOpeningLayer({
+        tenantId: req.tenantId,
+        warehouseId: sourceWarehouse._id,
+        materialId,
+        openingQty: stockBefore,
+        openingCost: sourceStock.currentCost,
+        userId: req.user._id,
+      });
+      consumption = await costing.consumeFIFO({
+        tenantId: req.tenantId, warehouseId: sourceWarehouse._id, materialId, qty, fallbackUnitCost: sourceStock.currentCost, context: 'transfer',
+      });
+      await costing.recalcStockCost({ tenantId: req.tenantId, warehouseId: sourceWarehouse._id, materialId });
 
-    const targetAverageCost = targetStockAfter > 0
-      ? ((targetStock.currentCost || 0) * targetStockBefore + (sourceStock.currentCost || 0) * qty) / targetStockAfter
-      : sourceStock.currentCost;
+      // Migrate the target's pre-existing stock into an opening layer first.
+      await costing.ensureOpeningLayer({
+        tenantId: req.tenantId,
+        warehouseId: targetWarehouse._id,
+        materialId,
+        openingQty: targetStockBefore,
+        openingCost: targetStock.currentCost,
+        userId: req.user._id,
+      });
 
-    targetStock.currentStock = targetStockAfter;
-    targetStock.currentCost = targetAverageCost;
-    targetStock.totalTransferredIn += qty;
-    targetStock.lastMovementAt = new Date();
-    targetStock.updatedBy = req.user._id;
-    await targetStock.save();
+      await WarehouseStock.updateOne(
+        { _id: targetStock._id },
+        { $inc: { currentStock: qty, totalTransferredIn: qty }, $set: { lastMovementAt: new Date(), updatedBy: req.user._id } },
+      );
+      targetTouched = true;
+
+      // Recreate the consumed lots in the target warehouse, preserving each price.
+      for (const seg of consumption.consumed) {
+        // eslint-disable-next-line no-await-in-loop
+        const layer = await costing.addLayer({
+          tenantId: req.tenantId,
+          warehouseId: targetWarehouse._id,
+          materialId,
+          qty: seg.qty,
+          unitCost: seg.unitCost,
+          userId: req.user._id,
+        });
+        createdTargetLayerIds.push(layer._id);
+      }
+      await costing.recalcStockCost({ tenantId: req.tenantId, warehouseId: targetWarehouse._id, materialId });
+    } catch (e) {
+      // Revert source side.
+      await WarehouseStock.updateOne({ _id: sourceStock._id }, { $inc: { currentStock: qty, totalTransferredOut: -qty } });
+      if (consumption) await costing.revertConsumption(consumption.consumed);
+      await costing.recalcStockCost({ tenantId: req.tenantId, warehouseId: sourceWarehouse._id, materialId });
+      // Revert target side.
+      if (targetTouched) await WarehouseStock.updateOne({ _id: targetStock._id }, { $inc: { currentStock: -qty, totalTransferredIn: -qty } });
+      if (createdTargetLayerIds.length) await StockLayer.deleteMany({ _id: { $in: createdTargetLayerIds } });
+      await costing.recalcStockCost({ tenantId: req.tenantId, warehouseId: targetWarehouse._id, materialId });
+      throw e;
+    }
 
     const movement = await StockMovement.create({
       tenantId: req.tenantId,
@@ -510,8 +619,8 @@ router.post('/:id/transfer', checkPermission('warehouse', 'edit'), async (req, r
       toWarehouseId: targetWarehouse._id,
       type: 'transfer',
       quantity: qty,
-      unitCost: sourceStock.currentCost,
-      totalCost: qty * sourceStock.currentCost,
+      unitCost: consumption.avgUnitCost,
+      totalCost: consumption.totalCost,
       stockBefore,
       stockAfter,
       targetStockBefore,
@@ -556,17 +665,41 @@ router.post('/:id/writeoff', checkPermission('warehouse', 'edit'), async (req, r
     if (!warehouse) return notFound(res, 'Warehouse not found');
     if (!material) return notFound(res, 'Material not found');
 
-    const stock = await WarehouseStock.findOne({ tenantId: req.tenantId, warehouseId: warehouse._id, materialId });
-    if (!stock) return notFound(res, 'Warehouse stock item not found');
-    if (stock.currentStock < qty) return error(res, `Not enough stock. Available: ${stock.currentStock}`, 400);
+    // Atomic conditional decrement — oversell guard (see issue handler).
+    const stock = await WarehouseStock.findOneAndUpdate(
+      { tenantId: req.tenantId, warehouseId: warehouse._id, materialId, currentStock: { $gte: qty } },
+      { $inc: { currentStock: -qty, totalWrittenOff: qty }, $set: { lastMovementAt: new Date(), updatedBy: req.user._id } },
+      { new: false },
+    );
+    if (!stock) {
+      const exists = await WarehouseStock.findOne({ tenantId: req.tenantId, warehouseId: warehouse._id, materialId }).select('currentStock');
+      if (!exists) return notFound(res, 'Warehouse stock item not found');
+      return error(res, `Not enough stock. Available: ${exists.currentStock}`, 400);
+    }
 
-    const stockBefore = stock.currentStock;
+    const stockBefore = stock.currentStock; // pre-update snapshot (new: false)
     const stockAfter = stockBefore - qty;
-    stock.currentStock = stockAfter;
-    stock.totalWrittenOff += qty;
-    stock.lastMovementAt = new Date();
-    stock.updatedBy = req.user._id;
-    await stock.save();
+
+    let consumption;
+    try {
+      await costing.ensureOpeningLayer({
+        tenantId: req.tenantId,
+        warehouseId: warehouse._id,
+        materialId,
+        openingQty: stockBefore,
+        openingCost: stock.currentCost,
+        userId: req.user._id,
+      });
+      consumption = await costing.consumeFIFO({
+        tenantId: req.tenantId, warehouseId: warehouse._id, materialId, qty, fallbackUnitCost: stock.currentCost, context: 'writeoff',
+      });
+      await costing.recalcStockCost({ tenantId: req.tenantId, warehouseId: warehouse._id, materialId });
+    } catch (e) {
+      await WarehouseStock.updateOne({ _id: stock._id }, { $inc: { currentStock: qty, totalWrittenOff: -qty } });
+      if (consumption) await costing.revertConsumption(consumption.consumed);
+      await costing.recalcStockCost({ tenantId: req.tenantId, warehouseId: warehouse._id, materialId });
+      throw e;
+    }
 
     const movement = await StockMovement.create({
       tenantId: req.tenantId,
@@ -574,8 +707,8 @@ router.post('/:id/writeoff', checkPermission('warehouse', 'edit'), async (req, r
       warehouseId: warehouse._id,
       type: 'writeoff',
       quantity: qty,
-      unitCost: stock.currentCost,
-      totalCost: qty * stock.currentCost,
+      unitCost: consumption.avgUnitCost,
+      totalCost: consumption.totalCost,
       stockBefore,
       stockAfter,
       reasonCode,
@@ -621,21 +754,60 @@ router.post('/:id/adjust', checkPermission('warehouse', 'edit'), async (req, res
     const stock = await getOrCreateWarehouseStock({ tenantId: req.tenantId, warehouseId: warehouse._id, material, payload: req.body, userId: req.user._id });
     const stockBefore = stock.currentStock;
     const stockAfter = targetQuantity;
-    stock.currentStock = stockAfter;
-    stock.totalAdjusted += Math.abs(stockAfter - stockBefore);
-    stock.lastMovementAt = new Date();
-    stock.updatedBy = req.user._id;
-    if (unitCost != null) stock.currentCost = normalizeNumber(unitCost, stock.currentCost);
-    await stock.save();
+    const delta = stockAfter - stockBefore;
+
+    // Migrate pre-existing stock into layers, then apply the delta to layers.
+    // The layer mutation + stock save are compensated together on failure.
+    let addedLayer = null;
+    let consumption = null;
+    try {
+      await costing.ensureOpeningLayer({
+        tenantId: req.tenantId,
+        warehouseId: warehouse._id,
+        materialId,
+        openingQty: stockBefore,
+        openingCost: stock.currentCost,
+        userId: req.user._id,
+      });
+      if (delta > 0) {
+        addedLayer = await costing.addLayer({
+          tenantId: req.tenantId,
+          warehouseId: warehouse._id,
+          materialId,
+          qty: delta,
+          unitCost: unitCost != null ? normalizeNumber(unitCost, stock.currentCost) : stock.currentCost,
+          userId: req.user._id,
+        });
+      } else if (delta < 0) {
+        consumption = await costing.consumeFIFO({
+          tenantId: req.tenantId, warehouseId: warehouse._id, materialId, qty: -delta, fallbackUnitCost: stock.currentCost, context: 'adjust',
+        });
+      }
+
+      stock.currentStock = stockAfter;
+      stock.totalAdjusted += Math.abs(delta);
+      stock.lastMovementAt = new Date();
+      stock.updatedBy = req.user._id;
+      await stock.save();
+    } catch (e) {
+      if (addedLayer) await StockLayer.deleteOne({ _id: addedLayer._id });
+      if (consumption) await costing.revertConsumption(consumption.consumed);
+      throw e;
+    }
+    // FIFO-safe: a provided unitCost prices ONLY the newly added quantity (the
+    // layer created above). Existing stock keeps its original cost for a clean
+    // audit trail — we intentionally do NOT reprice old layers here.
+    const adjCost = await costing.recalcStockCost({ tenantId: req.tenantId, warehouseId: warehouse._id, materialId });
+    const adjUnitCost = adjCost.avg != null ? adjCost.avg : (unitCost != null ? normalizeNumber(unitCost, stock.currentCost) : stock.currentCost);
 
     const movement = await StockMovement.create({
       tenantId: req.tenantId,
       materialId,
       warehouseId: warehouse._id,
       type: 'adjustment',
-      quantity: Math.abs(stockAfter - stockBefore),
-      unitCost: stock.currentCost,
-      totalCost: Math.abs(stockAfter - stockBefore) * stock.currentCost,
+      quantity: Math.abs(delta),
+      unitCost: adjUnitCost,
+      totalCost: Math.abs(delta) * adjUnitCost,
       stockBefore,
       stockAfter,
       reasonCode,

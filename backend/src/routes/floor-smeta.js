@@ -7,6 +7,8 @@ const Project     = require('../models/Project');
 const StageExpense = require('../models/StageExpense');
 const Stage       = require('../models/Stage');
 const { success, created, error, notFound } = require('../utils/response');
+const { floorLabel, floorLabelFor, computeUndergroundCount } = require('../utils/floors');
+const { computeAllowance, spendZone } = require('../utils/floorLimit');
 
 router.use(authenticate);
 
@@ -28,18 +30,19 @@ const FLOOR_TEMPLATE = () => [
   { category:'equipment', description:'Кран (материал кўтариш)',          unit:'смена', qty:3,   unitPrice:1_800_000 },
 ].map(it => ({ ...it, amount: it.qty * it.unitPrice }));
 
-function floorLabel(n) {
-  if (n === -1) return 'Подвал';
-  if (n === 0)  return 'Тех. қават';
-  return `${n}-қават`;
-}
-
 async function ensureFloors(tenantId, projectId) {
-  const project = await Project.findOne({ _id: projectId, tenantId }).select('floors');
+  const project = await Project.findOne({ _id: projectId, tenantId }).select('floors basementFloors podvalFloors parkingFloors');
   if (!project) return [];
   const floorCount = project.floors || 1;
 
-  const floorNums = Array.from({ length: floorCount }, (_, i) => i + 1);
+  // Underground (podval/parking) floors: -1, -2, … in front of the above-ground 1..N.
+  const underground = await computeUndergroundCount({
+    tenantId, projectId,
+    basementFloors: project.basementFloors, podvalFloors: project.podvalFloors, parkingFloors: project.parkingFloors,
+  });
+  const undergroundNums = Array.from({ length: underground }, (_, i) => -(underground - i)); // [-U..-1]
+  const aboveNums = Array.from({ length: floorCount }, (_, i) => i + 1);
+  const floorNums = [...undergroundNums, ...aboveNums];
 
   const existing = await FloorSmeta.find({ tenantId, projectId }).select('floorNumber');
   const existingNums = new Set(existing.map(f => f.floorNumber));
@@ -47,7 +50,7 @@ async function ensureFloors(tenantId, projectId) {
   const toCreate = floorNums.filter(n => !existingNums.has(n)).map(n => ({
     tenantId, projectId,
     floorNumber: n,
-    label: floorLabel(n),
+    label: floorLabelFor(project, n),
     items: FLOOR_TEMPLATE(),
     totalAmount: FLOOR_TEMPLATE().reduce((s, i) => s + i.amount, 0),
     status: 'draft',
@@ -56,7 +59,9 @@ async function ensureFloors(tenantId, projectId) {
   if (toCreate.length) {
     await FloorSmeta.insertMany(toCreate, { ordered: false }).catch(() => {});
   }
-  return FloorSmeta.find({ tenantId, projectId }).sort({ floorNumber: 1 });
+  return FloorSmeta.find({ tenantId, projectId })
+    .populate('increments.approvedBy', 'firstName lastName')
+    .sort({ floorNumber: 1 });
 }
 
 router.get('/', async (req, res, next) => {
@@ -71,7 +76,8 @@ router.get('/', async (req, res, next) => {
 router.get('/:id', async (req, res, next) => {
   try {
     const floor = await FloorSmeta.findOne({ _id: req.params.id, tenantId: req.tenantId })
-      .populate('approvedBy', 'firstName lastName');
+      .populate('approvedBy', 'firstName lastName')
+      .populate('increments.approvedBy', 'firstName lastName');
     if (!floor) return notFound(res);
     return success(res, floor);
   } catch (err) { next(err); }
@@ -113,6 +119,39 @@ router.post('/:id/approve', authorize('admin','super_admin'), async (req, res, n
     floor.approvedAt = new Date();
     await floor.save();
     return success(res, floor);
+  } catch (err) { next(err); }
+});
+
+// Admin grants extra budget beyond the 105% limit (raises the allowed cap).
+router.post('/:id/increment', authorize('admin','super_admin'), async (req, res, next) => {
+  try {
+    const amount = Number(req.body.amount);
+    if (!Number.isFinite(amount) || amount <= 0) return error(res, 'amount must be a positive number', 400);
+    const floor = await FloorSmeta.findOne({ _id: req.params.id, tenantId: req.tenantId });
+    if (!floor) return notFound(res);
+    floor.increments.push({
+      amount,
+      reason:     String(req.body.reason || '').trim(),
+      approvedBy: req.user._id,
+      approvedAt: new Date(),
+    });
+    await floor.save();
+    await floor.populate('increments.approvedBy', 'firstName lastName');
+    return success(res, floor, 'Лимит оширилди');
+  } catch (err) { next(err); }
+});
+
+// Admin removes a previously granted increment (correction).
+router.delete('/:id/increment/:incId', authorize('admin','super_admin'), async (req, res, next) => {
+  try {
+    const floor = await FloorSmeta.findOne({ _id: req.params.id, tenantId: req.tenantId });
+    if (!floor) return notFound(res);
+    const inc = floor.increments.id(req.params.incId);
+    if (!inc) return notFound(res, 'Increment not found');
+    inc.deleteOne();
+    await floor.save();
+    await floor.populate('increments.approvedBy', 'firstName lastName');
+    return success(res, floor, 'Ошириш бекор қилинди');
   } catch (err) { next(err); }
 });
 
@@ -215,12 +254,17 @@ router.get('/project/:projectId/summary', async (req, res, next) => {
     const CATS_LIST = ['materials','labor','equipment','logistics','admin','other'];
 
     const floorRows = floors.map(f => {
-      const planned      = f.totalAmount || 0;
       const directActual = floorActualMap[f.floorNumber] || 0;
       const actual       = directActual + commonPerFloor;
-      const variance     = actual - planned;
-      const pct          = planned > 0 ? Math.round((actual / planned) * 100) : 0;
       const catActual    = floorCatMap[f.floorNumber] || {};
+
+      const { planned, limitPct, approvedExtra, allowed } = computeAllowance(f);
+      const variance    = actual - planned;
+      const pct         = planned > 0 ? Math.round((actual / planned) * 100) : 0;
+      const directPct   = planned > 0 ? Math.round((directActual / planned) * 100) : 0;
+      const zone        = spendZone(directActual, planned, allowed);
+      const overLimit   = zone === 'over';
+      const overBy      = overLimit ? directActual - allowed : 0;
 
       return {
         _id:          f._id,
@@ -232,6 +276,14 @@ router.get('/project/:projectId/summary', async (req, res, next) => {
         commonActual: commonPerFloor,
         variance,
         pct,
+        directPct,
+        limitPct,
+        approvedExtra,
+        allowed,
+        zone,
+        overLimit,
+        overBy,
+        increments:   f.increments || [],
         status:       f.status,
         itemsCount:   f.items.length,
         byCategory: CATS_LIST.map(cat => ({

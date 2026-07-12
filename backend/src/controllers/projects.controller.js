@@ -5,6 +5,7 @@ const Stage = require('../models/Stage');
 const Apartment = require('../models/Apartment');
 const { success, created, paginated, error, notFound } = require('../utils/response');
 const { calculateProjectActualBudget, mapProjectActualBudgets } = require('../utils/projectBudget');
+const { computeUndergroundCount } = require('../utils/floors');
 
 function generateBlockQrCode() {
   return `BLK-${uuidv4().replace(/-/g, '').slice(0, 8).toUpperCase()}`;
@@ -142,8 +143,16 @@ const getOne = async (req, res, next) => {
     ]);
 
     const totals = await calculateProjectActualBudget(project._id, req.tenantId);
+    const undergroundFloors = await computeUndergroundCount({
+      tenantId: req.tenantId,
+      projectId: project._id,
+      basementFloors: project.basementFloors,
+      podvalFloors: project.podvalFloors,
+      parkingFloors: project.parkingFloors,
+    });
     const projectData = {
       ...project.toObject(),
+      undergroundFloors,
       budget: {
         ...(project.budget || {}),
         planned: totals.planned > 0 ? totals.planned : (project.budget?.planned || 0),
@@ -307,7 +316,8 @@ const ensureQrCode = async (req, res, next) => {
     if (!mongoose.Types.ObjectId.isValid(req.params.id)) return error(res, 'Invalid id', 400);
     const project = await Project.findOne({ _id: req.params.id, tenantId: req.tenantId });
     if (!project) return notFound(res, 'Project not found');
-    if (!project.parentId) return error(res, 'Only block (child) projects have QR codes', 400);
+    // Complexes are containers only — their child blocks/objects carry the codes.
+    if (project.isComplex) return error(res, 'Complex projects do not have QR codes', 400);
     if (project.qrCode) return success(res, project, 'QR code already exists');
 
     // Retry on the (very rare) collision

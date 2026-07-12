@@ -14,6 +14,13 @@ const projectSchema = new mongoose.Schema({
   description: { type: String },
   blockName: { type: String, trim: true },
   floors: { type: Number, default: 0 },
+  // Underground floors, typed explicitly. Podval levels come first (nearest the
+  // ground: -1, -2, …), then parking levels below them. Legacy `basementFloors`
+  // is kept for backward compatibility (total count) and used as a fallback when
+  // the typed counts are unset.
+  basementFloors: { type: Number, default: 0 }, // legacy total (podval + parking)
+  podvalFloors:   { type: Number, default: 0 }, // # of Подвал levels
+  parkingFloors:  { type: Number, default: 0 }, // # of Паркинг levels
   entrances: { type: Number, default: 0 },
   apartments: { type: Number, default: 0 },
   totalArea: { type: Number, default: 0 },

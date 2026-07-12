@@ -14,6 +14,7 @@ import { LoadingOverlay } from '../../components/common/Spinner';
 import { EmptyState } from '../../components/common/EmptyState';
 import { Button } from '../../components/common/Button';
 import { getInitials, formatDate, formatDateTime } from '../../utils/format';
+import { floorLabel } from '../../components/common/qrLabel';
 import { cn } from '../../utils/cn';
 
 const STATUS_CONFIG = {
@@ -207,6 +208,7 @@ export default function UstaActivity() {
         'Якунлаш сабаби':    r.closedReason === 'transferred' ? 'Блокка ўтказилди' : r.closedReason === 'returned' ? 'Қайтарилди' : '',
         'Ёпилган сана':      r.closedAt ? formatDateTime(r.closedAt) : '',
         'Блок':              r.transferredToBlock?.name || '',
+        'Қават':             r.transferredToFloorLabel || ((r.transferredToFloor !== null && r.transferredToFloor !== undefined) ? floorLabel(r.transferredToFloor) : ''),
         'Изоҳ':              r.notes || '',
       };
     });
@@ -214,7 +216,7 @@ export default function UstaActivity() {
     const ws2 = details.length > 0 ? XLSX.utils.json_to_sheet(details) : XLSX.utils.aoa_to_sheet([['Ҳеч қандай ёзув топилмади']]);
     if (details.length > 0) {
       const w = Object.keys(details[0]).map(key => ({
-        wch: Math.min(Math.max(key.length + 2, ...details.map(r => String(r[key] || '').length) + 2), 36),
+        wch: Math.min(Math.max(key.length + 2, ...details.map(r => String(r[key] || '').length + 2)), 36),
       }));
       ws2['!cols'] = w;
     }
@@ -489,6 +491,9 @@ function UstaActivityCard({ summary: s, expanded, onToggle, recordsByBlock }) {
                           <p className="text-[10px] text-slate-500 flex items-center gap-0.5 justify-end">
                             <Building2 size={9} />
                             {r.transferredToBlock.name}
+                            {r.transferredToFloor !== null && r.transferredToFloor !== undefined && (
+                              <span className="text-indigo-600 font-medium">· {r.transferredToFloorLabel || floorLabel(r.transferredToFloor)}</span>
+                            )}
                           </p>
                         )}
                         <p className="text-xs font-bold text-slate-700">

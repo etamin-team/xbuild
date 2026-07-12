@@ -7,8 +7,22 @@ const Material = require('../models/Material');
 const Warehouse = require('../models/Warehouse');
 const WarehouseStock = require('../models/WarehouseStock');
 const StockMovement = require('../models/StockMovement');
+const StockLayer = require('../models/StockLayer');
 const Supplier = require('../models/Supplier');
 const { success, created, paginated, notFound, error } = require('../utils/response');
+const costing = require('../services/costing');
+
+// Recompute a material's rolled-up aggregate (currentStock / currentCost) from
+// its live warehouse stocks. Used after a receive rollback to restore the header.
+async function recomputeMaterialAggregate(tenantId, materialId) {
+  const rows = await WarehouseStock.find({ tenantId, materialId, isActive: true }).select('currentStock currentCost');
+  const totalStock = rows.reduce((s, r) => s + (r.currentStock || 0), 0);
+  const totalVal = rows.reduce((s, r) => s + ((r.currentStock || 0) * (r.currentCost || 0)), 0);
+  await Material.updateOne(
+    { _id: materialId, tenantId },
+    { currentStock: totalStock, currentCost: totalStock > 0 ? totalVal / totalStock : 0 },
+  );
+}
 
 router.use(authenticate);
 
@@ -218,92 +232,162 @@ router.post('/:id/receive', checkPermission('warehouse', 'edit'), async (req, re
     const warehouse = await Warehouse.findOne({ _id: doc.warehouseId, tenantId: req.tenantId, isActive: true });
     if (!warehouse) return notFound(res, 'Warehouse not found');
 
-    for (const item of doc.items) {
-      const material = await Material.findOne({ _id: item.materialId, tenantId: req.tenantId, isActive: true });
-      if (!material) continue;
+    // Track each applied item so a mid-way failure can be fully undone, leaving
+    // the document un-received and clean for a retry (no double-counting).
+    const applied = [];
+    const rollbackAll = async () => {
+      for (const a of applied.reverse()) {
+        try {
+          if (a.movementId) await StockMovement.deleteOne({ _id: a.movementId });
+          if (a.layerId) await StockLayer.deleteOne({ _id: a.layerId });
+          if (a.createdStock) {
+            await WarehouseStock.deleteOne({ _id: a.stockDocId });
+          } else {
+            await WarehouseStock.updateOne({ _id: a.stockDocId }, { $inc: { currentStock: -a.qty, totalReceived: -a.qty } });
+          }
+          await costing.recalcStockCost({ tenantId: req.tenantId, warehouseId: warehouse._id, materialId: a.materialId });
+          if (a.pushedPriceHistory) {
+            await Material.updateOne({ _id: a.materialId, tenantId: req.tenantId }, { $pop: { priceHistory: 1 } });
+          }
+          await recomputeMaterialAggregate(req.tenantId, a.materialId);
+        } catch (rbErr) {
+          // eslint-disable-next-line no-console
+          console.error('[purchase-receive] rollback failed for', a, rbErr);
+        }
+      }
+    };
 
-      const qty = item.quantity;
-      const cost = item.unitPrice;
+    try {
+      for (const item of doc.items) {
+        // eslint-disable-next-line no-await-in-loop
+        const material = await Material.findOne({ _id: item.materialId, tenantId: req.tenantId, isActive: true });
+        if (!material) continue;
 
-      let stock = await WarehouseStock.findOne({ tenantId: req.tenantId, warehouseId: warehouse._id, materialId: material._id });
-      if (!stock) {
-        stock = await WarehouseStock.create({
+        const qty = item.quantity;
+        const cost = item.unitPrice;
+
+        // eslint-disable-next-line no-await-in-loop
+        let stock = await WarehouseStock.findOne({ tenantId: req.tenantId, warehouseId: warehouse._id, materialId: material._id });
+        let createdStock = false;
+        if (!stock) {
+          // eslint-disable-next-line no-await-in-loop
+          stock = await WarehouseStock.create({
+            tenantId: req.tenantId,
+            warehouseId: warehouse._id,
+            materialId: material._id,
+            name: material.name,
+            sku: item.sku || material.sku,
+            category: item.category || material.category,
+            unit: item.unit || material.unit,
+            brand: material.brand,
+            manufacturer: material.manufacturer,
+            minStock: material.minStock || 0,
+            currentStock: 0,
+            currentCost: cost || material.currentCost || 0,
+            lastPurchasePrice: cost || 0,
+            createdBy: req.user._id,
+            updatedBy: req.user._id,
+          });
+          createdStock = true;
+        }
+
+        const stockBefore = stock.currentStock;
+        const stockAfter = stockBefore + qty;
+
+        // Migrate pre-existing stock to an opening layer before adding the new lot.
+        // eslint-disable-next-line no-await-in-loop
+        await costing.ensureOpeningLayer({
           tenantId: req.tenantId,
           warehouseId: warehouse._id,
           materialId: material._id,
-          name: material.name,
-          sku: item.sku || material.sku,
-          category: item.category || material.category,
-          unit: item.unit || material.unit,
-          brand: material.brand,
-          manufacturer: material.manufacturer,
-          minStock: material.minStock || 0,
-          currentStock: 0,
-          currentCost: cost || material.currentCost || 0,
-          lastPurchasePrice: cost || 0,
-          createdBy: req.user._id,
-          updatedBy: req.user._id,
+          openingQty: stockBefore,
+          openingCost: stock.currentCost,
+          userId: req.user._id,
         });
+
+        stock.currentStock = stockAfter;
+        stock.lastPurchasePrice = cost;
+        stock.totalReceived += qty;
+        stock.lastMovementAt = new Date();
+        stock.updatedBy = req.user._id;
+        // eslint-disable-next-line no-await-in-loop
+        await stock.save();
+
+        // Register this item as applied BEFORE the remaining writes so a failure
+        // in any of them is still compensated.
+        const entry = { materialId: material._id, stockDocId: stock._id, createdStock, qty, movementId: null, layerId: null, pushedPriceHistory: false };
+        applied.push(entry);
+
+        // eslint-disable-next-line no-await-in-loop
+        const receiptMovement = await StockMovement.create({
+          tenantId: req.tenantId,
+          materialId: material._id,
+          warehouseId: warehouse._id,
+          type: 'receipt',
+          quantity: qty,
+          unitCost: cost,
+          totalCost: qty * cost,
+          stockBefore,
+          stockAfter,
+          batchNumber: item.batchNumber,
+          invoiceNumber: doc.invoiceNumber,
+          supplierId: doc.supplierId,
+          supplierName: doc.supplierName,
+          reference: doc.number,
+          actionLabel: 'Приход',
+          actorRole: req.user.role,
+          notes: doc.notes,
+          materialSnapshot: {
+            name: material.name,
+            sku: material.sku,
+            unit: material.unit,
+            category: material.category,
+            brand: material.brand,
+            manufacturer: material.manufacturer,
+          },
+          approvedBy: req.user._id,
+          approvedAt: new Date(),
+          createdBy: req.user._id,
+        });
+        entry.movementId = receiptMovement._id;
+
+        // New receipt = its own FIFO cost layer; refresh display cost.
+        // eslint-disable-next-line no-await-in-loop
+        const layer = await costing.addLayer({
+          tenantId: req.tenantId,
+          warehouseId: warehouse._id,
+          materialId: material._id,
+          qty,
+          unitCost: cost,
+          movementId: receiptMovement._id,
+          supplierId: isObjectId(doc.supplierId) ? doc.supplierId : undefined,
+          batchNumber: item.batchNumber,
+          userId: req.user._id,
+        });
+        entry.layerId = layer._id;
+        // eslint-disable-next-line no-await-in-loop
+        await costing.recalcStockCost({ tenantId: req.tenantId, warehouseId: warehouse._id, materialId: material._id });
+
+        // eslint-disable-next-line no-await-in-loop
+        const allStocks = await WarehouseStock.find({ tenantId: req.tenantId, materialId: material._id, isActive: true })
+          .select('currentStock currentCost');
+        const totalStock = allStocks.reduce((s, r) => s + (r.currentStock || 0), 0);
+        const totalVal = allStocks.reduce((s, r) => s + ((r.currentStock || 0) * (r.currentCost || 0)), 0);
+        // eslint-disable-next-line no-await-in-loop
+        await Material.findOneAndUpdate(
+          { _id: material._id, tenantId: req.tenantId },
+          {
+            currentStock: totalStock,
+            currentCost: totalStock > 0 ? totalVal / totalStock : 0,
+            lastPurchasePrice: cost,
+            $push: { priceHistory: { price: cost, date: new Date(), supplierId: doc.supplierId } },
+          }
+        );
+        entry.pushedPriceHistory = true;
       }
-
-      const stockBefore = stock.currentStock;
-      const stockAfter = stockBefore + qty;
-      const nextCost = stockAfter > 0
-        ? ((stock.currentCost || 0) * stockBefore + cost * qty) / stockAfter
-        : cost;
-
-      stock.currentStock = stockAfter;
-      stock.currentCost = nextCost;
-      stock.lastPurchasePrice = cost;
-      stock.totalReceived += qty;
-      stock.lastMovementAt = new Date();
-      stock.updatedBy = req.user._id;
-      await stock.save();
-
-      await StockMovement.create({
-        tenantId: req.tenantId,
-        materialId: material._id,
-        warehouseId: warehouse._id,
-        type: 'receipt',
-        quantity: qty,
-        unitCost: cost,
-        totalCost: qty * cost,
-        stockBefore,
-        stockAfter,
-        batchNumber: item.batchNumber,
-        invoiceNumber: doc.invoiceNumber,
-        supplierId: doc.supplierId,
-        supplierName: doc.supplierName,
-        reference: doc.number,
-        actionLabel: 'Приход',
-        actorRole: req.user.role,
-        notes: doc.notes,
-        materialSnapshot: {
-          name: material.name,
-          sku: material.sku,
-          unit: material.unit,
-          category: material.category,
-          brand: material.brand,
-          manufacturer: material.manufacturer,
-        },
-        approvedBy: req.user._id,
-        approvedAt: new Date(),
-        createdBy: req.user._id,
-      });
-
-      const allStocks = await WarehouseStock.find({ tenantId: req.tenantId, materialId: material._id, isActive: true })
-        .select('currentStock currentCost');
-      const totalStock = allStocks.reduce((s, r) => s + (r.currentStock || 0), 0);
-      const totalVal = allStocks.reduce((s, r) => s + ((r.currentStock || 0) * (r.currentCost || 0)), 0);
-      await Material.findOneAndUpdate(
-        { _id: material._id, tenantId: req.tenantId },
-        {
-          currentStock: totalStock,
-          currentCost: totalStock > 0 ? totalVal / totalStock : 0,
-          lastPurchasePrice: cost,
-          $push: { priceHistory: { price: cost, date: new Date(), supplierId: doc.supplierId } },
-        }
-      );
+    } catch (e) {
+      await rollbackAll();
+      throw e;
     }
 
     doc.status = 'received';

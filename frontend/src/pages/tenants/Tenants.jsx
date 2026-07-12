@@ -54,18 +54,19 @@ const PLAN_LABELS = {
   enterprise: 'Enterprise',
   sales_pro: 'Sales Pro',
 };
-const ALL_MODULES = ['construction', 'warehouse', 'crm', 'finance', 'equipment', 'hrm', 'ai', 'cash', 'sales_department'];
+const ALL_MODULES = ['construction', 'warehouse', 'crm', 'finance', 'equipment', 'hrm', 'ai', 'cash', 'sales_department', 'buxgalteriya'];
 const MODULE_LABELS = {
   construction: 'Қурилиш', warehouse: 'Омбор', crm: 'CRM', finance: 'Молия',
   equipment: 'Техника', hrm: 'HRM', ai: 'AI', cash: 'Касса', sales_department: 'Сотув бўлими',
+  buxgalteriya: 'Бухгалтерия',
 };
 const PLAN_MODULES = {
-  trial:        ['construction', 'warehouse'],
+  trial:        ['construction', 'warehouse', 'crm', 'finance', 'buxgalteriya'],
   starter:      ['construction', 'warehouse'],
   warehouse_pro:['warehouse'],
-  professional: ['construction', 'warehouse', 'crm', 'finance', 'equipment'],
-  enterprise:   ['construction', 'warehouse', 'crm', 'finance', 'equipment', 'hrm', 'ai', 'cash', 'sales_department'],
-  sales_pro:    ['sales_department', 'cash', 'hrm', 'crm'],
+  professional: ['construction', 'warehouse', 'crm', 'finance', 'equipment', 'buxgalteriya'],
+  enterprise:   ['construction', 'warehouse', 'crm', 'finance', 'equipment', 'hrm', 'ai', 'cash', 'sales_department', 'buxgalteriya'],
+  sales_pro:    ['sales_department', 'cash', 'hrm', 'crm', 'buxgalteriya'],
 };
 
 export default function Tenants() {
@@ -97,7 +98,7 @@ export default function Tenants() {
 
   const { register, handleSubmit, reset, watch, setValue, formState: { isSubmitting, errors } } = useForm({
     defaultValues: {
-      subscription: { plan: 'professional', modules: ['construction', 'warehouse', 'crm', 'finance', 'equipment'] },
+      subscription: { plan: 'professional', modules: ['construction', 'warehouse', 'crm', 'finance', 'equipment', 'buxgalteriya'] },
     },
   });
 
@@ -210,7 +211,7 @@ export default function Tenants() {
       adminEmail: '',
       adminPassword: '',
       notes: '',
-      subscription: { plan: 'professional', modules: ['construction', 'warehouse', 'crm', 'finance', 'equipment'] },
+      subscription: { plan: 'professional', modules: ['construction', 'warehouse', 'crm', 'finance', 'equipment', 'buxgalteriya'] },
     });
   };
 

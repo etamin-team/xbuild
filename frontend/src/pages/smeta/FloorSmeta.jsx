@@ -18,6 +18,7 @@ import { useAuthStore } from '../../store/authStore';
 import { useNotify } from '../../hooks/useNotify';
 import { PageWrapper } from '../../components/layout/PageWrapper';
 import { SumInput } from '../../components/common/SumInput';
+import { floorLabel } from '../../components/common/qrLabel';
 
 const CATS = [
   { value:'materials',  label:'Материаллар', color:'#6366F1', bg:'bg-indigo-100 text-indigo-700' },
@@ -39,6 +40,23 @@ function fmtM(v) {
 
 function makeRow() {
   return { _key: Date.now()+Math.random(), category:'materials', description:'', unit:'', qty:'', unitPrice:'', amount:'', notes:'' };
+}
+
+// Traffic-light styling for floor spend vs its smeta limit (planned × 105% + increments).
+const ZONE = {
+  ok:   { bar:'bg-emerald-500', text:'text-emerald-600', chip:'bg-emerald-100 text-emerald-700', card:'bg-emerald-50 border-emerald-200', dot:'bg-emerald-500', label:'Меъёрда' },
+  warn: { bar:'bg-amber-500',   text:'text-amber-600',   chip:'bg-amber-100 text-amber-700',    card:'bg-amber-50 border-amber-200',   dot:'bg-amber-500',   label:'Лимитга яқин' },
+  over: { bar:'bg-red-500',     text:'text-red-600',     chip:'bg-red-100 text-red-700',        card:'bg-red-50 border-red-200',       dot:'bg-red-500',     label:'Лимитдан ошган' },
+  none: { bar:'bg-slate-300',   text:'text-slate-400',   chip:'bg-slate-100 text-slate-500',    card:'bg-slate-50 border-slate-200',   dot:'bg-slate-300',   label:'Режа йўқ' },
+};
+
+// Resolve a summary floor row into a zone key (backend already sends `zone`).
+function zoneOf(row) {
+  if (!row || !row.planned) return 'none';
+  if (row.zone) return row.zone;
+  if ((row.directActual || 0) > (row.allowed || 0)) return 'over';
+  if ((row.directActual || 0) > row.planned) return 'warn';
+  return 'ok';
 }
 
 function PlanForm({ floor, onSaved }) {
@@ -317,6 +335,8 @@ function AnalysisTab({ floor, summary }) {
   const variance  = actual - planned;
   const isOver    = variance > 0;
   const pct       = planned > 0 ? Math.round((actual / planned) * 100) : 0;
+  const zk        = zoneOf(floorRow);
+  const z         = ZONE[zk];
 
   const catData = CATS.map(c => {
     const catRow = (floorRow?.byCategory || []).find(b => b.category === c.value);
@@ -358,12 +378,22 @@ function AnalysisTab({ floor, summary }) {
           </p>
         </div>
         <div className="bg-white rounded-2xl p-4 border border-slate-200 shadow-sm">
-          <p className="text-xs text-slate-400 mb-1">Ишлатилган %</p>
-          <p className={`text-lg font-bold ${pct>100?'text-red-600':pct>80?'text-amber-600':'text-slate-900'}`}>{pct}%</p>
-          <div className="mt-2 h-1.5 bg-slate-100 rounded-full overflow-hidden">
-            <div className={`h-full rounded-full ${pct>100?'bg-red-500':pct>80?'bg-amber-500':'bg-emerald-500'}`}
-              style={{width:`${Math.min(pct,100)}%`}}/>
+          <div className="flex items-center justify-between mb-1">
+            <p className="text-xs text-slate-400">Ишлатилган %</p>
+            {floorRow && floorRow.planned > 0 && (
+              <span className={`text-[9px] font-bold px-1.5 py-0.5 rounded ${z.chip}`}>{z.label}</span>
+            )}
           </div>
+          <p className={`text-lg font-bold ${z.text}`}>{pct}%</p>
+          <div className="mt-2 h-1.5 bg-slate-100 rounded-full overflow-hidden">
+            <div className={`h-full rounded-full ${z.bar}`} style={{width:`${Math.min(pct,100)}%`}}/>
+          </div>
+          {floorRow && floorRow.planned > 0 && (
+            <p className="text-[10px] text-slate-400 mt-1.5">
+              Лимит {floorRow.limitPct || 105}%: {fmtM(floorRow.allowed || 0)}
+              {floorRow.approvedExtra > 0 ? ` (+${fmtM(floorRow.approvedExtra)} ошириш)` : ''}
+            </p>
+          )}
         </div>
       </div>
 
@@ -519,9 +549,15 @@ function SummaryTab({ projectId, floors, summary, onExport }) {
               <tbody className="divide-y divide-slate-50">
                 {rows.map(r => {
                   const over = r.variance > 0;
+                  const zk = zoneOf(r);
                   return (
-                    <tr key={r._id} className="hover:bg-slate-50/40">
-                      <td className="px-3 py-2 font-semibold text-slate-800">{r.label}</td>
+                    <tr key={r._id} className={`hover:bg-slate-50/40 ${zk==='over'?'bg-red-50/50':''}`}>
+                      <td className="px-3 py-2 font-semibold text-slate-800">
+                        <span className="inline-flex items-center gap-1">
+                          {zk==='over' && <AlertTriangle size={11} className="text-red-500"/>}
+                          {r.label}
+                        </span>
+                      </td>
                       <td className="px-3 py-2 text-right text-indigo-700 font-semibold">{fmtM(r.planned)}</td>
                       <td className="px-3 py-2 text-right text-emerald-600 font-semibold">{fmtM(r.directActual)}</td>
                       <td className="px-3 py-2 text-right text-slate-400">{r.commonActual > 0 ? `+${fmtM(r.commonActual)}` : '—'}</td>
@@ -530,12 +566,14 @@ function SummaryTab({ projectId, floors, summary, onExport }) {
                         {over?'+':''}{fmtM(r.variance)}
                       </td>
                       <td className="px-3 py-2 text-center">
-                        <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded ${r.pct>100?'bg-red-100 text-red-700':r.pct>80?'bg-amber-100 text-amber-700':'bg-emerald-100 text-emerald-700'}`}>
+                        <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded ${ZONE[zk].chip}`}>
                           {r.pct}%
                         </span>
                       </td>
                       <td className="px-3 py-2 text-center">
-                        {r.status==='approved'
+                        {zk==='over'
+                          ? <span className="text-[9px] font-bold bg-red-100 text-red-700 px-1.5 py-0.5 rounded">Лимитдан ошган</span>
+                          : r.status==='approved'
                           ? <span className="text-[9px] font-bold bg-emerald-100 text-emerald-700 px-1.5 py-0.5 rounded">✓ Тасдиқ</span>
                           : <span className="text-[9px] font-bold bg-amber-100 text-amber-700 px-1.5 py-0.5 rounded">Лойиҳа</span>
                         }
@@ -771,7 +809,7 @@ function ExpenseLogTab({ projectId, floor }) {
                   <div className="flex items-center gap-1.5 mt-0.5">
                     <span className="text-[10px] text-slate-400">{s.count} та ёзув</span>
                     {s.floorNumber != null
-                      ? <span className="text-[9px] font-bold text-indigo-600 bg-indigo-50 px-1.5 py-0.5 rounded">{s.floorNumber}-қ боғланган</span>
+                      ? <span className="text-[9px] font-bold text-indigo-600 bg-indigo-50 px-1.5 py-0.5 rounded">{floorLabel(s.floorNumber)} боғланган</span>
                       : <span className="text-[9px] text-slate-400 bg-slate-100 px-1.5 py-0.5 rounded">умумий</span>
                     }
                   </div>
@@ -815,7 +853,7 @@ function ExpenseLogTab({ projectId, floor }) {
                     <div className="flex items-center gap-1.5 mt-0.5 flex-wrap">
                       <span className="text-[10px] text-slate-400">{exp.stageName}</span>
                       {exp.floorNumber != null
-                        ? <span className="text-[9px] font-bold text-indigo-600 bg-indigo-50 px-1 py-0.5 rounded">{exp.floorNumber}-қ</span>
+                        ? <span className="text-[9px] font-bold text-indigo-600 bg-indigo-50 px-1 py-0.5 rounded">{floorLabel(exp.floorNumber)}</span>
                         : <span className="text-[9px] text-slate-400 bg-slate-100 px-1 py-0.5 rounded">умумий</span>
                       }
                       {exp.manufacturer && (
@@ -840,9 +878,176 @@ function ExpenseLogTab({ projectId, floor }) {
   );
 }
 
+function FloorLimitPanel({ floor, row, canApprove }) {
+  const notify = useNotify();
+  const qc     = useQueryClient();
+  const [showAdd, setShowAdd] = useState(false);
+  const [amount,  setAmount]  = useState('');
+  const [reason,  setReason]  = useState('');
+
+  const planned = row?.planned ?? floor?.totalAmount ?? 0;
+
+  const addMut = useMutation({
+    mutationFn: () => api.post(`/floor-smeta/${floor._id}/increment`, { amount: parseFloat(amount) || 0, reason }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['floor-smeta'] });
+      qc.invalidateQueries({ queryKey: ['floor-smeta-summary'] });
+      notify.success('Лимит оширилди');
+      setShowAdd(false); setAmount(''); setReason('');
+    },
+    onError: e => notify.error(e.message || 'Хато'),
+  });
+  const delMut = useMutation({
+    mutationFn: (incId) => api.delete(`/floor-smeta/${floor._id}/increment/${incId}`),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['floor-smeta'] });
+      qc.invalidateQueries({ queryKey: ['floor-smeta-summary'] });
+      notify.success('Ошириш бекор қилинди');
+    },
+    onError: e => notify.error(e.message || 'Хато'),
+  });
+
+  if (!planned) {
+    return (
+      <div className="rounded-2xl border border-dashed border-slate-200 bg-slate-50 px-5 py-3 text-xs text-slate-400 flex items-center gap-2">
+        <AlertTriangle size={13} className="text-slate-300" />
+        Смета лимити назорати учун аввал ушбу қаватга режа (смета) киритинг.
+      </div>
+    );
+  }
+
+  const directActual = row?.directActual || 0;
+  const allowed      = row?.allowed ?? Math.round(planned * 1.05);
+  const limitPct     = row?.limitPct || 105;
+  const approvedExtra = row?.approvedExtra || 0;
+  const dpct         = row?.directPct ?? Math.round((directActual / planned) * 100);
+  const zk           = zoneOf(row);
+  const z            = ZONE[zk];
+  const remaining    = allowed - directActual;
+  const overBy       = row?.overBy || Math.max(0, directActual - allowed);
+  const increments   = row?.increments || floor?.increments || [];
+
+  const fillPct       = allowed > 0 ? Math.min(100, (directActual / allowed) * 100) : 0;
+  const planMarkerPct = allowed > 0 ? Math.min(100, (planned / allowed) * 100) : 100;
+
+  return (
+    <div className={`rounded-2xl border shadow-sm p-5 ${zk === 'over' ? 'bg-red-50 border-red-200' : 'bg-white border-slate-200'}`}>
+      <div className="flex items-center justify-between gap-3 flex-wrap mb-3">
+        <div className="flex items-center gap-2">
+          <span className={`w-2.5 h-2.5 rounded-full ${z.dot}`} />
+          <h4 className="text-sm font-bold text-slate-800">Смета лимити назорати</h4>
+          <span className={`text-[10px] font-bold px-2 py-0.5 rounded-lg ${z.chip}`}>{z.label} · {dpct}%</span>
+        </div>
+        {canApprove && (
+          <button onClick={() => setShowAdd(s => !s)}
+            className="flex items-center gap-1.5 text-[11px] font-semibold px-3 py-1.5 rounded-xl border border-indigo-200 bg-indigo-50 text-indigo-700 hover:bg-indigo-100 transition-colors">
+            <Plus size={12} />Лимитни ошириш
+          </button>
+        )}
+      </div>
+
+      {zk === 'over' && (
+        <div className="flex items-start gap-2 px-3 py-2.5 mb-3 rounded-xl bg-red-100 border border-red-200 text-xs text-red-800">
+          <AlertTriangle size={14} className="text-red-500 shrink-0 mt-0.5" />
+          <span>
+            <strong>Лимитдан {formatCurrency(overBy)} га ошган.</strong> Янги харажат киритиш учун админ
+            тасдиғи (лимитни ошириш) талаб қилинади. Фореман бу қаватга лимитдан ортиқ харажат қўша олмайди.
+          </span>
+        </div>
+      )}
+      {zk === 'warn' && (
+        <div className="flex items-start gap-2 px-3 py-2.5 mb-3 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-800">
+          <AlertTriangle size={14} className="text-amber-500 shrink-0 mt-0.5" />
+          <span>Режадан ошди, лекин <strong>{limitPct}%</strong> лимит доирасида. Лимитга {formatCurrency(Math.max(0, remaining))} қолди.</span>
+        </div>
+      )}
+
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-4">
+        <div>
+          <p className="text-[10px] text-slate-400 mb-0.5">Режа (100%)</p>
+          <p className="text-sm font-bold text-indigo-700">{formatCurrency(planned)}</p>
+        </div>
+        <div>
+          <p className="text-[10px] text-slate-400 mb-0.5">Ишлатилган ({dpct}%)</p>
+          <p className={`text-sm font-bold ${z.text}`}>{formatCurrency(directActual)}</p>
+        </div>
+        <div>
+          <p className="text-[10px] text-slate-400 mb-0.5">Рухсат лимит ({limitPct}%{approvedExtra > 0 ? ' + ошириш' : ''})</p>
+          <p className="text-sm font-bold text-slate-800">{formatCurrency(allowed)}</p>
+        </div>
+        <div>
+          <p className="text-[10px] text-slate-400 mb-0.5">{remaining >= 0 ? 'Лимитгача қолди' : 'Лимитдан ошган'}</p>
+          <p className={`text-sm font-bold ${remaining >= 0 ? 'text-emerald-600' : 'text-red-600'}`}>
+            {remaining >= 0 ? formatCurrency(remaining) : '+' + formatCurrency(-remaining)}
+          </p>
+        </div>
+      </div>
+
+      <div className="relative h-3 bg-slate-100 rounded-full overflow-hidden">
+        <div className={`h-full rounded-full ${z.bar} transition-all`} style={{ width: `${fillPct}%` }} />
+        <div className="absolute top-0 bottom-0 w-0.5 bg-slate-500/60" style={{ left: `${planMarkerPct}%` }} title="Режа (100%)" />
+      </div>
+      <div className="flex items-center justify-between mt-1">
+        <span className="text-[9px] text-slate-400">0</span>
+        <span className="text-[9px] text-slate-500 font-semibold">↑ режа 100%</span>
+        <span className="text-[9px] text-slate-400">лимит {limitPct}%</span>
+      </div>
+
+      {approvedExtra > 0 && increments.length > 0 && (
+        <div className="mt-4 border-t border-slate-100 pt-3">
+          <p className="text-[10px] font-bold text-slate-400 uppercase mb-2">Тасдиқланган оширишлар (+{formatCurrency(approvedExtra)})</p>
+          <div className="space-y-1.5">
+            {increments.map((inc) => (
+              <div key={inc._id} className="flex items-center gap-2 text-xs bg-slate-50 rounded-lg px-3 py-1.5">
+                <ShieldCheck size={12} className="text-emerald-500 shrink-0" />
+                <span className="font-bold text-slate-800">+{formatCurrency(inc.amount)}</span>
+                {inc.reason && <span className="text-slate-500 truncate">— {inc.reason}</span>}
+                <span className="ml-auto text-[10px] text-slate-400 shrink-0">
+                  {inc.approvedBy ? `${inc.approvedBy.firstName || ''} ${inc.approvedBy.lastName || ''}`.trim() : ''}
+                  {inc.approvedAt ? ` · ${new Date(inc.approvedAt).toLocaleDateString('ru')}` : ''}
+                </span>
+                {canApprove && (
+                  <button onClick={() => delMut.mutate(inc._id)} disabled={delMut.isPending}
+                    className="text-slate-300 hover:text-red-500 shrink-0" title="Бекор қилиш">
+                    <Trash2 size={12} />
+                  </button>
+                )}
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {canApprove && showAdd && (
+        <div className="mt-4 border-t border-slate-100 pt-3">
+          <p className="text-[10px] font-bold text-slate-400 uppercase mb-2">Қўшимча бюджет тасдиқлаш</p>
+          <div className="flex flex-col sm:flex-row gap-2">
+            <SumInput
+              value={amount}
+              onChange={(raw) => setAmount(raw === '' ? '' : String(raw))}
+              placeholder="Сумма (сўм)"
+              className="sm:w-44 text-xs border border-slate-200 rounded-lg px-2.5 py-2 focus:outline-none focus:ring-2 focus:ring-indigo-200 text-right"
+            />
+            <input value={reason} onChange={e => setReason(e.target.value)}
+              placeholder="Сабаб (изоҳ)"
+              className="flex-1 text-xs border border-slate-200 rounded-lg px-2.5 py-2 focus:outline-none focus:ring-2 focus:ring-indigo-200" />
+            <button onClick={() => addMut.mutate()} disabled={addMut.isPending || !(parseFloat(amount) > 0)}
+              className="flex items-center justify-center gap-1.5 text-xs font-bold px-4 py-2 rounded-lg bg-indigo-600 text-white hover:bg-indigo-700 disabled:opacity-50">
+              {addMut.isPending ? <Loader2 size={13} className="animate-spin" /> : <ShieldCheck size={13} />}
+              Тасдиқлаш
+            </button>
+          </div>
+          <p className="text-[10px] text-slate-400 mt-1.5">Тасдиқлангач, ушбу қаватга лимитдан ортиқ харажат киритиш мумкин бўлади.</p>
+        </div>
+      )}
+    </div>
+  );
+}
+
 export default function FloorSmeta() {
   const user    = useAuthStore(s => s.user);
   const canEdit = ['admin','super_admin','foreman'].includes(user?.role);
+  const canApprove = ['admin','super_admin'].includes(user?.role);
   const notify  = useNotify();
   const qc      = useQueryClient();
 
@@ -1013,8 +1218,11 @@ export default function FloorSmeta() {
                     <div className="px-3 py-3 text-[10px] text-slate-400">Юкланмоқда...</div>
                   ) : (floors||[]).map(floor => {
                     const isSelected = selectedFloorId===floor._id;
-                    const pct2 = summary?.summary?.totalActual && floor.totalAmount
-                      ? Math.min(100, Math.round((summary.summary.totalActual / summary.summary.floorCount / floor.totalAmount)*100)) : 0;
+                    const sRow = summary?.floors?.find(r => r.floorNumber === floor.floorNumber);
+                    const zk = zoneOf(sRow);
+                    const z  = ZONE[zk];
+                    const dpct = sRow?.directPct || 0;
+                    const hasPlan = !!(sRow && sRow.planned > 0);
                     return (
                       <button key={floor._id}
                         onClick={()=>{ setSelectedFloorId(floor._id); setTab('plan'); }}
@@ -1023,13 +1231,15 @@ export default function FloorSmeta() {
                           <Layers size={10} className={isSelected?'text-indigo-500':'text-slate-400'}/>
                           <span className={`text-xs font-medium ${isSelected?'text-indigo-700':'text-slate-600'}`}>{floor.label}</span>
                           {floor.status==='approved' && <ShieldCheck size={9} className="text-emerald-500"/>}
+                          {zk==='over' && <AlertTriangle size={9} className="text-red-500"/>}
+                          {hasPlan && <span className={`ml-auto text-[9px] font-bold px-1 py-0.5 rounded ${z.chip}`}>{dpct}%</span>}
                         </div>
                         <div className="mt-0.5 flex items-center gap-2 ml-4">
                           <div className="flex-1 h-1 bg-slate-100 rounded-full overflow-hidden">
-                            <div className={`h-full rounded-full ${floor.status==='approved'?'bg-emerald-500':'bg-indigo-400'}`}
-                              style={{width:`${pct2}%`}}/>
+                            <div className={`h-full rounded-full ${hasPlan ? z.bar : 'bg-slate-200'}`}
+                              style={{width:`${Math.min(dpct,100)}%`}}/>
                           </div>
-                          <span className="text-[9px] text-slate-400 shrink-0">{fmtM(floor.totalAmount||0)}</span>
+                          <span className="text-[9px] text-slate-400 shrink-0">{fmtM(sRow?.directActual||0)}/{fmtM(floor.totalAmount||0)}</span>
                         </div>
                       </button>
                     );
@@ -1124,6 +1334,12 @@ export default function FloorSmeta() {
                 </div>
               </div>
             </div>
+
+            <FloorLimitPanel
+              floor={selectedFloor}
+              row={summary?.floors?.find(r => r.floorNumber === selectedFloor.floorNumber)}
+              canApprove={canApprove}
+            />
 
             <div className="flex items-center gap-1 bg-white border border-slate-200 rounded-2xl p-1 w-fit shadow-sm">
               {[

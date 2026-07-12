@@ -303,6 +303,16 @@ export function ProjectFormModal({ apiConfig, isOpen, onClose, project = null, o
                 <input {...register('floors', { valueAsNumber: true })} type="number" min="1" placeholder="16" className="input" />
               </div>
               <div>
+                <label className="label">Подвал қаватлар</label>
+                <input {...register('podvalFloors', { valueAsNumber: true })} type="number" min="0" placeholder="0" className="input" />
+                <p className="text-[11px] text-slate-400 mt-1">Ер ости подвал сони (-1, -2 …)</p>
+              </div>
+              <div>
+                <label className="label">Паркинг қаватлар</label>
+                <input {...register('parkingFloors', { valueAsNumber: true })} type="number" min="0" placeholder="0" className="input" />
+                <p className="text-[11px] text-slate-400 mt-1">Подваллардан пастдаги паркинг сони</p>
+              </div>
+              <div>
                 <label className="label">Подъездлар сони</label>
                 <input {...register('entrances', { valueAsNumber: true })} type="number" min="1" placeholder="4" className="input" />
               </div>

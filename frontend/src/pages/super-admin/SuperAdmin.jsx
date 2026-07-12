@@ -34,7 +34,7 @@ const PLAN_COLORS = {
   enterprise:   { bg: '#D1FAE5', text: '#065F46' },
   sales_pro:    { bg: '#FCE7F3', text: '#9D174D' },
 };
-const MODULES = ['construction', 'warehouse', 'crm', 'finance', 'equipment', 'hrm', 'ai', 'cash', 'sales_department'];
+const MODULES = ['construction', 'warehouse', 'crm', 'finance', 'equipment', 'hrm', 'ai', 'cash', 'sales_department', 'buxgalteriya'];
 const MODULE_LABELS = {
   construction:     'Қурилиш',
   warehouse:        'Омбор',
@@ -45,14 +45,15 @@ const MODULE_LABELS = {
   ai:               'AI',
   cash:             'Касса',
   sales_department: 'Соtuv бўлими',
+  buxgalteriya:     'Бухгалтерия',
 };
 const PLAN_MODULES = {
-  trial:        ['construction', 'warehouse'],
+  trial:        ['construction', 'warehouse', 'crm', 'finance', 'buxgalteriya'],
   starter:      ['construction', 'warehouse'],
   warehouse_pro:['warehouse'],
-  professional: ['construction', 'warehouse', 'crm', 'finance', 'equipment'],
-  enterprise:   ['construction', 'warehouse', 'crm', 'finance', 'equipment', 'hrm', 'ai', 'cash', 'sales_department'],
-  sales_pro:    ['sales_department', 'cash', 'hrm', 'crm'],
+  professional: ['construction', 'warehouse', 'crm', 'finance', 'equipment', 'buxgalteriya'],
+  enterprise:   ['construction', 'warehouse', 'crm', 'finance', 'equipment', 'hrm', 'ai', 'cash', 'sales_department', 'buxgalteriya'],
+  sales_pro:    ['sales_department', 'cash', 'hrm', 'crm', 'buxgalteriya'],
 };
 
 const PLAN_LIMITS = {

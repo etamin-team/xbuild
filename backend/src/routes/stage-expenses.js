@@ -7,10 +7,49 @@ const Material      = require('../models/Material');
 const WarehouseStock = require('../models/WarehouseStock');
 const StockMovement  = require('../models/StockMovement');
 const Purchase       = require('../models/Purchase');
+const FloorSmeta     = require('../models/FloorSmeta');
 const { success, created, notFound, paginated, error } = require('../utils/response');
+const { computeAllowance } = require('../utils/floorLimit');
+const { floorLabel } = require('../utils/floors');
 const CATS_LIST = ['materials','labor','equipment','logistics','admin','other'];
 
 router.use(authenticate);
+
+const fmtSum = (n) => Math.round(n || 0).toLocaleString('ru-RU') + ' сўм';
+
+// Enforce the floor smeta overspend limit (planned × 105% + admin increments).
+// Admins/super_admins are the approvers, so they bypass. Returns an error
+// message string when the expense would push the floor over its cap, else null.
+async function checkFloorLimit({ tenantId, stageId, addAmount, user }) {
+  if (['admin', 'super_admin'].includes(user.role)) return null;
+  if (!stageId || !(addAmount > 0)) return null;
+
+  const stage = await Stage.findOne({ _id: stageId, tenantId }).select('floorNumber projectId').lean();
+  if (!stage || stage.floorNumber === null || stage.floorNumber === undefined) return null;
+
+  const floor = await FloorSmeta.findOne({
+    tenantId, projectId: stage.projectId, floorNumber: stage.floorNumber,
+  }).lean();
+  if (!floor || !(floor.totalAmount > 0)) return null; // nothing planned → no cap
+
+  const { planned, limitPct, allowed } = computeAllowance(floor);
+
+  const floorStageIds = (await Stage.find({
+    tenantId, projectId: stage.projectId, floorNumber: stage.floorNumber,
+  }).select('_id').lean()).map(s => s._id);
+
+  const existing = await StageExpense.find({ tenantId, stageId: { $in: floorStageIds } })
+    .select('amount').lean();
+  const current = existing.reduce((s, e) => s + (e.amount || 0), 0);
+
+  const projected = current + addAmount;
+  if (projected <= allowed) return null;
+
+  const label = floor.label || floorLabel(stage.floorNumber);
+  return `${label} сметаси лимитидан ошди (режа: ${fmtSum(planned)}, рухсат ${limitPct}%: ${fmtSum(allowed)}, `
+    + `жорий: ${fmtSum(current)}, қўшилмоқда: ${fmtSum(addAmount)}). `
+    + `Лимитдан ошиқ харажат учун админ тасдиғи (лимитни ошириш) керак.`;
+}
 
 async function syncStageBudgetFromExpenses(stageId, tenantId) {
   const expenses = await StageExpense.find({ stageId, tenantId }).lean();
@@ -301,6 +340,15 @@ router.post('/batch', authorize('admin', 'super_admin', 'foreman'), async (req, 
       }
     }
 
+    const batchAmount = items.reduce((s, it) => {
+      const qty = Number(it.qty) || 1;
+      const price = Number(it.unitPrice) || 0;
+      const amount = Number(it.amount) || (qty * price);
+      return (it.description?.trim() && amount > 0) ? s + amount : s;
+    }, 0);
+    const limitMsg = await checkFloorLimit({ tenantId: req.tenantId, stageId, addAmount: batchAmount, user: req.user });
+    if (limitMsg) return error(res, limitMsg, 403);
+
     const created = [];
     for (const item of items) {
       const qty    = Number(item.qty)       || 1;
@@ -373,6 +421,9 @@ router.post('/', authorize('admin', 'super_admin', 'foreman'), async (req, res, 
     const priceN = Number(unitPrice) || 0;
     const amtN   = Number(amount)    || (qtyN * priceN);
 
+    const limitMsg = await checkFloorLimit({ tenantId: req.tenantId, stageId, addAmount: amtN, user: req.user });
+    if (limitMsg) return error(res, limitMsg, 403);
+
     let stockMovementId, stockBefore, stockAfter, manufacturer = '', supplierId, supplierName = '';
     if (category === 'materials' && materialId && warehouseId) {
       try {
@@ -423,6 +474,17 @@ router.put('/:id', authorize('admin', 'super_admin', 'foreman'), async (req, res
       const existing = await StageExpense.findOne({ _id: req.params.id, tenantId: req.tenantId });
       if (existing) {
         update.amount = (update.qty ?? existing.qty) * (update.unitPrice ?? existing.unitPrice);
+      }
+    }
+
+    if (update.amount !== undefined) {
+      const existing = await StageExpense.findOne({ _id: req.params.id, tenantId: req.tenantId }).select('amount stageId').lean();
+      if (existing) {
+        const delta = Number(update.amount) - (existing.amount || 0);
+        if (delta > 0) {
+          const limitMsg = await checkFloorLimit({ tenantId: req.tenantId, stageId: existing.stageId, addAmount: delta, user: req.user });
+          if (limitMsg) return error(res, limitMsg, 403);
+        }
       }
     }
 

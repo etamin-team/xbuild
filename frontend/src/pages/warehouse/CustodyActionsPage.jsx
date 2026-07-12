@@ -70,6 +70,9 @@ const ustaSubLabel = (u) =>
     ? u.assignedBlocks.map((b) => b.name || b.blockName).join(', ')
     : '';
 
+const blockLabel = (b) => b.name || b.blockName || b.code || 'Блок';
+const blockSubLabel = (b) => (b.blockName && b.blockName !== b.name ? b.blockName : (b.code || ''));
+
 const equipmentLabel = (eq) => {
   const parts = [eq.name];
   if (eq.brand)  parts.push(eq.brand);
@@ -93,6 +96,7 @@ function IssueMaterialTab() {
   const scanRef = useRef(null);
 
   const [ustaId, setUstaId] = useState('');
+  const [blockId, setBlockId] = useState('');
   const [warehouseId, setWarehouseId] = useState('');
   const [notes, setNotes] = useState('');
   const [items, setItems] = useState([]); // [{ materialId, name, unit, quantity }]
@@ -165,6 +169,7 @@ function IssueMaterialTab() {
     mutationFn: () => api.post('/custody/issue-batch', {
       ustaId,
       warehouseId,
+      blockId: blockId || undefined,
       items: items.map((it) => ({ materialId: it.materialId, quantity: Number(it.quantity) })),
       notes: notes || undefined,
     }),
@@ -222,7 +227,13 @@ function IssueMaterialTab() {
         <label className="label">Уста *</label>
         <Combobox
           value={ustaId}
-          onChange={setUstaId}
+          onChange={(v) => {
+            setUstaId(v);
+            // Default the destination to the usta's assigned block (changeable below).
+            const u = (ref.ustas || []).find((x) => String(x._id) === String(v));
+            const firstBlock = u?.assignedBlocks?.[0]?._id;
+            setBlockId(firstBlock ? String(firstBlock) : '');
+          }}
           options={ref.ustas || []}
           optionLabel={ustaLabel}
           optionSubLabel={ustaSubLabel}
@@ -232,6 +243,21 @@ function IssueMaterialTab() {
           required
           error={errs.ustaId}
         />
+      </div>
+
+      <div>
+        <label className="label">Манзил (блок)</label>
+        <Combobox
+          value={blockId}
+          onChange={setBlockId}
+          options={ref.blocks || []}
+          optionLabel={blockLabel}
+          optionSubLabel={blockSubLabel}
+          placeholder="— Манзилни танланг —"
+          searchPlaceholder="Блок номи бўйича..."
+          emptyMessage="Блок топилмади"
+        />
+        <p className="text-[11px] text-slate-400 mt-1">Уста блоки автоматик танланади — керак бўлса ўзгартиринг</p>
       </div>
 
       <div>

@@ -18,6 +18,10 @@ const custodySchema = new mongoose.Schema({
   closedAt:     { type: Date },
   closedReason: { type: String, enum: ['transferred', 'returned'], default: null },
   transferredToBlock: { type: mongoose.Schema.Types.ObjectId, ref: 'Project' },
+  transferredToFloor: { type: Number, default: null },
+  // Human floor label resolved from the block's podval/parking config at write
+  // time, so history/exports display correctly without re-deriving the type.
+  transferredToFloorLabel: { type: String, default: null },
 
   materialSnapshot: {
     name: String,

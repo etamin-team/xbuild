@@ -10,6 +10,14 @@ const itemSchema = new mongoose.Schema({
   notes:       { type: String, default: '' },
 }, { _id: true });
 
+// Admin-approved extra budget granted after the smeta limit (105%) was reached.
+const incrementSchema = new mongoose.Schema({
+  amount:     { type: Number, required: true, min: 0 },
+  reason:     { type: String, default: '' },
+  approvedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
+  approvedAt: { type: Date, default: Date.now },
+}, { _id: true });
+
 const floorSmetaSchema = new mongoose.Schema({
   tenantId:    { type: mongoose.Schema.Types.ObjectId, ref: 'Tenant', required: true, index: true },
   projectId:   { type: mongoose.Schema.Types.ObjectId, ref: 'Project', required: true },
@@ -20,6 +28,10 @@ const floorSmetaSchema = new mongoose.Schema({
   approvedBy:  { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
   approvedAt:  { type: Date },
   totalAmount: { type: Number, default: 0 },
+  // Overspend tolerance (% of planned) allowed before admin approval is required.
+  limitPct:    { type: Number, default: 105 },
+  // Extra budget approved by admins beyond the tolerance limit.
+  increments:  { type: [incrementSchema], default: [] },
   notes:       { type: String, default: '' },
 }, { timestamps: true });
 

@@ -6,6 +6,7 @@ import toast from 'react-hot-toast';
 import { Modal } from './Modal';
 import { Button } from './Button';
 import api from '../../api';
+import { printHtmlViaIframe } from './qrLabel';
 
 // Clipboard fallback for non-secure contexts (HTTP, where navigator.clipboard is blocked)
 function copyToClipboard(text) {
@@ -178,7 +179,6 @@ export function BlockQrModal({ block, isOpen, onClose }) {
   const handlePrint = () => {
     const svgEl = document.getElementById('block-qr-svg');
     const svgHtml = svgEl ? svgEl.outerHTML : '';
-    const safeName = (block.name || 'block').replace(/[^\w\-]+/g, '_');
     const printHtml = `
       <!doctype html>
       <html><head><title>${block.name} - QR</title>
@@ -201,15 +201,8 @@ export function BlockQrModal({ block, isOpen, onClose }) {
           <div class="code">${code}</div>
           <div class="hint">Уста телефон камераси билан сканерлаб материалларни блокка ўтказади</div>
         </div>
-        <script>window.onload = () => setTimeout(() => window.print(), 250);</script>
       </body></html>`;
-    const w = window.open('', '_blank');
-    if (w) {
-      w.document.write(printHtml);
-      w.document.close();
-    } else {
-      toast.error('Рушноат берилмади — поп-ап блокланган');
-    }
+    if (!printHtmlViaIframe(printHtml)) toast.error('Чоп этишда хато');
   };
 
   const copy = async () => {
