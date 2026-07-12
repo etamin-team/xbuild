@@ -126,8 +126,37 @@ router.get('/:id', authorize('super_admin'), async (req, res, next) => {
 
 router.put('/:id', authorize('super_admin'), async (req, res, next) => {
   try {
-    const { adminPassword, ...tenantData } = req.body;
-    const tenant = await Tenant.findByIdAndUpdate(req.params.id, tenantData, { new: true });
+    const { adminPassword, subscription, ...rest } = req.body;
+    const tenant = await Tenant.findById(req.params.id);
+    if (!tenant) return res.status(404).json({ success: false, message: 'Not found' });
+
+    // Assign top-level fields without clobbering nested subscription metadata.
+    for (const key of ['name', 'phone', 'address', 'email', 'website', 'logo', 'industry', 'notes', 'isActive']) {
+      if (rest[key] !== undefined) tenant[key] = rest[key];
+    }
+
+    if (subscription) {
+      if (subscription.plan !== undefined) {
+        tenant.subscription.plan = subscription.plan;
+        if (!subscription.status) {
+          tenant.subscription.status = subscription.plan === 'trial' ? 'trial' : 'active';
+        }
+      }
+      if (subscription.status !== undefined) tenant.subscription.status = subscription.status;
+      if (Array.isArray(subscription.modules)) {
+        tenant.subscription.modules = subscription.modules;
+        tenant.markModified('subscription.modules');
+      }
+      if (subscription.limits) {
+        tenant.subscription.limits = { ...tenant.subscription.limits?.toObject?.() || tenant.subscription.limits || {}, ...subscription.limits };
+      }
+      if (subscription.trialEndsAt !== undefined) tenant.subscription.trialEndsAt = subscription.trialEndsAt;
+      if (subscription.currentPeriodEnd !== undefined) tenant.subscription.currentPeriodEnd = subscription.currentPeriodEnd;
+    }
+
+    await tenant.save();
+    invalidateTenantCache(tenant._id);
+
     if (adminPassword && adminPassword.trim().length >= 6) {
       const adminUser = await User.findOne({ tenantId: req.params.id, role: 'admin' });
       if (adminUser) {

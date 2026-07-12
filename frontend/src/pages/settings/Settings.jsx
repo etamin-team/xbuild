@@ -9,6 +9,7 @@ import { useAuthStore } from '../../store/authStore';
 import { PageWrapper } from '../../components/layout/PageWrapper';
 import { Button } from '../../components/common/Button';
 import { ModuleBadges } from '../../components/common/ModuleBadges';
+import { formatPlan } from '../../constants/plans';
 import api from '../../api';
 
 const TABS = [
@@ -165,7 +166,7 @@ export default function Settings() {
               <h3 className="font-semibold text-slate-900 text-base mb-4">Компания маълумотлари</h3>
               <div className="grid grid-cols-2 gap-4">
                 <div><label className="label">Компания номи</label><input defaultValue={tenant?.name} disabled className="input bg-slate-50" /></div>
-                <div><label className="label">Тариф режаси</label><input defaultValue={tenant?.subscription?.plan} disabled className="input bg-slate-50" /></div>
+                <div><label className="label">Тариф режаси</label><input defaultValue={formatPlan(tenant?.subscription?.plan)} disabled className="input bg-slate-50" /></div>
                 <div><label className="label">Email</label><input defaultValue={tenant?.email} disabled className="input bg-slate-50" /></div>
                 <div><label className="label">Телефон</label><input defaultValue={tenant?.phone} disabled className="input bg-slate-50" /></div>
                 <div className="col-span-2"><label className="label">Манзил</label><input defaultValue={tenant?.address} disabled className="input bg-slate-50" /></div>

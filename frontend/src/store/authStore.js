@@ -68,8 +68,9 @@ export const useAuthStore = create(
       hasModule: (mod) => {
         const sub = get().tenant?.subscription;
         if (!sub) return false;
-        if (sub.plan === 'enterprise') return true;
-        return sub.modules?.includes(mod);
+        // Always honor the saved modules list — including enterprise
+        // (admins can turn individual modules off per company).
+        return Array.isArray(sub.modules) && sub.modules.includes(mod);
       },
 
       getDefaultHomePath: () => {

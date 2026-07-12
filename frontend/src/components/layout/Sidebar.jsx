@@ -12,6 +12,7 @@ import { disconnectSocket } from '../../socket';
 import { getInitials } from '../../utils/format';
 import { cn } from '../../utils/cn';
 import { STANDALONE as STANDALONE_ROUTES, GROUPS as GROUP_ROUTES } from '../../config/navigation';
+import { formatPlan } from '../../constants/plans';
 
 const GROUP_ICONS = {
   construction: Building2,
@@ -105,8 +106,8 @@ const SidebarContent = memo(function SidebarContent({ collapsed, onClose, pathna
               <p className="truncate text-sm font-bold leading-tight tracking-tight text-slate-900">
                 {tenant?.name || 'Build ERP'}
               </p>
-              <p className="mt-0.5 truncate text-[11px] capitalize tracking-wide text-slate-400">
-                {tenant?.subscription?.plan || 'Enterprise'}
+              <p className="mt-0.5 truncate text-[11px] tracking-wide text-slate-400">
+                {formatPlan(tenant?.subscription?.plan)}
               </p>
             </div>
             <button
@@ -157,8 +158,8 @@ const SidebarContent = memo(function SidebarContent({ collapsed, onClose, pathna
               <p className="truncate text-sm font-bold leading-tight tracking-tight text-slate-900">
                 {tenant?.name || 'Build ERP'}
               </p>
-              <p className="mt-0.5 truncate text-[11px] capitalize tracking-wide text-slate-400">
-                {tenant?.subscription?.plan || 'Enterprise'}
+              <p className="mt-0.5 truncate text-[11px] tracking-wide text-slate-400">
+                {formatPlan(tenant?.subscription?.plan)}
               </p>
             </div>
             <button

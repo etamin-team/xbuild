@@ -168,6 +168,20 @@ export const MODULE_LABELS = {
   buxgalteriya: 'Бухгалтерия',
 };
 
+/** Human-readable plan names for selects / badges (keys stay English in DB). */
+export const PLAN_KEY_LABELS = {
+  trial: 'Trial',
+  starter: 'Starter',
+  warehouse_pro: 'Ombor',
+  professional: 'Professional',
+  enterprise: 'Enterprise',
+  sales_pro: 'Sales Pro',
+};
+
+export function formatPlan(plan) {
+  return PLAN_KEY_LABELS[plan] || plan || '—';
+}
+
 export const LIMIT_LABELS = {
   projects: 'Loyiha',
   users: 'Foydalanuvchi',

@@ -11,10 +11,11 @@ const checkSubscription = (module) => async (req, res, next) => {
       return res.status(403).json({ success: false, message: 'Subscription suspended' });
     }
 
+    // Honor subscription.modules for every plan, including enterprise.
+    // Admins can disable individual modules on a company even on enterprise.
     const hasModule = tenant.subscription?.modules?.includes(module);
-    const enterpriseFallback = tenant.subscription?.plan === 'enterprise';
 
-    if (module && !hasModule && !enterpriseFallback) {
+    if (module && !hasModule) {
       return res.status(403).json({
         success: false,
         message: `Module '${module}' not included in your subscription`

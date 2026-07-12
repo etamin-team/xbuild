@@ -48,7 +48,7 @@ export const GROUPS = [
   },
   {
     id: 'crm',
-    label: 'Сотув & CRM',
+    label: 'CRM',
     children: [
       { to: '/apartments', label: 'Квартиралар', roles: ['admin', 'super_admin', 'sales_manager'], module: 'crm' },
       { to: '/clients', label: 'Мижозлар', roles: ['admin', 'super_admin', 'sales_manager'], module: 'crm' },
@@ -66,7 +66,7 @@ export const GROUPS = [
       { to: '/sales-department/apartments', label: 'Квартиралар', roles: ['admin', 'super_admin', 'sales_manager'], module: 'sales_department' },
       { to: '/sales-department/clients', label: 'Мижозлар', roles: ['admin', 'super_admin', 'sales_manager'], module: 'sales_department' },
       { to: '/sales-department/sales', label: 'Сотувлар', roles: ['admin', 'super_admin', 'sales_manager', 'accountant'], module: 'sales_department' },
-      { to: '/sales-department/crm-tasks', label: 'CRM Вазифалар', roles: ['admin', 'super_admin', 'sales_manager', 'accountant'], module: 'sales_department' },
+      { to: '/sales-department/crm-tasks', label: 'Вазифалар', roles: ['admin', 'super_admin', 'sales_manager', 'accountant'], module: 'sales_department' },
       { to: '/sales-department/promo-codes', label: 'Промо-кодлар', roles: ['admin'], module: 'sales_department' },
       { to: '/sales-department/contract-templates', label: 'Шартнома шаблонлари', roles: ['admin', 'super_admin'], module: 'sales_department' },
     ],
@@ -97,7 +97,7 @@ export const GROUPS = [
     label: 'Молия & Таҳлил',
     children: [
       { to: '/finance', label: 'Молия', roles: ['admin', 'super_admin', 'accountant'], module: 'finance' },
-      { to: '/reports', label: 'Ҳисоботлар', roles: ['admin', 'super_admin', 'supervisor', 'accountant'] },
+      { to: '/reports', label: 'Ҳисоботлар', roles: ['admin', 'super_admin', 'supervisor', 'accountant'], module: 'finance' },
     ],
   },
   {

@@ -1,6 +1,6 @@
 const express = require('express');
 const router = express.Router();
-const { authenticate, authorize } = require('../middleware/auth');
+const { authenticate, authorize, invalidateTenantCache } = require('../middleware/auth');
 const Tenant = require('../models/Tenant');
 const User = require('../models/User');
 const Project = require('../models/Project');
@@ -248,6 +248,7 @@ router.put('/admins/:tenantId', async (req, res, next) => {
       }
     }
     await tenant.save();
+    invalidateTenantCache(tenant._id);
 
     let adminUser = null;
     if (adminFirstName || adminLastName || adminPhone !== undefined || adminAvatar !== undefined || adminPassword || adminIsActive !== undefined) {

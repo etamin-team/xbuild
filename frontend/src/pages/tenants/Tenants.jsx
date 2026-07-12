@@ -246,7 +246,7 @@ export default function Tenants() {
                       </div>
                     </td>
                     <td className="text-sm text-slate-500">{t.email}</td>
-                    <td><span className="badge badge-purple capitalize">{t.subscription?.plan}</span></td>
+                    <td><span className="badge badge-purple">{PLAN_LABELS[t.subscription?.plan] || t.subscription?.plan}</span></td>
                     <td>
                       <ModuleBadges
                         modules={t.subscription?.modules}
@@ -353,7 +353,7 @@ export default function Tenants() {
             </div>
             <div className="flex gap-4 text-xs text-slate-400">
               <span>Қўшилган: <strong className="text-slate-600">{formatDate(noteModal.createdAt)}</strong></span>
-              <span>Тариф: <strong className="text-slate-600 capitalize">{noteModal.subscription?.plan}</strong></span>
+              <span>Тариф: <strong className="text-slate-600">{PLAN_LABELS[noteModal.subscription?.plan] || noteModal.subscription?.plan}</strong></span>
             </div>
           </div>
         )}
@@ -402,6 +402,9 @@ export default function Tenants() {
                 </select>
               </div>
               <label className="label">Модуллар (рухсат этилган)</label>
+              <p className="mb-2 text-[11px] text-slate-400">
+                CRM ва Сотув бўлими алоҳида — CRM ўчирилса ҳам Сотув бўлими ёниқ қолса, сотув менюси кўринади.
+              </p>
               <div className="flex flex-wrap gap-2">
                 {ALL_MODULES.map(mod => (
                   <button
@@ -501,7 +504,7 @@ export default function Tenants() {
                 })} 
                 className="input"
               >
-                {PLANS.map(p => <option key={p} value={p}>{p}</option>)}
+                {PLANS.map(p => <option key={p} value={p}>{PLAN_LABELS[p]}</option>)}
               </select>
             </div>
             <label className="label">Модуллар</label>
