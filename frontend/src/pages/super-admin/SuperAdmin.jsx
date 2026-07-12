@@ -15,7 +15,6 @@ import { PageWrapper } from '../../components/layout/PageWrapper';
 import { Button } from '../../components/common/Button';
 import { Modal } from '../../components/common/Modal';
 import { PageSkeleton } from '../../components/common/Skeleton';
-import { LoadingOverlay } from '../../components/common/Spinner';
 import { formatCurrency, getInitials, formatDate } from '../../utils/format';
 
 const PLANS = ['trial', 'starter', 'warehouse_pro', 'professional', 'enterprise', 'sales_pro'];
