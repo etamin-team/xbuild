@@ -918,18 +918,34 @@ export default function Debtledger() {
       }
     >
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
-        <KpiCard title="Активлар"          value={tot.activeCount  ?? 0} subtitle={activeSubtitle}
-          icon={Clock}         iconBg="bg-white/40" iconColor="text-blue-600"
-          className="bg-linear-to-br from-blue-500 to-blue-600 border-blue-500 [&_p]:text-white [&_p.text-slate-500]:text-blue-100 [&_p.text-slate-900]:text-white [&_p.text-slate-400]:text-blue-200" />
-        <KpiCard title="Муддати ўтган"     value={tot.overdueCount ?? 0} subtitle={overdueSubtitle}
-          icon={AlertTriangle} iconBg="bg-white/40" iconColor="text-red-600"
-          className="bg-linear-to-br from-red-500 to-rose-600 border-red-500 [&_p]:text-white [&_p.text-slate-500]:text-red-100 [&_p.text-slate-900]:text-white [&_p.text-slate-400]:text-red-200" />
-        <KpiCard title="Тўлов муддати яқин" value={tot.nearDueCount ?? 0} subtitle="7 кун ичида муддати тугайди"
-          icon={Bell}          iconBg="bg-white/40" iconColor="text-amber-600"
-          className="bg-linear-to-br from-amber-400 to-orange-500 border-amber-400 [&_p]:text-white [&_p.text-slate-500]:text-amber-100 [&_p.text-slate-900]:text-white [&_p.text-slate-400]:text-amber-100" />
-        <KpiCard title="Тўланган"          value={tot.paidCount    ?? 0} subtitle="Жами тўланган қарзлар"
-          icon={CheckCircle2}  iconBg="bg-white/40" iconColor="text-emerald-600"
-          className="bg-linear-to-br from-emerald-500 to-teal-600 border-emerald-500 [&_p]:text-white [&_p.text-slate-500]:text-emerald-100 [&_p.text-slate-900]:text-white [&_p.text-slate-400]:text-emerald-200" />
+        <KpiCard
+          title="Активлар"
+          value={tot.activeCount ?? 0}
+          subtitle={activeSubtitle}
+          icon={Clock}
+          tone="blue"
+        />
+        <KpiCard
+          title="Муддати ўтган"
+          value={tot.overdueCount ?? 0}
+          subtitle={overdueSubtitle}
+          icon={AlertTriangle}
+          tone="red"
+        />
+        <KpiCard
+          title="Тўлов муддати яқин"
+          value={tot.nearDueCount ?? 0}
+          subtitle="7 кун ичида муддати тугайди"
+          icon={Bell}
+          tone="amber"
+        />
+        <KpiCard
+          title="Тўланган"
+          value={tot.paidCount ?? 0}
+          subtitle="Жами тўланган қарзлар"
+          icon={CheckCircle2}
+          tone="emerald"
+        />
       </div>
 
       <div className="flex flex-col gap-3">
@@ -940,7 +956,7 @@ export default function Debtledger() {
                 key={tab.value}
                 onClick={() => setActiveTab(tab.value)}
                 className={cn(
-                  'px-3 py-1.5 rounded-lg text-xs font-medium transition-all whitespace-nowrap',
+                  'px-3 py-1.5 rounded-lg text-xs font-medium transition-all whitespace-nowrap cursor-pointer',
                   activeTab === tab.value ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500 hover:text-slate-700'
                 )}
               >
@@ -958,7 +974,7 @@ export default function Debtledger() {
             />
             {search && (
               <button onClick={() => setSearch('')}
-                className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600">
+              className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 cursor-pointer">
                 <X size={14} />
               </button>
             )}
@@ -992,7 +1008,7 @@ export default function Debtledger() {
             onClick={handleDateSearch}
             disabled={!pendingFrom && !pendingTo}
             className={cn(
-              'inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-sm font-medium transition-all',
+              'inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-sm font-medium transition-all cursor-pointer',
               (pendingFrom || pendingTo)
                 ? 'bg-red-500 hover:bg-red-600 active:bg-red-700 text-white shadow-sm shadow-red-200'
                 : 'bg-slate-100 text-slate-400 cursor-not-allowed'
@@ -1004,7 +1020,7 @@ export default function Debtledger() {
           {hasDateFilter && (
             <button
               onClick={handleDateReset}
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-sm font-medium bg-slate-100 hover:bg-slate-200 text-slate-600 transition-all"
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-sm font-medium bg-slate-100 hover:bg-slate-200 text-slate-600 transition-all cursor-pointer"
             >
               <X size={13} />
               Тозалаш
