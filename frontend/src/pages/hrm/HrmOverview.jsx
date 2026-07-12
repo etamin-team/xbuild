@@ -27,7 +27,7 @@ const KPI_BADGE = (level) =>
     ? 'bg-blue-100 text-blue-700 dark:bg-blue-900/40 dark:text-blue-300'
     : level === 'low'
     ? 'bg-yellow-100 text-yellow-700 dark:bg-yellow-900/40 dark:text-yellow-300'
-    : 'bg-gray-100 text-gray-500 dark:bg-gray-700 dark:text-gray-400';
+    : 'bg-slate-100 text-slate-500 dark:bg-slate-700 dark:text-slate-400';
 
 const STATUS_COLORS = {
   active:    'bg-green-100 text-green-700',
@@ -38,7 +38,7 @@ const STATUS_LABELS = {
   active: 'Фаол', probation: 'Синов', on_leave: 'Таътилда',
 };
 const PAYROLL_BADGE = {
-  draft:    'bg-gray-100 text-gray-600',
+  draft:    'bg-slate-100 text-slate-600',
   approved: 'bg-blue-100 text-blue-700',
   paid:     'bg-green-100 text-green-700',
 };
@@ -48,7 +48,7 @@ function ProgressBar({ value, max, color = '#3b82f6', height = 6 }) {
   const pct = max > 0 ? Math.min((value / max) * 100, 100) : 0;
   return (
     <div
-      className="w-full rounded-full overflow-hidden bg-gray-100 dark:bg-gray-700"
+      className="w-full rounded-full overflow-hidden bg-slate-100 dark:bg-slate-700"
       style={{ height }}
     >
       <div
@@ -68,15 +68,15 @@ function Card({ icon: Icon, label, value, sub, color = 'blue' }) {
     rose:   'bg-rose-100 dark:bg-rose-900/40 text-rose-600 dark:text-rose-400',
   };
   return (
-    <div className="bg-white dark:bg-gray-800 rounded-xl border border-gray-200 dark:border-gray-700 p-5">
+    <div className="bg-white dark:bg-slate-800 rounded-xl border border-slate-200 dark:border-slate-700 p-5">
       <div className="flex items-center justify-between mb-2">
-        <span className="text-xs text-gray-500">{label}</span>
+        <span className="text-xs text-slate-500">{label}</span>
         <div className={`w-8 h-8 rounded-lg flex items-center justify-center ${bg[color]}`}>
           <Icon className="w-4 h-4" />
         </div>
       </div>
-      <div className="text-2xl font-bold text-gray-900 dark:text-gray-100">{value}</div>
-      {sub && <div className="text-xs text-gray-400 mt-1">{sub}</div>}
+      <div className="text-2xl font-bold text-slate-900 dark:text-slate-100">{value}</div>
+      {sub && <div className="text-xs text-slate-400 mt-1">{sub}</div>}
     </div>
   );
 }
@@ -92,10 +92,10 @@ function EmployeeRow({ emp, rank }) {
   return (
     <>
       <tr
-        className="hover:bg-gray-50 dark:hover:bg-gray-800/30 cursor-pointer select-none"
+        className="hover:bg-slate-50 dark:hover:bg-slate-800/30 cursor-pointer select-none"
         onClick={() => setOpen(o => !o)}
       >
-        <td className="px-3 py-3 text-xs text-gray-400 font-bold">{rank}</td>
+        <td className="px-3 py-3 text-xs text-slate-400 font-bold">{rank}</td>
 
         <td className="px-3 py-3">
           <div className="flex items-center gap-2">
@@ -107,27 +107,27 @@ function EmployeeRow({ emp, rank }) {
               </div>
             )}
             <div>
-              <div className="text-sm font-semibold text-gray-900 dark:text-gray-100">
+              <div className="text-sm font-semibold text-slate-900 dark:text-slate-100">
                 {emp.lastName} {emp.firstName}
               </div>
-              <div className="text-xs text-gray-400">{emp.employeeCode}</div>
+              <div className="text-xs text-slate-400">{emp.employeeCode}</div>
             </div>
           </div>
         </td>
 
         <td className="px-3 py-3 hidden md:table-cell">
-          <div className="text-sm text-gray-700 dark:text-gray-300">{emp.position || '—'}</div>
-          <div className="text-xs text-gray-400">{emp.department || '—'}</div>
+          <div className="text-sm text-slate-700 dark:text-slate-300">{emp.position || '—'}</div>
+          <div className="text-xs text-slate-400">{emp.department || '—'}</div>
         </td>
 
         <td className="px-3 py-3 hidden lg:table-cell">
-          <span className={`text-xs px-2 py-0.5 rounded-full font-medium ${STATUS_COLORS[emp.status] || 'bg-gray-100 text-gray-500'}`}>
+          <span className={`text-xs px-2 py-0.5 rounded-full font-medium ${STATUS_COLORS[emp.status] || 'bg-slate-100 text-slate-500'}`}>
             {STATUS_LABELS[emp.status] || emp.status}
           </span>
         </td>
 
         <td className="px-3 py-3 hidden sm:table-cell">
-          <div className="text-xs text-gray-600 dark:text-gray-400 mb-1">
+          <div className="text-xs text-slate-600 dark:text-slate-400 mb-1">
             {emp.attendance.daysPresent}/{emp.attendance.workingDays} кун
             {emp.attendance.overtime > 0 && (
               <span className="ml-1 text-amber-500">+{emp.attendance.overtime}ч</span>
@@ -150,10 +150,10 @@ function EmployeeRow({ emp, rank }) {
               <div className="text-sm font-semibold text-purple-700 dark:text-purple-300">
                 {emp.sales.count} та
               </div>
-              <div className="text-xs text-gray-400">{formatCurrencyCompact(emp.sales.amount)}</div>
+              <div className="text-xs text-slate-400">{formatCurrencyCompact(emp.sales.amount)}</div>
             </div>
           ) : (
-            <span className="text-xs text-gray-300">—</span>
+            <span className="text-xs text-slate-300">—</span>
           )}
         </td>
 
@@ -166,12 +166,12 @@ function EmployeeRow({ emp, rank }) {
                 </span>
               </div>
               <ProgressBar value={kpiPct} max={100} color={KPI_COLOR(kpiPct)} height={5} />
-              <div className="text-xs text-gray-400 mt-0.5">
+              <div className="text-xs text-slate-400 mt-0.5">
                 {formatCurrencyCompact(emp.kpi.actual)} / {formatCurrencyCompact(emp.kpi.plan)}
               </div>
             </div>
           ) : (
-            <span className="text-xs text-gray-300">Режа йўқ</span>
+            <span className="text-xs text-slate-300">Режа йўқ</span>
           )}
         </td>
 
@@ -181,7 +181,7 @@ function EmployeeRow({ emp, rank }) {
               +{formatCurrencyCompact(emp.kpi.commission)}
             </div>
           ) : (
-            <span className="text-xs text-gray-300">—</span>
+            <span className="text-xs text-slate-300">—</span>
           )}
           {emp.kpi.kpiBonus > 0 && (
             <div className="text-xs text-blue-500">+{formatCurrencyCompact(emp.kpi.kpiBonus)}</div>
@@ -191,7 +191,7 @@ function EmployeeRow({ emp, rank }) {
         <td className="px-3 py-3 text-right hidden xl:table-cell">
           {emp.payroll ? (
             <div>
-              <div className="text-sm font-bold text-gray-900 dark:text-gray-100">
+              <div className="text-sm font-bold text-slate-900 dark:text-slate-100">
                 {formatCurrencyCompact(emp.payroll.netSalary)}
               </div>
               <span className={`text-xs px-1.5 py-0.5 rounded-full ${PAYROLL_BADGE[emp.payroll.status]}`}>
@@ -200,13 +200,13 @@ function EmployeeRow({ emp, rank }) {
             </div>
           ) : (
             <div>
-              <div className="text-xs text-gray-400">{formatCurrencyCompact(emp.estimatedSalary)}</div>
-              <span className="text-xs text-gray-300">Ҳисобланмади</span>
+              <div className="text-xs text-slate-400">{formatCurrencyCompact(emp.estimatedSalary)}</div>
+              <span className="text-xs text-slate-300">Ҳисобланмади</span>
             </div>
           )}
         </td>
 
-        <td className="px-3 py-3 text-gray-400">
+        <td className="px-3 py-3 text-slate-400">
           {open ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
         </td>
       </tr>
@@ -217,104 +217,104 @@ function EmployeeRow({ emp, rank }) {
             <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-4 text-sm">
 
               <div className="space-y-1">
-                <div className="font-semibold text-gray-700 dark:text-gray-300 flex items-center gap-1 mb-2">
+                <div className="font-semibold text-slate-700 dark:text-slate-300 flex items-center gap-1 mb-2">
                   <CalendarCheck className="w-4 h-4 text-blue-500" /> Давомат
                 </div>
                 <div className="flex justify-between text-xs">
-                  <span className="text-gray-500">Иш кунлари:</span>
+                  <span className="text-slate-500">Иш кунлари:</span>
                   <span className="font-medium">{emp.attendance.workingDays}</span>
                 </div>
                 <div className="flex justify-between text-xs">
-                  <span className="text-gray-500">Келди:</span>
+                  <span className="text-slate-500">Келди:</span>
                   <span className="font-medium text-green-600">{emp.attendance.present}</span>
                 </div>
                 <div className="flex justify-between text-xs">
-                  <span className="text-gray-500">Ярим кун:</span>
+                  <span className="text-slate-500">Ярим кун:</span>
                   <span className="font-medium text-blue-600">{emp.attendance.halfDay}</span>
                 </div>
                 <div className="flex justify-between text-xs">
-                  <span className="text-gray-500">Келмади:</span>
+                  <span className="text-slate-500">Келмади:</span>
                   <span className="font-medium text-red-500">{emp.attendance.absent}</span>
                 </div>
                 <div className="flex justify-between text-xs">
-                  <span className="text-gray-500">Таътил:</span>
+                  <span className="text-slate-500">Таътил:</span>
                   <span className="font-medium text-yellow-600">{emp.attendance.leave}</span>
                 </div>
                 {emp.attendance.overtime > 0 && (
                   <div className="flex justify-between text-xs">
-                    <span className="text-gray-500">Сверхурочные:</span>
+                    <span className="text-slate-500">Сверхурочные:</span>
                     <span className="font-medium text-amber-600">{emp.attendance.overtime}ч</span>
                   </div>
                 )}
               </div>
 
               <div className="space-y-1">
-                <div className="font-semibold text-gray-700 dark:text-gray-300 flex items-center gap-1 mb-2">
+                <div className="font-semibold text-slate-700 dark:text-slate-300 flex items-center gap-1 mb-2">
                   <ShoppingBag className="w-4 h-4 text-purple-500" /> Сотишлар
                 </div>
                 <div className="flex justify-between text-xs">
-                  <span className="text-gray-500">Сони:</span>
+                  <span className="text-slate-500">Сони:</span>
                   <span className="font-bold text-purple-700 dark:text-purple-300">{emp.sales.count} та</span>
                 </div>
                 <div className="flex justify-between text-xs">
-                  <span className="text-gray-500">Жами:</span>
+                  <span className="text-slate-500">Жами:</span>
                   <span className="font-medium">{formatCurrency(emp.sales.amount)}</span>
                 </div>
                 {emp.kpi.plan > 0 && (
                   <div className="flex justify-between text-xs">
-                    <span className="text-gray-500">Режа:</span>
+                    <span className="text-slate-500">Режа:</span>
                     <span className="font-medium">{formatCurrency(emp.kpi.plan)}</span>
                   </div>
                 )}
               </div>
 
               <div className="space-y-1">
-                <div className="font-semibold text-gray-700 dark:text-gray-300 flex items-center gap-1 mb-2">
+                <div className="font-semibold text-slate-700 dark:text-slate-300 flex items-center gap-1 mb-2">
                   <Target className="w-4 h-4 text-green-500" /> KPI
                 </div>
                 {emp.kpi.percent !== null ? (
                   <>
                     <div className="flex justify-between text-xs">
-                      <span className="text-gray-500">Бажариш:</span>
+                      <span className="text-slate-500">Бажариш:</span>
                       <span className="font-bold" style={{ color: KPI_COLOR(emp.kpi.percent) }}>
                         {emp.kpi.percent}%
                       </span>
                     </div>
                     <div className="flex justify-between text-xs">
-                      <span className="text-gray-500">Комиссия:</span>
+                      <span className="text-slate-500">Комиссия:</span>
                       <span className="font-medium text-green-600">{formatCurrency(emp.kpi.commission)}</span>
                     </div>
                     <div className="flex justify-between text-xs">
-                      <span className="text-gray-500">Бонус:</span>
+                      <span className="text-slate-500">Бонус:</span>
                       <span className="font-medium text-blue-600">{formatCurrency(emp.kpi.kpiBonus)}</span>
                     </div>
                   </>
                 ) : (
-                  <div className="text-xs text-gray-400">KPI режа белгиланмаган</div>
+                  <div className="text-xs text-slate-400">KPI режа белгиланмаган</div>
                 )}
               </div>
 
               <div className="space-y-1">
-                <div className="font-semibold text-gray-700 dark:text-gray-300 flex items-center gap-1 mb-2">
+                <div className="font-semibold text-slate-700 dark:text-slate-300 flex items-center gap-1 mb-2">
                   <Wallet className="w-4 h-4 text-amber-500" /> Маош
                 </div>
                 {emp.payroll ? (
                   <>
                     <div className="flex justify-between text-xs">
-                      <span className="text-gray-500">Асосий:</span>
+                      <span className="text-slate-500">Асосий:</span>
                       <span className="font-medium">{formatCurrency(emp.payroll.baseSalary)}</span>
                     </div>
                     <div className="flex justify-between text-xs">
-                      <span className="text-gray-500">Брутто:</span>
+                      <span className="text-slate-500">Брутто:</span>
                       <span className="font-medium">{formatCurrency(emp.payroll.grossSalary)}</span>
                     </div>
                     <div className="flex justify-between text-xs">
-                      <span className="text-gray-500">Ушламалар:</span>
+                      <span className="text-slate-500">Ушламалар:</span>
                       <span className="font-medium text-red-500">−{formatCurrency(emp.payroll.totalDeductions)}</span>
                     </div>
-                    <div className="flex justify-between text-xs border-t border-gray-200 dark:border-gray-700 pt-1 mt-1">
-                      <span className="text-gray-700 dark:text-gray-300 font-semibold">Нетто:</span>
-                      <span className="font-bold text-gray-900 dark:text-gray-100">{formatCurrency(emp.payroll.netSalary)}</span>
+                    <div className="flex justify-between text-xs border-t border-slate-200 dark:border-slate-700 pt-1 mt-1">
+                      <span className="text-slate-700 dark:text-slate-300 font-semibold">Нетто:</span>
+                      <span className="font-bold text-slate-900 dark:text-slate-100">{formatCurrency(emp.payroll.netSalary)}</span>
                     </div>
                     <div className="text-xs mt-1">
                       <span className={`px-1.5 py-0.5 rounded-full ${PAYROLL_BADGE[emp.payroll.status]}`}>
@@ -324,9 +324,9 @@ function EmployeeRow({ emp, rank }) {
                   </>
                 ) : (
                   <>
-                    <div className="text-xs text-gray-400">Маош ҳисобланмаган</div>
+                    <div className="text-xs text-slate-400">Маош ҳисобланмаган</div>
                     <div className="flex justify-between text-xs mt-1">
-                      <span className="text-gray-500">Тахмин:</span>
+                      <span className="text-slate-500">Тахмин:</span>
                       <span className="font-medium">{formatCurrency(emp.estimatedSalary)}</span>
                     </div>
                   </>
@@ -334,26 +334,26 @@ function EmployeeRow({ emp, rank }) {
               </div>
 
               <div className="space-y-1">
-                <div className="font-semibold text-gray-700 dark:text-gray-300 flex items-center gap-1 mb-2">
+                <div className="font-semibold text-slate-700 dark:text-slate-300 flex items-center gap-1 mb-2">
                   <Award className="w-4 h-4 text-rose-500" /> Баҳолаш
                 </div>
                 {emp.performance ? (
                   <>
                     <div className="flex justify-between text-xs">
-                      <span className="text-gray-500">Балл:</span>
+                      <span className="text-slate-500">Балл:</span>
                       <span className="font-bold">{emp.performance.score}/100</span>
                     </div>
                     <div className="flex justify-between text-xs">
-                      <span className="text-gray-500">Рейтинг:</span>
+                      <span className="text-slate-500">Рейтинг:</span>
                       <span className="font-medium capitalize">{emp.performance.rating}</span>
                     </div>
                     <div className="flex justify-between text-xs">
-                      <span className="text-gray-500">Ҳолат:</span>
+                      <span className="text-slate-500">Ҳолат:</span>
                       <span className="font-medium capitalize">{emp.performance.status}</span>
                     </div>
                   </>
                 ) : (
-                  <div className="text-xs text-gray-400">Баҳолов ўтказилмаган</div>
+                  <div className="text-xs text-slate-400">Баҳолов ўтказилмаган</div>
                 )}
               </div>
             </div>
@@ -411,28 +411,28 @@ export default function HrmOverview() {
     <PageWrapper title="Ходимлар KPI — умумий кўриниш">
       <div className="flex flex-wrap gap-3 items-center mb-6">
         <div className="flex items-center gap-2">
-          <label className="text-sm text-gray-600 dark:text-gray-400 font-medium">Давр:</label>
+          <label className="text-sm text-slate-600 dark:text-slate-400 font-medium">Давр:</label>
           <input
             type="month"
             value={period}
             onChange={e => setPeriod(e.target.value)}
-            className="px-3 py-2 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+            className="px-3 py-2 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
           />
         </div>
         <div className="relative">
-          <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
+          <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
           <input
             type="text"
             placeholder="Қидириш..."
             value={search}
             onChange={e => setSearch(e.target.value)}
-            className="pl-8 pr-3 py-2 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg text-sm focus:outline-none w-44"
+            className="pl-8 pr-3 py-2 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-sm focus:outline-none w-44"
           />
         </div>
         <select
           value={kpiFilter}
           onChange={e => setKpi(e.target.value)}
-          className="px-3 py-2 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg text-sm focus:outline-none"
+          className="px-3 py-2 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-sm focus:outline-none"
         >
           <option value="">Барча KPI</option>
           <option value="excellent">100%+ (Аъло)</option>
@@ -462,8 +462,8 @@ export default function HrmOverview() {
       </div>
 
       {chartData.length > 0 && (
-        <div className="bg-white dark:bg-gray-800 rounded-xl border border-gray-200 dark:border-gray-700 p-5 mb-6">
-          <h3 className="text-sm font-semibold text-gray-700 dark:text-gray-300 mb-4">
+        <div className="bg-white dark:bg-slate-800 rounded-xl border border-slate-200 dark:border-slate-700 p-5 mb-6">
+          <h3 className="text-sm font-semibold text-slate-700 dark:text-slate-300 mb-4">
             Топ сотувчилар рейтинги
           </h3>
           <ResponsiveContainer width="100%" height={220}>
@@ -486,7 +486,7 @@ export default function HrmOverview() {
               </Bar>
             </BarChart>
           </ResponsiveContainer>
-          <div className="flex items-center gap-4 mt-2 text-xs text-gray-400">
+          <div className="flex items-center gap-4 mt-2 text-xs text-slate-400">
             <span className="flex items-center gap-1"><span className="w-3 h-3 rounded-sm bg-green-500 inline-block" />100%+</span>
             <span className="flex items-center gap-1"><span className="w-3 h-3 rounded-sm bg-blue-500 inline-block" />70–100%</span>
             <span className="flex items-center gap-1"><span className="w-3 h-3 rounded-sm bg-yellow-400 inline-block" />&lt;70%</span>
@@ -494,12 +494,12 @@ export default function HrmOverview() {
         </div>
       )}
 
-      <div className="bg-white dark:bg-gray-800 rounded-xl border border-gray-200 dark:border-gray-700 overflow-hidden">
-        <div className="px-5 py-3 border-b border-gray-100 dark:border-gray-700 flex items-center justify-between">
-          <h3 className="text-sm font-semibold text-gray-700 dark:text-gray-300">
+      <div className="bg-white dark:bg-slate-800 rounded-xl border border-slate-200 dark:border-slate-700 overflow-hidden">
+        <div className="px-5 py-3 border-b border-slate-100 dark:border-slate-700 flex items-center justify-between">
+          <h3 className="text-sm font-semibold text-slate-700 dark:text-slate-300">
             Ходимлар ({filtered.length})
           </h3>
-          <div className="flex items-center gap-3 text-xs text-gray-400">
+          <div className="flex items-center gap-3 text-xs text-slate-400">
             <span className="flex items-center gap-1">
               <CheckCircle2 className="w-3.5 h-3.5 text-green-500" /> Аъло (100%+)
             </span>
@@ -513,30 +513,30 @@ export default function HrmOverview() {
         </div>
 
         {isLoading ? (
-          <div className="py-16 text-center text-gray-400 text-sm">Юкланмоқда...</div>
+          <div className="py-16 text-center text-slate-400 text-sm">Юкланмоқда...</div>
         ) : filtered.length === 0 ? (
           <div className="py-16 text-center">
-            <XCircle className="w-10 h-10 text-gray-300 mx-auto mb-2" />
-            <div className="text-gray-400 text-sm">Ходимлар топилмади</div>
+            <XCircle className="w-10 h-10 text-slate-300 mx-auto mb-2" />
+            <div className="text-slate-400 text-sm">Ходимлар топилмади</div>
           </div>
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
-              <thead className="bg-gray-50 dark:bg-gray-800/50 text-xs">
+              <thead className="bg-slate-50 dark:bg-slate-800/50 text-xs">
                 <tr>
-                  <th className="px-3 py-3 text-left text-gray-400 font-medium w-8">#</th>
-                  <th className="px-3 py-3 text-left text-gray-400 font-medium">Ходим</th>
-                  <th className="px-3 py-3 text-left text-gray-400 font-medium hidden md:table-cell">Лавозим</th>
-                  <th className="px-3 py-3 text-left text-gray-400 font-medium hidden lg:table-cell">Ҳолат</th>
-                  <th className="px-3 py-3 text-left text-gray-400 font-medium hidden sm:table-cell">Давомат</th>
-                  <th className="px-3 py-3 text-left text-gray-400 font-medium hidden md:table-cell">Сотишлар</th>
-                  <th className="px-3 py-3 text-left text-gray-400 font-medium">KPI</th>
-                  <th className="px-3 py-3 text-right text-gray-400 font-medium hidden lg:table-cell">Комиссия</th>
-                  <th className="px-3 py-3 text-right text-gray-400 font-medium hidden xl:table-cell">Маош</th>
+                  <th className="px-3 py-3 text-left text-slate-400 font-medium w-8">#</th>
+                  <th className="px-3 py-3 text-left text-slate-400 font-medium">Ходим</th>
+                  <th className="px-3 py-3 text-left text-slate-400 font-medium hidden md:table-cell">Лавозим</th>
+                  <th className="px-3 py-3 text-left text-slate-400 font-medium hidden lg:table-cell">Ҳолат</th>
+                  <th className="px-3 py-3 text-left text-slate-400 font-medium hidden sm:table-cell">Давомат</th>
+                  <th className="px-3 py-3 text-left text-slate-400 font-medium hidden md:table-cell">Сотишлар</th>
+                  <th className="px-3 py-3 text-left text-slate-400 font-medium">KPI</th>
+                  <th className="px-3 py-3 text-right text-slate-400 font-medium hidden lg:table-cell">Комиссия</th>
+                  <th className="px-3 py-3 text-right text-slate-400 font-medium hidden xl:table-cell">Маош</th>
                   <th className="px-3 py-3 w-8" />
                 </tr>
               </thead>
-              <tbody className="divide-y divide-gray-100 dark:divide-gray-800">
+              <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
                 {filtered.map((emp, idx) => (
                   <EmployeeRow key={emp.employeeId} emp={emp} rank={idx + 1} />
                 ))}

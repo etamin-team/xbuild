@@ -72,7 +72,7 @@ export default function HrmSaleCategories() {
       actions={<Button icon={<Plus size={14} />} onClick={openCreate}>Категория қўшиш</Button>}
     >
       {isLoading ? (
-        <div className="py-16 text-center text-gray-400 text-sm">Юкланмоқда...</div>
+        <div className="py-16 text-center text-slate-400 text-sm">Юкланмоқда...</div>
       ) : categories.length === 0 ? (
         <EmptyState icon={Tag} title="Категориялар йўқ" description="Биринчи категорияни қўшинг" />
       ) : (
@@ -80,10 +80,10 @@ export default function HrmSaleCategories() {
           {categories.map(cat => (
             <div
               key={cat._id}
-              className={`bg-white dark:bg-gray-800 rounded-2xl border ${
+              className={`bg-white dark:bg-slate-800 rounded-2xl border ${
                 cat.isActive
-                  ? 'border-gray-200 dark:border-gray-700'
-                  : 'border-gray-100 dark:border-gray-800 opacity-60'
+                  ? 'border-slate-200 dark:border-slate-700'
+                  : 'border-slate-100 dark:border-slate-800 opacity-60'
               } p-4 flex items-start gap-3`}
             >
               <div
@@ -94,9 +94,9 @@ export default function HrmSaleCategories() {
               </div>
               <div className="flex-1 min-w-0">
                 <div className="flex items-center gap-2 flex-wrap">
-                  <span className="font-semibold text-gray-900 dark:text-gray-100 text-sm">{cat.name}</span>
+                  <span className="font-semibold text-slate-900 dark:text-slate-100 text-sm">{cat.name}</span>
                   {cat.code && (
-                    <span className="px-1.5 py-0.5 bg-gray-100 dark:bg-gray-700 text-gray-500 text-xs rounded font-mono">{cat.code}</span>
+                    <span className="px-1.5 py-0.5 bg-slate-100 dark:bg-slate-700 text-slate-500 text-xs rounded font-mono">{cat.code}</span>
                   )}
                   <span className={`px-1.5 py-0.5 rounded text-xs font-medium ${
                     cat.unit === 'amount'
@@ -107,19 +107,19 @@ export default function HrmSaleCategories() {
                   </span>
                 </div>
                 {cat.description && (
-                  <p className="text-xs text-gray-400 mt-1 line-clamp-2">{cat.description}</p>
+                  <p className="text-xs text-slate-400 mt-1 line-clamp-2">{cat.description}</p>
                 )}
               </div>
               <div className="flex flex-col gap-1 shrink-0">
                 <button
                   onClick={() => openEdit(cat)}
-                  className="p-1.5 text-gray-400 hover:text-blue-600 hover:bg-blue-50 dark:hover:bg-blue-900/30 rounded-lg transition-colors"
+                  className="p-1.5 text-slate-400 hover:text-blue-600 hover:bg-blue-50 dark:hover:bg-blue-900/30 rounded-lg transition-colors"
                 >
                   <Pencil className="w-3.5 h-3.5" />
                 </button>
                 <button
                   onClick={() => toggleMut.mutate(cat)}
-                  className="p-1.5 text-gray-400 hover:text-green-600 hover:bg-green-50 dark:hover:bg-green-900/30 rounded-lg transition-colors"
+                  className="p-1.5 text-slate-400 hover:text-green-600 hover:bg-green-50 dark:hover:bg-green-900/30 rounded-lg transition-colors"
                   title={cat.isActive ? 'Ўчириш' : 'Фаоллаштириш'}
                 >
                   {cat.isActive
@@ -139,29 +139,29 @@ export default function HrmSaleCategories() {
           className="space-y-4"
         >
           <div>
-            <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Номи *</label>
+            <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">Номи *</label>
             <input
               {...register('name', { required: 'Номини киритинг' })}
               placeholder="Масалан: Квартира сотиш"
-              className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg text-sm bg-white dark:bg-gray-800 focus:outline-none focus:ring-2 focus:ring-blue-500"
+              className="w-full px-3 py-2 border border-slate-300 dark:border-slate-600 rounded-lg text-sm bg-white dark:bg-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500"
             />
             {errors.name && <p className="text-red-500 text-xs mt-1">{errors.name.message}</p>}
           </div>
 
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Код</label>
+              <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">Код</label>
               <input
                 {...register('code')}
                 placeholder="APARTMENT"
-                className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg text-sm bg-white dark:bg-gray-800 focus:outline-none focus:ring-2 focus:ring-blue-500 uppercase"
+                className="w-full px-3 py-2 border border-slate-300 dark:border-slate-600 rounded-lg text-sm bg-white dark:bg-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500 uppercase"
               />
             </div>
             <div>
-              <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">KPI ўлчов</label>
+              <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">KPI ўлчов</label>
               <select
                 {...register('unit')}
-                className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg text-sm bg-white dark:bg-gray-800 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                className="w-full px-3 py-2 border border-slate-300 dark:border-slate-600 rounded-lg text-sm bg-white dark:bg-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500"
               >
                 <option value="amount">Сумма (сўм)</option>
                 <option value="count">Сони (дона)</option>
@@ -170,14 +170,14 @@ export default function HrmSaleCategories() {
           </div>
 
           <div>
-            <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">Ранг</label>
+            <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-2">Ранг</label>
             <div className="flex flex-wrap gap-2">
               {PRESET_COLORS.map(c => (
                 <button
                   key={c}
                   type="button"
                   onClick={() => setSelectedColor(c)}
-                  className={`w-7 h-7 rounded-full transition-all ${selectedColor === c ? 'ring-2 ring-offset-2 ring-gray-400 scale-110' : 'hover:scale-105'}`}
+                  className={`w-7 h-7 rounded-full transition-all ${selectedColor === c ? 'ring-2 ring-offset-2 ring-slate-400 scale-110' : 'hover:scale-105'}`}
                   style={{ backgroundColor: c }}
                 />
               ))}
@@ -185,12 +185,12 @@ export default function HrmSaleCategories() {
           </div>
 
           <div>
-            <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Тавсиф</label>
+            <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">Тавсиф</label>
             <textarea
               {...register('description')}
               rows={2}
               placeholder="Иқтиёрий..."
-              className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg text-sm bg-white dark:bg-gray-800 focus:outline-none focus:ring-2 focus:ring-blue-500 resize-none"
+              className="w-full px-3 py-2 border border-slate-300 dark:border-slate-600 rounded-lg text-sm bg-white dark:bg-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500 resize-none"
             />
           </div>
 

@@ -31,34 +31,34 @@ function PayrollRow({ r, canManage, onApprove, onPay }) {
   return (
     <>
       <tr
-        className="hover:bg-gray-50 dark:hover:bg-gray-800/30 cursor-pointer"
+        className="hover:bg-slate-50 dark:hover:bg-slate-800/30 cursor-pointer"
         onClick={() => setOpen(o => !o)}
       >
-        <td className="px-4 py-3 font-medium text-gray-900 dark:text-gray-100">
+        <td className="px-4 py-3 font-medium text-slate-900 dark:text-slate-100">
           {r.employeeId?.lastName} {r.employeeId?.firstName}
           {r.employeeId?.employeeCode && (
-            <span className="ml-1 text-xs text-gray-400">{r.employeeId.employeeCode}</span>
+            <span className="ml-1 text-xs text-slate-400">{r.employeeId.employeeCode}</span>
           )}
         </td>
-        <td className="px-4 py-3 text-gray-600 dark:text-gray-400 hidden md:table-cell">
+        <td className="px-4 py-3 text-slate-600 dark:text-slate-400 hidden md:table-cell">
           {r.employeeId?.position || '—'}
         </td>
-        <td className="px-4 py-3 text-right text-gray-700 dark:text-gray-300 hidden sm:table-cell">
+        <td className="px-4 py-3 text-right text-slate-700 dark:text-slate-300 hidden sm:table-cell">
           {formatCurrency(r.baseSalary)}
         </td>
         <td className="px-4 py-3 text-right hidden lg:table-cell">
           {totalEarnings > 0
             ? <span className="text-green-600 dark:text-green-400 font-medium">+{formatCurrency(totalEarnings)}</span>
-            : <span className="text-gray-400">—</span>
+            : <span className="text-slate-400">—</span>
           }
         </td>
         <td className="px-4 py-3 text-right hidden lg:table-cell">
           {totalDeductions > 0
             ? <span className="text-red-500 font-medium">−{formatCurrency(totalDeductions)}</span>
-            : <span className="text-gray-400">—</span>
+            : <span className="text-slate-400">—</span>
           }
         </td>
-        <td className="px-4 py-3 text-right text-gray-700 dark:text-gray-300 hidden sm:table-cell">
+        <td className="px-4 py-3 text-right text-slate-700 dark:text-slate-300 hidden sm:table-cell">
           {formatCurrency(r.grossSalary)}
         </td>
         <td className="px-4 py-3 text-right font-semibold text-green-600 dark:text-green-400">
@@ -91,7 +91,7 @@ function PayrollRow({ r, canManage, onApprove, onPay }) {
             </div>
           </td>
         )}
-        <td className="px-3 py-3 text-gray-400">
+        <td className="px-3 py-3 text-slate-400">
           {open ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
         </td>
       </tr>
@@ -101,19 +101,19 @@ function PayrollRow({ r, canManage, onApprove, onPay }) {
           <td colSpan={10} className="px-6 py-4">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-6 text-sm">
               <div>
-                <div className="font-semibold text-gray-700 dark:text-gray-300 mb-2">Даромадлар</div>
+                <div className="font-semibold text-slate-700 dark:text-slate-300 mb-2">Даромадлар</div>
                 <div className="space-y-1">
-                  <div className="flex justify-between text-xs border-b border-gray-200 dark:border-gray-700 pb-1 mb-1">
-                    <span className="text-gray-500">Асосий маош:</span>
+                  <div className="flex justify-between text-xs border-b border-slate-200 dark:border-slate-700 pb-1 mb-1">
+                    <span className="text-slate-500">Асосий маош:</span>
                     <span className="font-medium">{formatCurrency(r.baseSalary)}</span>
                   </div>
                   {earnings.map((item, i) => (
                     <div key={i} className="flex justify-between text-xs">
-                      <span className="text-gray-500">{item.label}:</span>
+                      <span className="text-slate-500">{item.label}:</span>
                       <span className="font-medium text-green-600">+{formatCurrency(item.amount)}</span>
                     </div>
                   ))}
-                  <div className="flex justify-between text-xs border-t border-gray-200 dark:border-gray-700 pt-1 mt-1 font-semibold">
+                  <div className="flex justify-between text-xs border-t border-slate-200 dark:border-slate-700 pt-1 mt-1 font-semibold">
                     <span>Брутто:</span>
                     <span>{formatCurrency(r.grossSalary)}</span>
                   </div>
@@ -121,40 +121,40 @@ function PayrollRow({ r, canManage, onApprove, onPay }) {
               </div>
 
               <div>
-                <div className="font-semibold text-gray-700 dark:text-gray-300 mb-2">Ушламалар</div>
+                <div className="font-semibold text-slate-700 dark:text-slate-300 mb-2">Ушламалар</div>
                 {deductions.length > 0 ? (
                   <div className="space-y-1">
                     {deductions.map((item, i) => (
                       <div key={i} className="flex justify-between text-xs">
-                        <span className="text-gray-500">{item.label}:</span>
+                        <span className="text-slate-500">{item.label}:</span>
                         <span className="font-medium text-red-500">−{formatCurrency(item.amount)}</span>
                       </div>
                     ))}
-                    <div className="flex justify-between text-xs border-t border-gray-200 dark:border-gray-700 pt-1 mt-1 font-bold">
-                      <span className="text-gray-700 dark:text-gray-300">Нетто маош:</span>
+                    <div className="flex justify-between text-xs border-t border-slate-200 dark:border-slate-700 pt-1 mt-1 font-bold">
+                      <span className="text-slate-700 dark:text-slate-300">Нетто маош:</span>
                       <span className="text-green-600 dark:text-green-400">{formatCurrency(r.netSalary)}</span>
                     </div>
                   </div>
                 ) : (
-                  <div className="text-xs text-gray-400">Ушламалар йўқ</div>
+                  <div className="text-xs text-slate-400">Ушламалар йўқ</div>
                 )}
                 {(r.daysWorked > 0 || r.overtimeHours > 0) && (
-                  <div className="mt-3 pt-3 border-t border-gray-200 dark:border-gray-700 space-y-1 text-xs">
+                  <div className="mt-3 pt-3 border-t border-slate-200 dark:border-slate-700 space-y-1 text-xs">
                     {r.daysWorked > 0 && (
                       <div className="flex justify-between">
-                        <span className="text-gray-500">Иш кунлари:</span>
+                        <span className="text-slate-500">Иш кунлари:</span>
                         <span>{r.daysWorked} кун</span>
                       </div>
                     )}
                     {r.daysAbsent > 0 && (
                       <div className="flex justify-between">
-                        <span className="text-gray-500">Қолди:</span>
+                        <span className="text-slate-500">Қолди:</span>
                         <span className="text-red-500">{r.daysAbsent} кун</span>
                       </div>
                     )}
                     {r.overtimeHours > 0 && (
                       <div className="flex justify-between">
-                        <span className="text-gray-500">Ортиқча иш:</span>
+                        <span className="text-slate-500">Ортиқча иш:</span>
                         <span className="text-amber-600">{r.overtimeHours} соат</span>
                       </div>
                     )}
@@ -175,10 +175,10 @@ function GeneratePanel({ period, onClose, onGenerate, loading }) {
   const [includeOvertime, setOvertime] = useState(true);
 
   return (
-    <div className="bg-white dark:bg-gray-800 rounded-xl border border-gray-200 dark:border-gray-700 p-5 shadow-lg w-80">
+    <div className="bg-white dark:bg-slate-800 rounded-xl border border-slate-200 dark:border-slate-700 p-5 shadow-lg w-80">
       <div className="flex items-center justify-between mb-4">
-        <span className="font-semibold text-gray-800 dark:text-gray-200">Маош яратиш: {period}</span>
-        <button onClick={onClose} className="text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 text-lg leading-none">×</button>
+        <span className="font-semibold text-slate-800 dark:text-slate-200">Маош яратиш: {period}</span>
+        <button onClick={onClose} className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-300 text-lg leading-none">×</button>
       </div>
 
       <div className="space-y-3 mb-5">
@@ -190,8 +190,8 @@ function GeneratePanel({ period, onClose, onGenerate, loading }) {
             className="w-4 h-4 accent-blue-600"
           />
           <div>
-            <div className="text-sm font-medium text-gray-700 dark:text-gray-300">Давомат бўйича пропорция</div>
-            <div className="text-xs text-gray-400">Иш кунлари асосида маошни ҳисоблайди</div>
+            <div className="text-sm font-medium text-slate-700 dark:text-slate-300">Давомат бўйича пропорция</div>
+            <div className="text-xs text-slate-400">Иш кунлари асосида маошни ҳисоблайди</div>
           </div>
         </label>
 
@@ -203,8 +203,8 @@ function GeneratePanel({ period, onClose, onGenerate, loading }) {
             className="w-4 h-4 accent-blue-600"
           />
           <div>
-            <div className="text-sm font-medium text-gray-700 dark:text-gray-300">Ортиқча иш вақти (1.5×)</div>
-            <div className="text-xs text-gray-400">Давомат рекорддаги overtime соатлари</div>
+            <div className="text-sm font-medium text-slate-700 dark:text-slate-300">Ортиқча иш вақти (1.5×)</div>
+            <div className="text-xs text-slate-400">Давомат рекорддаги overtime соатлари</div>
           </div>
         </label>
 
@@ -216,8 +216,8 @@ function GeneratePanel({ period, onClose, onGenerate, loading }) {
             className="w-4 h-4 accent-blue-600"
           />
           <div>
-            <div className="text-sm font-medium text-gray-700 dark:text-gray-300">Солиқлар (ИНПС 8% + 12%)</div>
-            <div className="text-xs text-gray-400">Инсон хуқуқларини ижтимоий таъминот ва даромад солиғи</div>
+            <div className="text-sm font-medium text-slate-700 dark:text-slate-300">Солиқлар (ИНПС 8% + 12%)</div>
+            <div className="text-xs text-slate-400">Инсон хуқуқларини ижтимоий таъминот ва даромад солиғи</div>
           </div>
         </label>
       </div>
@@ -328,18 +328,18 @@ export default function HrmPayroll() {
     <div className="space-y-4">
       <div className="flex flex-wrap gap-3 items-center">
         <div className="flex items-center gap-2">
-          <label className="text-sm text-gray-600 dark:text-gray-400">Давр:</label>
+          <label className="text-sm text-slate-600 dark:text-slate-400">Давр:</label>
           <input
             type="month"
             value={period}
             onChange={e => setPeriod(e.target.value)}
-            className="px-3 py-2 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+            className="px-3 py-2 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
           />
         </div>
         <select
           value={statusFilter}
           onChange={e => setStatus(e.target.value)}
-          className="px-3 py-2 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg text-sm focus:outline-none"
+          className="px-3 py-2 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-sm focus:outline-none"
         >
           <option value="">Барча ҳолатлар</option>
           {Object.entries(STATUS_LABELS).map(([v, l]) => <option key={v} value={v}>{l}</option>)}
@@ -402,24 +402,24 @@ export default function HrmPayroll() {
 
       {records.length > 0 && (
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-          <div className="bg-white dark:bg-gray-800 rounded-xl border border-gray-200 dark:border-gray-700 p-4">
-            <div className="text-xs text-gray-500 mb-1">Ходимлар</div>
-            <div className="text-2xl font-bold text-gray-900 dark:text-gray-100">{records.length}</div>
-            <div className="text-xs text-gray-400 mt-1">
+          <div className="bg-white dark:bg-slate-800 rounded-xl border border-slate-200 dark:border-slate-700 p-4">
+            <div className="text-xs text-slate-500 mb-1">Ходимлар</div>
+            <div className="text-2xl font-bold text-slate-900 dark:text-slate-100">{records.length}</div>
+            <div className="text-xs text-slate-400 mt-1">
               Тасдиқ: {approvedCount} · Тўланди: {records.filter(r => r.status === 'paid').length}
             </div>
           </div>
-          <div className="bg-white dark:bg-gray-800 rounded-xl border border-gray-200 dark:border-gray-700 p-4">
-            <div className="text-xs text-gray-500 mb-1">Жами брутто</div>
-            <div className="text-lg font-bold text-gray-900 dark:text-gray-100">{formatCurrency(totalGross)}</div>
+          <div className="bg-white dark:bg-slate-800 rounded-xl border border-slate-200 dark:border-slate-700 p-4">
+            <div className="text-xs text-slate-500 mb-1">Жами брутто</div>
+            <div className="text-lg font-bold text-slate-900 dark:text-slate-100">{formatCurrency(totalGross)}</div>
           </div>
-          <div className="bg-white dark:bg-gray-800 rounded-xl border border-gray-200 dark:border-gray-700 p-4">
-            <div className="text-xs text-gray-500 mb-1">Ушламалар</div>
+          <div className="bg-white dark:bg-slate-800 rounded-xl border border-slate-200 dark:border-slate-700 p-4">
+            <div className="text-xs text-slate-500 mb-1">Ушламалар</div>
             <div className="text-lg font-bold text-red-500">−{formatCurrency(totalDed)}</div>
-            <div className="text-xs text-gray-400 mt-1">ИНПС + солиқ</div>
+            <div className="text-xs text-slate-400 mt-1">ИНПС + солиқ</div>
           </div>
-          <div className="bg-white dark:bg-gray-800 rounded-xl border border-gray-200 dark:border-gray-700 p-4">
-            <div className="text-xs text-gray-500 mb-1">Жами нетто</div>
+          <div className="bg-white dark:bg-slate-800 rounded-xl border border-slate-200 dark:border-slate-700 p-4">
+            <div className="text-xs text-slate-500 mb-1">Жами нетто</div>
             <div className="text-lg font-bold text-green-600 dark:text-green-400">{formatCurrency(totalNet)}</div>
           </div>
         </div>
@@ -436,23 +436,23 @@ export default function HrmPayroll() {
           }
         />
       ) : (
-        <div className="overflow-x-auto rounded-xl border border-gray-200 dark:border-gray-700">
+        <div className="overflow-x-auto rounded-xl border border-slate-200 dark:border-slate-700">
           <table className="w-full text-sm">
-            <thead className="bg-gray-50 dark:bg-gray-800/50">
+            <thead className="bg-slate-50 dark:bg-slate-800/50">
               <tr>
-                <th className="px-4 py-3 text-left font-medium text-gray-500">Ходим</th>
-                <th className="px-4 py-3 text-left font-medium text-gray-500 hidden md:table-cell">Лавозим</th>
-                <th className="px-4 py-3 text-right font-medium text-gray-500 hidden sm:table-cell">Базавий</th>
-                <th className="px-4 py-3 text-right font-medium text-gray-500 hidden lg:table-cell">Даромад+</th>
-                <th className="px-4 py-3 text-right font-medium text-gray-500 hidden lg:table-cell">Ушлама−</th>
-                <th className="px-4 py-3 text-right font-medium text-gray-500 hidden sm:table-cell">Брутто</th>
-                <th className="px-4 py-3 text-right font-medium text-gray-500">Нетто</th>
-                <th className="px-4 py-3 text-left font-medium text-gray-500">Ҳолат</th>
-                {canManage && <th className="px-4 py-3 text-center font-medium text-gray-500">Амал</th>}
+                <th className="px-4 py-3 text-left font-medium text-slate-500">Ходим</th>
+                <th className="px-4 py-3 text-left font-medium text-slate-500 hidden md:table-cell">Лавозим</th>
+                <th className="px-4 py-3 text-right font-medium text-slate-500 hidden sm:table-cell">Базавий</th>
+                <th className="px-4 py-3 text-right font-medium text-slate-500 hidden lg:table-cell">Даромад+</th>
+                <th className="px-4 py-3 text-right font-medium text-slate-500 hidden lg:table-cell">Ушлама−</th>
+                <th className="px-4 py-3 text-right font-medium text-slate-500 hidden sm:table-cell">Брутто</th>
+                <th className="px-4 py-3 text-right font-medium text-slate-500">Нетто</th>
+                <th className="px-4 py-3 text-left font-medium text-slate-500">Ҳолат</th>
+                {canManage && <th className="px-4 py-3 text-center font-medium text-slate-500">Амал</th>}
                 <th className="px-3 py-3 w-8" />
               </tr>
             </thead>
-            <tbody className="divide-y divide-gray-100 dark:divide-gray-800">
+            <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
               {records.map(r => (
                 <PayrollRow
                   key={r._id}

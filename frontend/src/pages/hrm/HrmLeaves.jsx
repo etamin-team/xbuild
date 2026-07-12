@@ -136,15 +136,15 @@ export default function HrmLeaves({ employees = [] }) {
             <Icon className={`w-5 h-5 ${color} shrink-0`} />
             <div>
               <div className={`text-2xl font-bold ${color}`}>{value}</div>
-              <div className="text-xs text-gray-500 dark:text-gray-400">{label}</div>
+              <div className="text-xs text-slate-500 dark:text-slate-400">{label}</div>
             </div>
           </div>
         ))}
       </div>
 
       {balance.length > 0 && (
-        <div className="bg-white dark:bg-gray-800 rounded-xl border border-gray-200 dark:border-gray-700 p-4">
-          <h3 className="text-sm font-semibold text-gray-700 dark:text-gray-300 mb-3">
+        <div className="bg-white dark:bg-slate-800 rounded-xl border border-slate-200 dark:border-slate-700 p-4">
+          <h3 className="text-sm font-semibold text-slate-700 dark:text-slate-300 mb-3">
             Йиллик таътил баланси ({currentYear})
           </h3>
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
@@ -152,22 +152,22 @@ export default function HrmLeaves({ employees = [] }) {
               const emp = employees.find(e => e._id === b.employeeId);
               const pct = Math.round((b.annualUsed / b.annualAllowance) * 100);
               return (
-                <div key={b.employeeId} className="flex flex-col gap-1.5 p-3 bg-gray-50 dark:bg-gray-700/40 rounded-lg">
+                <div key={b.employeeId} className="flex flex-col gap-1.5 p-3 bg-slate-50 dark:bg-slate-700/40 rounded-lg">
                   <div className="flex justify-between items-center">
-                    <span className="text-sm font-medium text-gray-800 dark:text-gray-200 truncate">
+                    <span className="text-sm font-medium text-slate-800 dark:text-slate-200 truncate">
                       {emp ? `${emp.lastName} ${emp.firstName}` : b.employeeId}
                     </span>
-                    <span className="text-xs text-gray-500 shrink-0 ml-2">
+                    <span className="text-xs text-slate-500 shrink-0 ml-2">
                       {b.annualUsed}/{b.annualAllowance} кун
                     </span>
                   </div>
-                  <div className="h-2 bg-gray-200 dark:bg-gray-600 rounded-full overflow-hidden">
+                  <div className="h-2 bg-slate-200 dark:bg-slate-600 rounded-full overflow-hidden">
                     <div
                       className={`h-full rounded-full transition-all ${pct >= 90 ? 'bg-red-500' : pct >= 70 ? 'bg-yellow-500' : 'bg-green-500'}`}
                       style={{ width: `${Math.min(pct, 100)}%` }}
                     />
                   </div>
-                  <div className="flex justify-between text-xs text-gray-400">
+                  <div className="flex justify-between text-xs text-slate-400">
                     <span>Ишлатилди: {b.annualUsed}</span>
                     <span className={b.annualRemaining < 3 ? 'text-red-500 font-semibold' : 'text-green-600'}>
                       Қолди: {b.annualRemaining}
@@ -183,7 +183,7 @@ export default function HrmLeaves({ employees = [] }) {
       <div>
         <div className="flex flex-wrap gap-3 items-center mb-3">
           <select value={statusFilter} onChange={e => setStatusFilter(e.target.value)}
-            className="px-3 py-2 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg text-sm focus:outline-none">
+            className="px-3 py-2 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-sm focus:outline-none">
             <option value="">Барча ҳолатлар</option>
             {Object.entries(STATUS_LABELS).map(([v, l]) => <option key={v} value={v}>{l}</option>)}
           </select>
@@ -193,29 +193,29 @@ export default function HrmLeaves({ employees = [] }) {
         {isLoading ? <LoadingOverlay /> : leaves.length === 0 ? (
           <EmptyState icon={CalendarOff} title="Таътил сўровлари йўқ" description="Ходимларнинг таътил сўровлари бу ерда кўринади" />
         ) : (
-          <div className="overflow-x-auto rounded-xl border border-gray-200 dark:border-gray-700">
+          <div className="overflow-x-auto rounded-xl border border-slate-200 dark:border-slate-700">
             <table className="w-full text-sm">
-              <thead className="bg-gray-50 dark:bg-gray-800/50">
+              <thead className="bg-slate-50 dark:bg-slate-800/50">
                 <tr>
-                  <th className="px-4 py-3 text-left font-medium text-gray-500">Ходим</th>
-                  <th className="px-4 py-3 text-left font-medium text-gray-500">Тури</th>
-                  <th className="px-4 py-3 text-left font-medium text-gray-500">Бошланиш</th>
-                  <th className="px-4 py-3 text-left font-medium text-gray-500">Тугаш</th>
-                  <th className="px-4 py-3 text-center font-medium text-gray-500">Кунлар</th>
-                  <th className="px-4 py-3 text-left font-medium text-gray-500">Ҳолат</th>
-                  <th className="px-4 py-3 text-center font-medium text-gray-500">Амаллар</th>
+                  <th className="px-4 py-3 text-left font-medium text-slate-500">Ходим</th>
+                  <th className="px-4 py-3 text-left font-medium text-slate-500">Тури</th>
+                  <th className="px-4 py-3 text-left font-medium text-slate-500">Бошланиш</th>
+                  <th className="px-4 py-3 text-left font-medium text-slate-500">Тугаш</th>
+                  <th className="px-4 py-3 text-center font-medium text-slate-500">Кунлар</th>
+                  <th className="px-4 py-3 text-left font-medium text-slate-500">Ҳолат</th>
+                  <th className="px-4 py-3 text-center font-medium text-slate-500">Амаллар</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-gray-100 dark:divide-gray-800">
+              <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
                 {leaves.map(l => (
-                  <tr key={l._id} className="hover:bg-gray-50 dark:hover:bg-gray-800/30">
-                    <td className="px-4 py-3 font-medium text-gray-900 dark:text-gray-100">
+                  <tr key={l._id} className="hover:bg-slate-50 dark:hover:bg-slate-800/30">
+                    <td className="px-4 py-3 font-medium text-slate-900 dark:text-slate-100">
                       {l.employeeId?.lastName} {l.employeeId?.firstName}
                     </td>
-                    <td className="px-4 py-3 text-gray-600 dark:text-gray-400">{TYPE_LABELS[l.type] || l.type}</td>
-                    <td className="px-4 py-3 text-gray-600 dark:text-gray-400">{formatDate(l.startDate)}</td>
-                    <td className="px-4 py-3 text-gray-600 dark:text-gray-400">{formatDate(l.endDate)}</td>
-                    <td className="px-4 py-3 text-center font-medium text-gray-700 dark:text-gray-300">{l.days}</td>
+                    <td className="px-4 py-3 text-slate-600 dark:text-slate-400">{TYPE_LABELS[l.type] || l.type}</td>
+                    <td className="px-4 py-3 text-slate-600 dark:text-slate-400">{formatDate(l.startDate)}</td>
+                    <td className="px-4 py-3 text-slate-600 dark:text-slate-400">{formatDate(l.endDate)}</td>
+                    <td className="px-4 py-3 text-center font-medium text-slate-700 dark:text-slate-300">{l.days}</td>
                     <td className="px-4 py-3">
                       <div className="flex flex-col gap-1">
                         <StatusBadge color={STATUS_COLORS[l.status]}>{STATUS_LABELS[l.status] || l.status}</StatusBadge>
@@ -223,7 +223,7 @@ export default function HrmLeaves({ employees = [] }) {
                           <span className="text-xs text-red-500">{l.rejectionReason}</span>
                         )}
                         {l.reason && l.status === 'pending' && (
-                          <span className="text-xs text-gray-400 italic">"{l.reason}"</span>
+                          <span className="text-xs text-slate-400 italic">"{l.reason}"</span>
                         )}
                       </div>
                     </td>
@@ -232,7 +232,7 @@ export default function HrmLeaves({ employees = [] }) {
                         {l.status === 'pending' && (
                           <>
                             <button onClick={() => openEdit(l)}
-                              className="p-1.5 text-gray-500 hover:bg-gray-100 dark:hover:bg-gray-700 rounded-lg transition-colors" title="Таҳрирлаш">
+                              className="p-1.5 text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-700 rounded-lg transition-colors" title="Таҳрирлаш">
                               <Pencil className="w-3.5 h-3.5" />
                             </button>
                             {canApprove && (
@@ -268,36 +268,36 @@ export default function HrmLeaves({ employees = [] }) {
       <Modal isOpen={showModal} onClose={() => setShowModal(false)} title={editingLeave ? 'Таътилни таҳрирлаш' : 'Таътил сўрови'}>
         <form onSubmit={handleSubmit(d => saveMut.mutate(d))} className="space-y-4">
           <div>
-            <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Ходим *</label>
+            <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">Ходим *</label>
             <select {...register('employeeId', { required: true })}
-              className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg text-sm bg-white dark:bg-gray-800 focus:outline-none focus:ring-2 focus:ring-blue-500">
+              className="w-full px-3 py-2 border border-slate-300 dark:border-slate-600 rounded-lg text-sm bg-white dark:bg-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500">
               <option value="">Танланг...</option>
               {employees.map(e => <option key={e._id} value={e._id}>{e.lastName} {e.firstName}</option>)}
             </select>
           </div>
           <div>
-            <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Таътил тури</label>
+            <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">Таътил тури</label>
             <select {...register('type')}
-              className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg text-sm bg-white dark:bg-gray-800 focus:outline-none focus:ring-2 focus:ring-blue-500">
+              className="w-full px-3 py-2 border border-slate-300 dark:border-slate-600 rounded-lg text-sm bg-white dark:bg-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500">
               {Object.entries(TYPE_LABELS).map(([v, l]) => <option key={v} value={v}>{l}</option>)}
             </select>
           </div>
           <div className="grid grid-cols-2 gap-4">
             <div>
-              <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Бошланиш *</label>
+              <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">Бошланиш *</label>
               <input {...register('startDate', { required: true })} type="date"
-                className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg text-sm bg-white dark:bg-gray-800 focus:outline-none focus:ring-2 focus:ring-blue-500" />
+                className="w-full px-3 py-2 border border-slate-300 dark:border-slate-600 rounded-lg text-sm bg-white dark:bg-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500" />
             </div>
             <div>
-              <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Тугаш *</label>
+              <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">Тугаш *</label>
               <input {...register('endDate', { required: true })} type="date"
-                className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg text-sm bg-white dark:bg-gray-800 focus:outline-none focus:ring-2 focus:ring-blue-500" />
+                className="w-full px-3 py-2 border border-slate-300 dark:border-slate-600 rounded-lg text-sm bg-white dark:bg-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500" />
             </div>
           </div>
           <div>
-            <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Сабаб</label>
+            <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">Сабаб</label>
             <textarea {...register('reason')} rows={2}
-              className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg text-sm bg-white dark:bg-gray-800 focus:outline-none focus:ring-2 focus:ring-blue-500 resize-none" />
+              className="w-full px-3 py-2 border border-slate-300 dark:border-slate-600 rounded-lg text-sm bg-white dark:bg-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500 resize-none" />
           </div>
           <div className="flex justify-end gap-3 pt-2">
             <Button type="button" variant="secondary" onClick={() => setShowModal(false)}>Бекор</Button>
@@ -319,7 +319,7 @@ export default function HrmLeaves({ employees = [] }) {
             onChange={e => setRejectReason(e.target.value)}
             rows={3}
             placeholder="Рад этиш сабаби..."
-            className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg text-sm bg-white dark:bg-gray-800 focus:outline-none focus:ring-2 focus:ring-red-500 resize-none"
+            className="w-full px-3 py-2 border border-slate-300 dark:border-slate-600 rounded-lg text-sm bg-white dark:bg-slate-800 focus:outline-none focus:ring-2 focus:ring-red-500 resize-none"
           />
           <div className="flex justify-end gap-3">
             <Button variant="secondary" onClick={() => setRejectTarget(null)}>Бекор</Button>

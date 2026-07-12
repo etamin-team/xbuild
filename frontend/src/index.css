@@ -1,5 +1,14 @@
 @import "tailwindcss";
 
+/*
+ * This app ships a single light theme (see body background/color below).
+ * Tailwind v4 defaults `dark:` to prefers-color-scheme, which caused pages
+ * that used `dark:` utilities (HRM) to flip to dark on OS dark mode while the
+ * rest of the app stayed light. Redefine `dark` as class-based so those
+ * variants stay inert unless a `.dark` ancestor is explicitly added.
+ */
+@custom-variant dark (&:where(.dark, .dark *));
+
 @layer base {
   html {
     min-height: 100vh;

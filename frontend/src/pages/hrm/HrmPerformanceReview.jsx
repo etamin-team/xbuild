@@ -24,10 +24,10 @@ function ScoreBar({ score }) {
   const color = score >= 80 ? 'bg-green-500' : score >= 60 ? 'bg-blue-500' : score >= 40 ? 'bg-yellow-500' : 'bg-red-500';
   return (
     <div className="flex items-center gap-2">
-      <div className="flex-1 h-2 bg-gray-100 dark:bg-gray-700 rounded-full overflow-hidden">
+      <div className="flex-1 h-2 bg-slate-100 dark:bg-slate-700 rounded-full overflow-hidden">
         <div className={color + ' h-full rounded-full transition-all'} style={{ width: Math.min(score, 100) + '%' }} />
       </div>
-      <span className="text-xs font-semibold text-gray-700 dark:text-gray-300 w-8 text-right">{Math.round(score)}%</span>
+      <span className="text-xs font-semibold text-slate-700 dark:text-slate-300 w-8 text-right">{Math.round(score)}%</span>
     </div>
   );
 }
@@ -35,19 +35,19 @@ function ScoreBar({ score }) {
 function ReviewCard({ review, onEdit, onDelete, onComplete, canManage }) {
   const [expanded, setExpanded] = useState(false);
   return (
-    <div className="bg-white dark:bg-gray-800 rounded-xl border border-gray-200 dark:border-gray-700 p-4">
+    <div className="bg-white dark:bg-slate-800 rounded-xl border border-slate-200 dark:border-slate-700 p-4">
       <div className="flex items-start justify-between gap-3">
         <div className="flex items-center gap-3">
           <div className="w-10 h-10 rounded-full bg-purple-100 dark:bg-purple-900/40 flex items-center justify-center text-purple-700 dark:text-purple-400 font-bold text-sm">
             {review.employeeId?.firstName?.[0]}{review.employeeId?.lastName?.[0]}
           </div>
           <div>
-            <div className="font-semibold text-gray-900 dark:text-gray-100">
+            <div className="font-semibold text-slate-900 dark:text-slate-100">
               {review.employeeId?.lastName} {review.employeeId?.firstName}
             </div>
-            <div className="text-xs text-gray-400">{review.period} · {PERIOD_TYPE[review.periodType]}</div>
+            <div className="text-xs text-slate-400">{review.period} · {PERIOD_TYPE[review.periodType]}</div>
             {review.employeeId?.position && (
-              <div className="text-xs text-gray-400">{review.employeeId.position}</div>
+              <div className="text-xs text-slate-400">{review.employeeId.position}</div>
             )}
           </div>
         </div>
@@ -67,14 +67,14 @@ function ReviewCard({ review, onEdit, onDelete, onComplete, canManage }) {
             </button>
           )}
           <button onClick={() => setExpanded(!expanded)}
-            className="p-1.5 text-gray-400 hover:text-gray-600 dark:hover:text-gray-200 rounded-lg transition-colors">
+            className="p-1.5 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 rounded-lg transition-colors">
             {expanded ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
           </button>
         </div>
       </div>
 
       <div className="mt-3">
-        <div className="flex items-center justify-between text-xs text-gray-500 mb-1">
+        <div className="flex items-center justify-between text-xs text-slate-500 mb-1">
           <span>Умумий балл</span>
           <span className="font-semibold">{Math.round(review.overallScore || 0)}/100</span>
         </div>
@@ -82,15 +82,15 @@ function ReviewCard({ review, onEdit, onDelete, onComplete, canManage }) {
       </div>
 
       {expanded && (
-        <div className="mt-4 space-y-3 pt-3 border-t border-gray-100 dark:border-gray-700">
+        <div className="mt-4 space-y-3 pt-3 border-t border-slate-100 dark:border-slate-700">
           {(review.kpis || []).length > 0 && (
             <div className="space-y-2">
-              <div className="text-xs font-semibold text-gray-500 uppercase tracking-wide">KPI Кўрсаткичлари</div>
+              <div className="text-xs font-semibold text-slate-500 uppercase tracking-wide">KPI Кўрсаткичлари</div>
               {review.kpis.map((kpi, i) => (
-                <div key={i} className="space-y-1 bg-gray-50 dark:bg-gray-700/30 rounded-lg p-2.5">
+                <div key={i} className="space-y-1 bg-slate-50 dark:bg-slate-700/30 rounded-lg p-2.5">
                   <div className="flex justify-between text-sm">
-                    <span className="text-gray-700 dark:text-gray-300 font-medium">{kpi.name}</span>
-                    <span className="text-gray-400 text-xs">
+                    <span className="text-slate-700 dark:text-slate-300 font-medium">{kpi.name}</span>
+                    <span className="text-slate-400 text-xs">
                       {kpi.actual !== undefined && kpi.actual !== '' ? kpi.actual : '—'} / {kpi.target || '—'} {kpi.unit}
                     </span>
                   </div>
@@ -105,7 +105,7 @@ function ReviewCard({ review, onEdit, onDelete, onComplete, canManage }) {
             </div>
           )}
           {review.selfComment && (
-            <div className="p-3 bg-gray-50 dark:bg-gray-700/40 rounded-lg text-sm text-gray-700 dark:text-gray-300">
+            <div className="p-3 bg-slate-50 dark:bg-slate-700/40 rounded-lg text-sm text-slate-700 dark:text-slate-300">
               <span className="font-medium">Ходим изоҳи: </span>{review.selfComment}
             </div>
           )}
@@ -212,21 +212,21 @@ export default function HrmPerformanceReview({ employees = [] }) {
             <Target className="w-5 h-5 text-purple-600 shrink-0" />
             <div>
               <div className="text-2xl font-bold text-purple-700 dark:text-purple-400">{reviews.length}</div>
-              <div className="text-xs text-gray-500">Жами баҳолар</div>
+              <div className="text-xs text-slate-500">Жами баҳолар</div>
             </div>
           </div>
           <div className="bg-yellow-50 dark:bg-yellow-900/20 rounded-xl p-4 flex items-center gap-3">
             <TrendingUp className="w-5 h-5 text-yellow-600 shrink-0" />
             <div>
               <div className="text-2xl font-bold text-yellow-700 dark:text-yellow-400">{avgScore}%</div>
-              <div className="text-xs text-gray-500">Ўртача балл</div>
+              <div className="text-xs text-slate-500">Ўртача балл</div>
             </div>
           </div>
           <div className="bg-green-50 dark:bg-green-900/20 rounded-xl p-4 flex items-center gap-3">
             <Award className="w-5 h-5 text-green-600 shrink-0" />
             <div>
               <div className="text-2xl font-bold text-green-700 dark:text-green-400">{excellent}</div>
-              <div className="text-xs text-gray-500">Аъло баҳо</div>
+              <div className="text-xs text-slate-500">Аъло баҳо</div>
             </div>
           </div>
         </div>
@@ -234,7 +234,7 @@ export default function HrmPerformanceReview({ employees = [] }) {
 
       <div className="flex flex-wrap gap-3 items-center">
         <select value={empFilter} onChange={e => setEmpFilter(e.target.value)}
-          className="px-3 py-2 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg text-sm focus:outline-none">
+          className="px-3 py-2 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-sm focus:outline-none">
           <option value="">Барча ходимлар</option>
           {employees.map(e => <option key={e._id} value={e._id}>{e.lastName} {e.firstName}</option>)}
         </select>
@@ -243,10 +243,10 @@ export default function HrmPerformanceReview({ employees = [] }) {
           value={periodFilter}
           onChange={e => setPeriodFilter(e.target.value)}
           placeholder="Давр"
-          className="px-3 py-2 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg text-sm focus:outline-none"
+          className="px-3 py-2 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-sm focus:outline-none"
         />
         <select value={statusFilter} onChange={e => setStatusFilter(e.target.value)}
-          className="px-3 py-2 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg text-sm focus:outline-none">
+          className="px-3 py-2 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-sm focus:outline-none">
           <option value="">Барча ҳолатлар</option>
           {Object.entries(STATUS_LABELS).map(([v, l]) => <option key={v} value={v}>{l}</option>)}
         </select>
@@ -276,22 +276,22 @@ export default function HrmPerformanceReview({ employees = [] }) {
         <form onSubmit={handleSubmit(d => saveMut.mutate(d))} className="space-y-4">
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
             <div>
-              <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Ходим *</label>
+              <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">Ходим *</label>
               <select {...register('employeeId', { required: true })}
-                className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg text-sm bg-white dark:bg-gray-800 focus:outline-none">
+                className="w-full px-3 py-2 border border-slate-300 dark:border-slate-600 rounded-lg text-sm bg-white dark:bg-slate-800 focus:outline-none">
                 <option value="">Танланг...</option>
                 {employees.map(e => <option key={e._id} value={e._id}>{e.lastName} {e.firstName}</option>)}
               </select>
             </div>
             <div>
-              <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Давр *</label>
+              <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">Давр *</label>
               <input {...register('period', { required: true })} type="month"
-                className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg text-sm bg-white dark:bg-gray-800 focus:outline-none" />
+                className="w-full px-3 py-2 border border-slate-300 dark:border-slate-600 rounded-lg text-sm bg-white dark:bg-slate-800 focus:outline-none" />
             </div>
             <div>
-              <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Давр тури</label>
+              <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">Давр тури</label>
               <select {...register('periodType')}
-                className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg text-sm bg-white dark:bg-gray-800 focus:outline-none">
+                className="w-full px-3 py-2 border border-slate-300 dark:border-slate-600 rounded-lg text-sm bg-white dark:bg-slate-800 focus:outline-none">
                 {Object.entries(PERIOD_TYPE).map(([v, l]) => <option key={v} value={v}>{l}</option>)}
               </select>
             </div>
@@ -299,7 +299,7 @@ export default function HrmPerformanceReview({ employees = [] }) {
 
           <div>
             <div className="flex items-center justify-between mb-2">
-              <label className="text-sm font-medium text-gray-700 dark:text-gray-300">KPI кўрсаткичлари</label>
+              <label className="text-sm font-medium text-slate-700 dark:text-slate-300">KPI кўрсаткичлари</label>
               <button type="button" onClick={() => append({ ...DEFAULT_KPI })}
                 className="text-xs flex items-center gap-1 text-blue-600 hover:text-blue-700">
                 <Plus className="w-3.5 h-3.5" /> Қўшиш
@@ -307,24 +307,24 @@ export default function HrmPerformanceReview({ employees = [] }) {
             </div>
             <div className="space-y-2">
               {fields.map((field, i) => (
-                <div key={field.id} className="grid grid-cols-12 gap-2 items-center bg-gray-50 dark:bg-gray-700/40 rounded-lg p-2.5">
+                <div key={field.id} className="grid grid-cols-12 gap-2 items-center bg-slate-50 dark:bg-slate-700/40 rounded-lg p-2.5">
                   <div className="col-span-3">
-                    <input {...register('kpis.' + i + '.name', { required: true })} placeholder="Кўрсаткич" className="w-full px-2 py-1.5 border border-gray-300 dark:border-gray-600 rounded text-sm bg-white dark:bg-gray-800 focus:outline-none" />
+                    <input {...register('kpis.' + i + '.name', { required: true })} placeholder="Кўрсаткич" className="w-full px-2 py-1.5 border border-slate-300 dark:border-slate-600 rounded text-sm bg-white dark:bg-slate-800 focus:outline-none" />
                   </div>
                   <div className="col-span-2">
-                    <input {...register('kpis.' + i + '.target')} placeholder="Мақсад" type="number" className="w-full px-2 py-1.5 border border-gray-300 dark:border-gray-600 rounded text-sm bg-white dark:bg-gray-800 focus:outline-none" />
+                    <input {...register('kpis.' + i + '.target')} placeholder="Мақсад" type="number" className="w-full px-2 py-1.5 border border-slate-300 dark:border-slate-600 rounded text-sm bg-white dark:bg-slate-800 focus:outline-none" />
                   </div>
                   <div className="col-span-2">
-                    <input {...register('kpis.' + i + '.actual')} placeholder="Факт" type="number" className="w-full px-2 py-1.5 border border-gray-300 dark:border-gray-600 rounded text-sm bg-white dark:bg-gray-800 focus:outline-none" />
+                    <input {...register('kpis.' + i + '.actual')} placeholder="Факт" type="number" className="w-full px-2 py-1.5 border border-slate-300 dark:border-slate-600 rounded text-sm bg-white dark:bg-slate-800 focus:outline-none" />
                   </div>
                   <div className="col-span-1">
-                    <input {...register('kpis.' + i + '.unit')} placeholder="%" className="w-full px-2 py-1.5 border border-gray-300 dark:border-gray-600 rounded text-sm bg-white dark:bg-gray-800 focus:outline-none" />
+                    <input {...register('kpis.' + i + '.unit')} placeholder="%" className="w-full px-2 py-1.5 border border-slate-300 dark:border-slate-600 rounded text-sm bg-white dark:bg-slate-800 focus:outline-none" />
                   </div>
                   <div className="col-span-2">
-                    <input {...register('kpis.' + i + '.score')} placeholder="Балл 0-100" type="number" min="0" max="100" className="w-full px-2 py-1.5 border border-gray-300 dark:border-gray-600 rounded text-sm bg-white dark:bg-gray-800 focus:outline-none" />
+                    <input {...register('kpis.' + i + '.score')} placeholder="Балл 0-100" type="number" min="0" max="100" className="w-full px-2 py-1.5 border border-slate-300 dark:border-slate-600 rounded text-sm bg-white dark:bg-slate-800 focus:outline-none" />
                   </div>
                   <div className="col-span-1">
-                    <input {...register('kpis.' + i + '.weight')} placeholder="Вазн" type="number" min="0.1" step="0.1" className="w-full px-2 py-1.5 border border-gray-300 dark:border-gray-600 rounded text-sm bg-white dark:bg-gray-800 focus:outline-none" />
+                    <input {...register('kpis.' + i + '.weight')} placeholder="Вазн" type="number" min="0.1" step="0.1" className="w-full px-2 py-1.5 border border-slate-300 dark:border-slate-600 rounded text-sm bg-white dark:bg-slate-800 focus:outline-none" />
                   </div>
                   <div className="col-span-1 flex justify-end">
                     {fields.length > 1 && (
@@ -340,22 +340,22 @@ export default function HrmPerformanceReview({ employees = [] }) {
 
           <div className="grid grid-cols-2 gap-4">
             <div>
-              <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Умумий баҳо</label>
+              <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">Умумий баҳо</label>
               <select {...register('rating')}
-                className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg text-sm bg-white dark:bg-gray-800 focus:outline-none">
+                className="w-full px-3 py-2 border border-slate-300 dark:border-slate-600 rounded-lg text-sm bg-white dark:bg-slate-800 focus:outline-none">
                 {Object.entries(RATING_LABELS).map(([v, l]) => <option key={v} value={v}>{l}</option>)}
               </select>
             </div>
           </div>
           <div>
-            <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Раҳбар изоҳи</label>
+            <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">Раҳбар изоҳи</label>
             <textarea {...register('reviewerComment')} rows={2}
-              className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg text-sm bg-white dark:bg-gray-800 focus:outline-none resize-none" />
+              className="w-full px-3 py-2 border border-slate-300 dark:border-slate-600 rounded-lg text-sm bg-white dark:bg-slate-800 focus:outline-none resize-none" />
           </div>
           <div>
-            <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Ходим ўз-баҳоси</label>
+            <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">Ходим ўз-баҳоси</label>
             <textarea {...register('selfComment')} rows={2}
-              className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg text-sm bg-white dark:bg-gray-800 focus:outline-none resize-none" />
+              className="w-full px-3 py-2 border border-slate-300 dark:border-slate-600 rounded-lg text-sm bg-white dark:bg-slate-800 focus:outline-none resize-none" />
           </div>
           <div className="flex justify-end gap-3 pt-2">
             <Button type="button" variant="secondary" onClick={() => setShowModal(false)}>Бекор</Button>

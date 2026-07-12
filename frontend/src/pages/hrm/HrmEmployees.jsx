@@ -233,18 +233,18 @@ export default function HrmEmployeesPage() {
     <PageWrapper title="Ходимлар" actions={<Button icon={<Plus size={15} />} onClick={openCreate}>Ходим қўшиш</Button>}>
       <div className="flex flex-wrap gap-3 mb-4">
         <div className="relative flex-1 min-w-[180px]">
-          <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
+          <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
           <input
             value={search}
             onChange={e => setSearch(e.target.value)}
             placeholder="Ходим қидириш..."
-            className="w-full pl-9 pr-3 py-2 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+            className="w-full pl-9 pr-3 py-2 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
           />
         </div>
         <select
           value={deptFilter}
           onChange={e => setDeptFilter(e.target.value)}
-          className="px-3 py-2 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg text-sm focus:outline-none"
+          className="px-3 py-2 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-sm focus:outline-none"
         >
           <option value="">Барча бўлимлар</option>
           {depts.map(d => <option key={d._id} value={d._id}>{d.name}</option>)}
@@ -254,22 +254,22 @@ export default function HrmEmployeesPage() {
       {isLoading ? <LoadingOverlay /> : employees.length === 0 ? (
         <EmptyState icon={User} title="Ходимлар йўқ" description="Биринчи ходимни қўшинг" />
       ) : (
-        <div className="overflow-x-auto rounded-xl border border-gray-200 dark:border-gray-700">
+        <div className="overflow-x-auto rounded-xl border border-slate-200 dark:border-slate-700">
           <table className="w-full text-sm">
-            <thead className="bg-gray-50 dark:bg-gray-800/50">
+            <thead className="bg-slate-50 dark:bg-slate-800/50">
               <tr>
-                <th className="px-4 py-3 text-left font-medium text-gray-500">Ходим</th>
-                <th className="px-4 py-3 text-left font-medium text-gray-500">Лавозим</th>
-                <th className="px-4 py-3 text-left font-medium text-gray-500">Бўлим</th>
-                <th className="px-4 py-3 text-left font-medium text-gray-500">Шартнома</th>
-                <th className="px-4 py-3 text-right font-medium text-gray-500">Maosh</th>
-                <th className="px-4 py-3 text-left font-medium text-gray-500">Holat</th>
-                <th className="px-4 py-3 text-center font-medium text-gray-500">Amallar</th>
+                <th className="px-4 py-3 text-left font-medium text-slate-500">Ходим</th>
+                <th className="px-4 py-3 text-left font-medium text-slate-500">Лавозим</th>
+                <th className="px-4 py-3 text-left font-medium text-slate-500">Бўлим</th>
+                <th className="px-4 py-3 text-left font-medium text-slate-500">Шартнома</th>
+                <th className="px-4 py-3 text-right font-medium text-slate-500">Maosh</th>
+                <th className="px-4 py-3 text-left font-medium text-slate-500">Holat</th>
+                <th className="px-4 py-3 text-center font-medium text-slate-500">Amallar</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-gray-100 dark:divide-gray-800">
+            <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
               {employees.map(emp => (
-                <tr key={emp._id} className="hover:bg-gray-50 dark:hover:bg-gray-800/30">
+                <tr key={emp._id} className="hover:bg-slate-50 dark:hover:bg-slate-800/30">
                   <td className="px-4 py-3">
                     <div className="flex items-center gap-3">
                       <div className="w-9 h-9 rounded-full overflow-hidden bg-blue-100 dark:bg-blue-900/40 flex items-center justify-center text-blue-700 dark:text-blue-400 font-semibold text-sm">
@@ -278,8 +278,8 @@ export default function HrmEmployeesPage() {
                           : <span>{emp.firstName?.[0]}{emp.lastName?.[0]}</span>}
                       </div>
                       <div>
-                        <div className="font-medium text-gray-900 dark:text-gray-100">{emp.lastName} {emp.firstName}</div>
-                        <div className="text-xs text-gray-400 flex items-center gap-2 flex-wrap">
+                        <div className="font-medium text-slate-900 dark:text-slate-100">{emp.lastName} {emp.firstName}</div>
+                        <div className="text-xs text-slate-400 flex items-center gap-2 flex-wrap">
                           <span>{emp.employeeCode}</span>
                           {emp.phone && <span>? {emp.phone}</span>}
                           {emp.phoneSecondary && <span>? {emp.phoneSecondary}</span>}
@@ -290,21 +290,21 @@ export default function HrmEmployeesPage() {
                       </div>
                     </div>
                   </td>
-                  <td className="px-4 py-3 text-gray-700 dark:text-gray-300">{emp.position || '-'}</td>
-                  <td className="px-4 py-3 text-gray-700 dark:text-gray-300">{emp.departmentId?.name || '-'}</td>
-                  <td className="px-4 py-3 text-gray-500">{CONTRACT_LABELS[emp.contractType] || emp.contractType}</td>
-                  <td className="px-4 py-3 text-right font-medium text-gray-900 dark:text-gray-100">
+                  <td className="px-4 py-3 text-slate-700 dark:text-slate-300">{emp.position || '-'}</td>
+                  <td className="px-4 py-3 text-slate-700 dark:text-slate-300">{emp.departmentId?.name || '-'}</td>
+                  <td className="px-4 py-3 text-slate-500">{CONTRACT_LABELS[emp.contractType] || emp.contractType}</td>
+                  <td className="px-4 py-3 text-right font-medium text-slate-900 dark:text-slate-100">
                     <div>{emp.salaryType === 'percent' ? '—' : formatCurrency(emp.baseSalary)}</div>
                     {emp.commissionPercent > 0 && <div className="text-xs text-green-600 dark:text-green-400">+{emp.commissionPercent}% комиссия</div>}
                   </td>
                   <td className="px-4 py-3"><Badge variant={STATUS_COLORS[emp.status]}>{STATUS_LABELS[emp.status] || emp.status}</Badge></td>
                   <td className="px-4 py-3">
                     <div className="flex justify-center gap-2">
-                      <button onClick={() => openEdit(emp)} className="p-1.5 text-gray-400 hover:text-blue-600 hover:bg-blue-50 dark:hover:bg-blue-900/30 rounded-lg transition-colors"><Pencil className="w-4 h-4" /></button>
+                      <button onClick={() => openEdit(emp)} className="p-1.5 text-slate-400 hover:text-blue-600 hover:bg-blue-50 dark:hover:bg-blue-900/30 rounded-lg transition-colors"><Pencil className="w-4 h-4" /></button>
                       {emp.status !== 'terminated' && (
                         <button
                           onClick={() => confirm({ title: 'Ходимни ишдан чиқаришни тасдиқлайсизми?', onConfirm: () => terminateMut.mutate(emp._id) })}
-                          className="p-1.5 text-gray-400 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-900/30 rounded-lg transition-colors"
+                          className="p-1.5 text-slate-400 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-900/30 rounded-lg transition-colors"
                         >
                           <Trash2 className="w-4 h-4" />
                         </button>
@@ -373,25 +373,25 @@ export default function HrmEmployeesPage() {
 
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
             <div>
-              <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Familiya *</label>
-              <input {...register('lastName', { required: 'Majburiy' })} className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg text-sm bg-white dark:bg-gray-800 focus:outline-none focus:ring-2 focus:ring-blue-500" />
+              <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">Familiya *</label>
+              <input {...register('lastName', { required: 'Majburiy' })} className="w-full px-3 py-2 border border-slate-300 dark:border-slate-600 rounded-lg text-sm bg-white dark:bg-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500" />
               {errors.lastName && <p className="text-red-500 text-xs mt-1">{errors.lastName.message}</p>}
             </div>
             <div>
-              <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Ism *</label>
-              <input {...register('firstName', { required: 'Majburiy' })} className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg text-sm bg-white dark:bg-gray-800 focus:outline-none focus:ring-2 focus:ring-blue-500" />
+              <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">Ism *</label>
+              <input {...register('firstName', { required: 'Majburiy' })} className="w-full px-3 py-2 border border-slate-300 dark:border-slate-600 rounded-lg text-sm bg-white dark:bg-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500" />
               {errors.firstName && <p className="text-red-500 text-xs mt-1">{errors.firstName.message}</p>}
             </div>
             <div>
-              <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Otasining ismi</label>
-              <input {...register('middleName')} className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg text-sm bg-white dark:bg-gray-800 focus:outline-none focus:ring-2 focus:ring-blue-500" />
+              <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">Otasining ismi</label>
+              <input {...register('middleName')} className="w-full px-3 py-2 border border-slate-300 dark:border-slate-600 rounded-lg text-sm bg-white dark:bg-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500" />
             </div>
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
-              <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Telefon</label>
-              <input {...register('phone')} className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg text-sm bg-white dark:bg-gray-800 focus:outline-none focus:ring-2 focus:ring-blue-500" />
+              <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">Telefon</label>
+              <input {...register('phone')} className="w-full px-3 py-2 border border-slate-300 dark:border-slate-600 rounded-lg text-sm bg-white dark:bg-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500" />
               {!showSecondPhone && (
                 <button
                   type="button"
@@ -403,17 +403,17 @@ export default function HrmEmployeesPage() {
               )}
             </div>
             <div>
-              <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Email</label>
-              <input {...register('email')} type="email" className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg text-sm bg-white dark:bg-gray-800 focus:outline-none focus:ring-2 focus:ring-blue-500" />
+              <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">Email</label>
+              <input {...register('email')} type="email" className="w-full px-3 py-2 border border-slate-300 dark:border-slate-600 rounded-lg text-sm bg-white dark:bg-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500" />
             </div>
           </div>
 
           {showSecondPhone && (
             <div>
-              <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Qo'shimcha telefon</label>
+              <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">Qo'shimcha telefon</label>
               <div className="flex items-center gap-2">
-                <input {...register('phoneSecondary')} className="flex-1 px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg text-sm bg-white dark:bg-gray-800 focus:outline-none focus:ring-2 focus:ring-blue-500" />
-                <button type="button" onClick={() => setShowSecondPhone(false)} className="p-2 text-gray-400 hover:text-red-500 rounded-lg hover:bg-red-50"><X size={16} /></button>
+                <input {...register('phoneSecondary')} className="flex-1 px-3 py-2 border border-slate-300 dark:border-slate-600 rounded-lg text-sm bg-white dark:bg-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500" />
+                <button type="button" onClick={() => setShowSecondPhone(false)} className="p-2 text-slate-400 hover:text-red-500 rounded-lg hover:bg-red-50"><X size={16} /></button>
               </div>
             </div>
           )}
@@ -433,22 +433,22 @@ export default function HrmEmployeesPage() {
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
-                <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Lavozim</label>
+                <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">Lavozim</label>
                 <input
                   {...register('position')}
                   placeholder="Масалан: HR Manager"
-                  className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg text-sm bg-white dark:bg-gray-800 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                  className="w-full px-3 py-2 border border-slate-300 dark:border-slate-600 rounded-lg text-sm bg-white dark:bg-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500"
                 />
               </div>
               <div>
-                <label className="mb-1 flex items-center gap-1.5 text-sm font-medium text-gray-700 dark:text-gray-300">
+                <label className="mb-1 flex items-center gap-1.5 text-sm font-medium text-slate-700 dark:text-slate-300">
                   <Building2 size={14} className="text-blue-500" />
                   Bo'lim
                 </label>
                 <select
                   {...register('departmentId')}
                   disabled={!hasDepartments}
-                  className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg text-sm bg-white dark:bg-gray-800 disabled:bg-gray-100 disabled:text-gray-400 disabled:cursor-not-allowed focus:outline-none focus:ring-2 focus:ring-blue-500"
+                  className="w-full px-3 py-2 border border-slate-300 dark:border-slate-600 rounded-lg text-sm bg-white dark:bg-slate-800 disabled:bg-slate-100 disabled:text-slate-400 disabled:cursor-not-allowed focus:outline-none focus:ring-2 focus:ring-blue-500"
                 >
                   <option value="">{hasDepartments ? 'Танланмаган' : 'Бўлимлар мавжуд эмас'}</option>
                   {depts.map(d => <option key={d._id} value={d._id}>{d.name}</option>)}
@@ -468,18 +468,18 @@ export default function HrmEmployeesPage() {
 
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
             <div>
-              <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Shartnoma turi</label>
-              <select {...register('contractType')} className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg text-sm bg-white dark:bg-gray-800 focus:outline-none focus:ring-2 focus:ring-blue-500">
+              <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">Shartnoma turi</label>
+              <select {...register('contractType')} className="w-full px-3 py-2 border border-slate-300 dark:border-slate-600 rounded-lg text-sm bg-white dark:bg-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500">
                 {Object.entries(CONTRACT_LABELS).map(([v, l]) => <option key={v} value={v}>{l}</option>)}
               </select>
             </div>
             <div>
-              <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Ishga kirgan sana</label>
-              <input {...register('hireDate')} type="date" className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg text-sm bg-white dark:bg-gray-800 focus:outline-none focus:ring-2 focus:ring-blue-500" />
+              <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">Ishga kirgan sana</label>
+              <input {...register('hireDate')} type="date" className="w-full px-3 py-2 border border-slate-300 dark:border-slate-600 rounded-lg text-sm bg-white dark:bg-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500" />
             </div>
             <div>
-              <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Maosh turi</label>
-              <select {...register('salaryType')} className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg text-sm bg-white dark:bg-gray-800 focus:outline-none focus:ring-2 focus:ring-blue-500">
+              <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">Maosh turi</label>
+              <select {...register('salaryType')} className="w-full px-3 py-2 border border-slate-300 dark:border-slate-600 rounded-lg text-sm bg-white dark:bg-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500">
                 <option value="fixed">Фиксирлangan (оклад)</option>
                 <option value="percent">Фоиз (комиссия)</option>
                 <option value="mixed">Аралаш (оклад + фоиз)</option>
@@ -492,18 +492,18 @@ export default function HrmEmployeesPage() {
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               {watch('salaryType') !== 'percent' && (
                 <div>
-                  <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Базавий маош (сўм)</label>
+                  <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">Базавий маош (сўм)</label>
                   <SumInput
                     value={watch('baseSalary') ?? ''}
                     onChange={(raw) => setValue('baseSalary', raw === '' ? '' : raw)}
                     placeholder="0"
-                    className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg text-sm bg-white dark:bg-gray-800 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                    className="w-full px-3 py-2 border border-slate-300 dark:border-slate-600 rounded-lg text-sm bg-white dark:bg-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500"
                   />
                 </div>
               )}
               {(watch('salaryType') === 'percent' || watch('salaryType') === 'mixed') && (
                 <div>
-                  <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Комиссия % (сотишдан)</label>
+                  <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">Комиссия % (сотишдан)</label>
                   <input
                     {...register('commissionPercent')}
                     type="number"
@@ -511,26 +511,26 @@ export default function HrmEmployeesPage() {
                     max="100"
                     step="0.1"
                     placeholder="Масалан: 1.5"
-                    className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg text-sm bg-white dark:bg-gray-800 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                    className="w-full px-3 py-2 border border-slate-300 dark:border-slate-600 rounded-lg text-sm bg-white dark:bg-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500"
                   />
-                  <p className="text-xs text-gray-400 mt-1">Сотиш суммасидан фоиз (CRM дан автоматик олинади)</p>
+                  <p className="text-xs text-slate-400 mt-1">Сотиш суммасидан фоиз (CRM дан автоматик олинади)</p>
                 </div>
               )}
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
-                <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">KPI Режа (ойлик, сўм)</label>
+                <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">KPI Режа (ойлик, сўм)</label>
                 <SumInput
                   value={watch('kpiPlan') ?? ''}
                   onChange={(raw) => setValue('kpiPlan', raw === '' ? '' : raw)}
                   placeholder="Масалан: 100 000 000"
-                  className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg text-sm bg-white dark:bg-gray-800 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                  className="w-full px-3 py-2 border border-slate-300 dark:border-slate-600 rounded-lg text-sm bg-white dark:bg-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500"
                 />
               </div>
               <div>
-                <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">KPI тури</label>
-                <select {...register('kpiType')} className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg text-sm bg-white dark:bg-gray-800 focus:outline-none focus:ring-2 focus:ring-blue-500">
+                <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">KPI тури</label>
+                <select {...register('kpiType')} className="w-full px-3 py-2 border border-slate-300 dark:border-slate-600 rounded-lg text-sm bg-white dark:bg-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500">
                   <option value="sales">Сотиш бўйича</option>
                   <option value="activity">Фаоллик бўйича</option>
                 </select>
@@ -539,31 +539,31 @@ export default function HrmEmployeesPage() {
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
-                <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Бонус 70–100% KPI (сўм)</label>
+                <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">Бонус 70–100% KPI (сўм)</label>
                 <SumInput
                   value={watch('bonusAt70') ?? ''}
                   onChange={(raw) => setValue('bonusAt70', raw === '' ? '' : raw)}
                   placeholder="0"
-                  className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg text-sm bg-white dark:bg-gray-800 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                  className="w-full px-3 py-2 border border-slate-300 dark:border-slate-600 rounded-lg text-sm bg-white dark:bg-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500"
                 />
               </div>
               <div>
-                <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Бонус 100%+ KPI (сўм)</label>
+                <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">Бонус 100%+ KPI (сўм)</label>
                 <SumInput
                   value={watch('bonusAt100') ?? ''}
                   onChange={(raw) => setValue('bonusAt100', raw === '' ? '' : raw)}
                   placeholder="0"
-                  className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg text-sm bg-white dark:bg-gray-800 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                  className="w-full px-3 py-2 border border-slate-300 dark:border-slate-600 rounded-lg text-sm bg-white dark:bg-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500"
                 />
               </div>
             </div>
-            <p className="text-xs text-gray-400">
+            <p className="text-xs text-slate-400">
               KPI режа 0 да катта бўлса, маош яратиш пайтида бонус автоматик ҳисобланади.
             </p>
 
             <div className="border-t border-green-200 dark:border-green-800/40 pt-3 mt-1">
               <div className="flex items-center justify-between mb-2">
-                <p className="text-xs font-semibold text-gray-600 dark:text-gray-400">
+                <p className="text-xs font-semibold text-slate-600 dark:text-slate-400">
                   Кўп босқичли бонус (bonusAt70/100 ни алмаштиради)
                 </p>
                 <button
@@ -575,13 +575,13 @@ export default function HrmEmployeesPage() {
                 </button>
               </div>
               {bonusTiers.length === 0 ? (
-                <p className="text-xs text-gray-400 italic">Босқичлар йўқ — юқоридаги bonusAt70/100 ишлайди</p>
+                <p className="text-xs text-slate-400 italic">Босқичлар йўқ — юқоридаги bonusAt70/100 ишлайди</p>
               ) : (
                 <div className="space-y-2">
                   {bonusTiers.map((tier, idx) => (
                     <div key={idx} className="flex items-center gap-2">
                       <div className="flex-1 flex items-center gap-1">
-                        <span className="text-xs text-gray-400 whitespace-nowrap">≥</span>
+                        <span className="text-xs text-slate-400 whitespace-nowrap">≥</span>
                         <input
                           type="number"
                           min="0"
@@ -589,20 +589,20 @@ export default function HrmEmployeesPage() {
                           value={tier.minPercent}
                           onChange={e => setBonusTiers(prev => prev.map((t, i) => i === idx ? { ...t, minPercent: e.target.value } : t))}
                           placeholder="70"
-                          className="w-16 px-2 py-1.5 border border-gray-300 dark:border-gray-600 rounded-lg text-xs bg-white dark:bg-gray-800 focus:outline-none focus:ring-1 focus:ring-blue-500 text-center"
+                          className="w-16 px-2 py-1.5 border border-slate-300 dark:border-slate-600 rounded-lg text-xs bg-white dark:bg-slate-800 focus:outline-none focus:ring-1 focus:ring-blue-500 text-center"
                         />
-                        <span className="text-xs text-gray-400">%</span>
+                        <span className="text-xs text-slate-400">%</span>
                       </div>
-                      <span className="text-gray-300">→</span>
+                      <span className="text-slate-300">→</span>
                       <div className="flex-1">
                         <SumInput
                           value={tier.bonusAmount ?? ''}
                           onChange={v => setBonusTiers(prev => prev.map((t, i) => i === idx ? { ...t, bonusAmount: v } : t))}
                           placeholder="500 000"
-                          className="w-full px-2 py-1.5 border border-gray-300 dark:border-gray-600 rounded-lg text-xs bg-white dark:bg-gray-800 focus:outline-none focus:ring-1 focus:ring-blue-500"
+                          className="w-full px-2 py-1.5 border border-slate-300 dark:border-slate-600 rounded-lg text-xs bg-white dark:bg-slate-800 focus:outline-none focus:ring-1 focus:ring-blue-500"
                         />
                       </div>
-                      <span className="text-xs text-gray-400">сўм</span>
+                      <span className="text-xs text-slate-400">сўм</span>
                       <button
                         type="button"
                         onClick={() => setBonusTiers(prev => prev.filter((_, i) => i !== idx))}
@@ -612,7 +612,7 @@ export default function HrmEmployeesPage() {
                       </button>
                     </div>
                   ))}
-                  <p className="text-xs text-gray-400">Катта фоиздан кичигига қараб текширилади</p>
+                  <p className="text-xs text-slate-400">Катта фоиздан кичигига қараб текширилади</p>
                 </div>
               )}
             </div>
@@ -620,16 +620,16 @@ export default function HrmEmployeesPage() {
 
           {editing && (
             <div>
-              <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Holat</label>
-              <select {...register('status')} className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg text-sm bg-white dark:bg-gray-800 focus:outline-none focus:ring-2 focus:ring-blue-500">
+              <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">Holat</label>
+              <select {...register('status')} className="w-full px-3 py-2 border border-slate-300 dark:border-slate-600 rounded-lg text-sm bg-white dark:bg-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500">
                 {Object.entries(STATUS_LABELS).map(([v, l]) => <option key={v} value={v}>{l}</option>)}
               </select>
             </div>
           )}
 
           <div>
-            <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Manzil</label>
-            <input {...register('address')} className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg text-sm bg-white dark:bg-gray-800 focus:outline-none focus:ring-2 focus:ring-blue-500" />
+            <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">Manzil</label>
+            <input {...register('address')} className="w-full px-3 py-2 border border-slate-300 dark:border-slate-600 rounded-lg text-sm bg-white dark:bg-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500" />
           </div>
 
           <div className="rounded-xl border border-slate-200 dark:border-slate-700 p-3 bg-slate-50/70 dark:bg-slate-800/40">

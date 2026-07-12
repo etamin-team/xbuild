@@ -98,51 +98,51 @@ export default function HrmDashboard() {
   return (
     <div className="space-y-6">
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-        <div className="bg-white dark:bg-gray-800 rounded-xl border border-gray-200 dark:border-gray-700 p-5">
+        <div className="bg-white dark:bg-slate-800 rounded-xl border border-slate-200 dark:border-slate-700 p-5">
           <div className="flex items-center justify-between mb-3">
-            <span className="text-sm text-gray-500">Жами ходимлар</span>
+            <span className="text-sm text-slate-500">Жами ходимлар</span>
             <div className="w-9 h-9 bg-blue-100 dark:bg-blue-900/40 rounded-lg flex items-center justify-center">
               <Users className="w-5 h-5 text-blue-600 dark:text-blue-400" />
             </div>
           </div>
-          <div className="text-3xl font-bold text-gray-900 dark:text-gray-100">{empStats?.total ?? '—'}</div>
+          <div className="text-3xl font-bold text-slate-900 dark:text-slate-100">{empStats?.total ?? '—'}</div>
           <div className="mt-1 text-xs text-green-600 dark:text-green-400">Фаол: {empStats?.active ?? 0}</div>
         </div>
-        <div className="bg-white dark:bg-gray-800 rounded-xl border border-gray-200 dark:border-gray-700 p-5">
+        <div className="bg-white dark:bg-slate-800 rounded-xl border border-slate-200 dark:border-slate-700 p-5">
           <div className="flex items-center justify-between mb-3">
-            <span className="text-sm text-gray-500">Очиқ вакансиялар</span>
+            <span className="text-sm text-slate-500">Очиқ вакансиялар</span>
             <div className="w-9 h-9 bg-purple-100 dark:bg-purple-900/40 rounded-lg flex items-center justify-center">
               <Briefcase className="w-5 h-5 text-purple-600 dark:text-purple-400" />
             </div>
           </div>
-          <div className="text-3xl font-bold text-gray-900 dark:text-gray-100">{vacStats?.open ?? '—'}</div>
-          <div className="mt-1 text-xs text-gray-500">Номзодлар: {vacStats?.totalCandidates ?? 0}</div>
+          <div className="text-3xl font-bold text-slate-900 dark:text-slate-100">{vacStats?.open ?? '—'}</div>
+          <div className="mt-1 text-xs text-slate-500">Номзодлар: {vacStats?.totalCandidates ?? 0}</div>
         </div>
-        <div className="bg-white dark:bg-gray-800 rounded-xl border border-gray-200 dark:border-gray-700 p-5">
+        <div className="bg-white dark:bg-slate-800 rounded-xl border border-slate-200 dark:border-slate-700 p-5">
           <div className="flex items-center justify-between mb-3">
-            <span className="text-sm text-gray-500">Таътил сўровлари</span>
+            <span className="text-sm text-slate-500">Таътил сўровлари</span>
             <div className="w-9 h-9 bg-yellow-100 dark:bg-yellow-900/40 rounded-lg flex items-center justify-center">
               <CalendarOff className="w-5 h-5 text-yellow-600 dark:text-yellow-400" />
             </div>
           </div>
-          <div className="text-3xl font-bold text-gray-900 dark:text-gray-100">{leaveData?.length ?? '—'}</div>
+          <div className="text-3xl font-bold text-slate-900 dark:text-slate-100">{leaveData?.length ?? '—'}</div>
           <div className="mt-1 text-xs text-yellow-600 dark:text-yellow-400">Кутилмоқда</div>
         </div>
-        <div className="bg-white dark:bg-gray-800 rounded-xl border border-gray-200 dark:border-gray-700 p-5">
+        <div className="bg-white dark:bg-slate-800 rounded-xl border border-slate-200 dark:border-slate-700 p-5">
           <div className="flex items-center justify-between mb-3">
-            <span className="text-sm text-gray-500">Маош ({currentMonth})</span>
+            <span className="text-sm text-slate-500">Маош ({currentMonth})</span>
             <div className="w-9 h-9 bg-green-100 dark:bg-green-900/40 rounded-lg flex items-center justify-center">
               <Wallet className="w-5 h-5 text-green-600 dark:text-green-400" />
             </div>
           </div>
-          <div className="text-xl font-bold text-gray-900 dark:text-gray-100">{formatCurrency(totalPayroll)}</div>
-          <div className="mt-1 text-xs text-gray-500">Тўланди: {paidCount} та</div>
+          <div className="text-xl font-bold text-slate-900 dark:text-slate-100">{formatCurrency(totalPayroll)}</div>
+          <div className="mt-1 text-xs text-slate-500">Тўланди: {paidCount} та</div>
         </div>
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        <div className="bg-white dark:bg-gray-800 rounded-xl border border-gray-200 dark:border-gray-700 p-5">
-          <h3 className="text-sm font-semibold text-gray-700 dark:text-gray-300 mb-4">Бўлимлар кесимида ходимлар</h3>
+        <div className="bg-white dark:bg-slate-800 rounded-xl border border-slate-200 dark:border-slate-700 p-5">
+          <h3 className="text-sm font-semibold text-slate-700 dark:text-slate-300 mb-4">Бўлимлар кесимида ходимлар</h3>
           {deptChartData.length > 0 ? (
             <ResponsiveContainer width="100%" height={220}>
               <BarChart data={deptChartData} margin={{ top: 0, right: 0, bottom: 0, left: -20 }}>
@@ -154,12 +154,12 @@ export default function HrmDashboard() {
               </BarChart>
             </ResponsiveContainer>
           ) : (
-            <div className="h-[220px] flex items-center justify-center text-gray-400 text-sm">Маълумот йўқ</div>
+            <div className="h-[220px] flex items-center justify-center text-slate-400 text-sm">Маълумот йўқ</div>
           )}
         </div>
 
-        <div className="bg-white dark:bg-gray-800 rounded-xl border border-gray-200 dark:border-gray-700 p-5">
-          <h3 className="text-sm font-semibold text-gray-700 dark:text-gray-300 mb-4">Шартнома турлари</h3>
+        <div className="bg-white dark:bg-slate-800 rounded-xl border border-slate-200 dark:border-slate-700 p-5">
+          <h3 className="text-sm font-semibold text-slate-700 dark:text-slate-300 mb-4">Шартнома турлари</h3>
           {contractChartData.length > 0 ? (
             <ResponsiveContainer width="100%" height={220}>
               <PieChart>
@@ -171,7 +171,7 @@ export default function HrmDashboard() {
               </PieChart>
             </ResponsiveContainer>
           ) : (
-            <div className="h-[220px] flex items-center justify-center text-gray-400 text-sm">Маълумот йўқ</div>
+            <div className="h-[220px] flex items-center justify-center text-slate-400 text-sm">Маълумот йўқ</div>
           )}
         </div>
       </div>
@@ -182,8 +182,8 @@ export default function HrmDashboard() {
         const leave   = todayAttendance.filter(a => a.status === 'leave').length;
         const remote  = todayAttendance.filter(a => a.status === 'remote').length;
         return (
-          <div className="bg-white dark:bg-gray-800 rounded-xl border border-gray-200 dark:border-gray-700 p-5">
-            <h3 className="text-sm font-semibold text-gray-700 dark:text-gray-300 mb-4 flex items-center gap-2">
+          <div className="bg-white dark:bg-slate-800 rounded-xl border border-slate-200 dark:border-slate-700 p-5">
+            <h3 className="text-sm font-semibold text-slate-700 dark:text-slate-300 mb-4 flex items-center gap-2">
               <CheckCircle2 className="w-4 h-4 text-green-500" />
               Бугунги давомат ({new Date().toLocaleDateString('uz-UZ')})
             </h3>
@@ -198,13 +198,13 @@ export default function HrmDashboard() {
                   <Icon className={`w-5 h-5 ${color} shrink-0`} />
                   <div>
                     <div className={`text-2xl font-bold ${color}`}>{value}</div>
-                    <div className="text-xs text-gray-500">{label}</div>
+                    <div className="text-xs text-slate-500">{label}</div>
                   </div>
                 </div>
               ))}
             </div>
             {todayAttendance.filter(a => a.status === 'present').length > 0 && (
-              <div className="mt-3 pt-3 border-t border-gray-100 dark:border-gray-700">
+              <div className="mt-3 pt-3 border-t border-slate-100 dark:border-slate-700">
                 <div className="flex flex-wrap gap-2">
                   {todayAttendance.filter(a => a.status === 'present').slice(0, 8).map(a => (
                     <div key={a._id} className="flex items-center gap-1.5 px-2 py-1 bg-green-50 dark:bg-green-900/20 rounded-lg text-xs text-green-700 dark:text-green-400">
@@ -214,7 +214,7 @@ export default function HrmDashboard() {
                     </div>
                   ))}
                   {todayAttendance.filter(a => a.status === 'present').length > 8 && (
-                    <span className="text-xs text-gray-400">+{todayAttendance.filter(a => a.status === 'present').length - 8} та</span>
+                    <span className="text-xs text-slate-400">+{todayAttendance.filter(a => a.status === 'present').length - 8} та</span>
                   )}
                 </div>
               </div>
@@ -224,8 +224,8 @@ export default function HrmDashboard() {
       })()}
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        <div className="bg-white dark:bg-gray-800 rounded-xl border border-gray-200 dark:border-gray-700 p-5">
-          <h3 className="text-sm font-semibold text-gray-700 dark:text-gray-300 mb-4">Ходимлар ҳолати</h3>
+        <div className="bg-white dark:bg-slate-800 rounded-xl border border-slate-200 dark:border-slate-700 p-5">
+          <h3 className="text-sm font-semibold text-slate-700 dark:text-slate-300 mb-4">Ходимлар ҳолати</h3>
           <div className="space-y-3">
             {[
               { label: 'Фаол', value: empStats?.active || 0, color: 'bg-green-500', total: empStats?.total || 1 },
@@ -235,10 +235,10 @@ export default function HrmDashboard() {
             ].map(item => (
               <div key={item.label}>
                 <div className="flex justify-between text-sm mb-1">
-                  <span className="text-gray-600 dark:text-gray-400">{item.label}</span>
-                  <span className="font-medium text-gray-900 dark:text-gray-100">{item.value}</span>
+                  <span className="text-slate-600 dark:text-slate-400">{item.label}</span>
+                  <span className="font-medium text-slate-900 dark:text-slate-100">{item.value}</span>
                 </div>
-                <div className="h-2 bg-gray-100 dark:bg-gray-700 rounded-full overflow-hidden">
+                <div className="h-2 bg-slate-100 dark:bg-slate-700 rounded-full overflow-hidden">
                   <div className={item.color + ' h-full rounded-full transition-all'} style={{ width: item.total > 0 ? (item.value / item.total * 100) + '%' : '0%' }} />
                 </div>
               </div>
@@ -246,24 +246,24 @@ export default function HrmDashboard() {
           </div>
         </div>
 
-        <div className="bg-white dark:bg-gray-800 rounded-xl border border-gray-200 dark:border-gray-700 p-5">
-          <h3 className="text-sm font-semibold text-gray-700 dark:text-gray-300 mb-4">Кутилаётган таътил сўровлари</h3>
+        <div className="bg-white dark:bg-slate-800 rounded-xl border border-slate-200 dark:border-slate-700 p-5">
+          <h3 className="text-sm font-semibold text-slate-700 dark:text-slate-300 mb-4">Кутилаётган таътил сўровлари</h3>
           {(leaveData || []).length === 0 ? (
-            <div className="text-center py-8 text-gray-400 text-sm">Сўровлар йўқ</div>
+            <div className="text-center py-8 text-slate-400 text-sm">Сўровлар йўқ</div>
           ) : (
             <div className="space-y-3">
               {leaveData.map(l => {
                 const typeLabels = { annual: 'Йиллик', sick: 'Касаллик', unpaid: 'Ҳақсиз', maternity: 'Декрет', other: 'Бошқа' };
                 return (
-                  <div key={l._id} className="flex items-center gap-3 p-3 bg-gray-50 dark:bg-gray-700/40 rounded-lg">
+                  <div key={l._id} className="flex items-center gap-3 p-3 bg-slate-50 dark:bg-slate-700/40 rounded-lg">
                     <div className="w-8 h-8 rounded-full bg-yellow-100 dark:bg-yellow-900/40 flex items-center justify-center text-yellow-700 dark:text-yellow-400 text-xs font-bold">
                       {l.employeeId?.firstName?.[0]}{l.employeeId?.lastName?.[0]}
                     </div>
                     <div className="flex-1 min-w-0">
-                      <div className="text-sm font-medium text-gray-900 dark:text-gray-100 truncate">
+                      <div className="text-sm font-medium text-slate-900 dark:text-slate-100 truncate">
                         {l.employeeId?.lastName} {l.employeeId?.firstName}
                       </div>
-                      <div className="text-xs text-gray-500">{typeLabels[l.type] || l.type} · {l.days} кун</div>
+                      <div className="text-xs text-slate-500">{typeLabels[l.type] || l.type} · {l.days} кун</div>
                     </div>
                   </div>
                 );
@@ -274,8 +274,8 @@ export default function HrmDashboard() {
       </div>
 
       {(payrollTrend || []).some(p => p.net > 0) && (
-        <div className="bg-white dark:bg-gray-800 rounded-xl border border-gray-200 dark:border-gray-700 p-5">
-          <h3 className="text-sm font-semibold text-gray-700 dark:text-gray-300 mb-4 flex items-center gap-2">
+        <div className="bg-white dark:bg-slate-800 rounded-xl border border-slate-200 dark:border-slate-700 p-5">
+          <h3 className="text-sm font-semibold text-slate-700 dark:text-slate-300 mb-4 flex items-center gap-2">
             <Wallet className="w-4 h-4 text-green-500" /> Маош тренди (сўнги 6 ой)
           </h3>
           <ResponsiveContainer width="100%" height={200}>
@@ -293,8 +293,8 @@ export default function HrmDashboard() {
 
       {(kpiSummary?.top || []).length > 0 && (
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-          <div className="bg-white dark:bg-gray-800 rounded-xl border border-gray-200 dark:border-gray-700 p-5">
-            <h3 className="text-sm font-semibold text-gray-700 dark:text-gray-300 mb-4 flex items-center gap-2">
+          <div className="bg-white dark:bg-slate-800 rounded-xl border border-slate-200 dark:border-slate-700 p-5">
+            <h3 className="text-sm font-semibold text-slate-700 dark:text-slate-300 mb-4 flex items-center gap-2">
               <Award className="w-4 h-4 text-amber-500" /> Топ KPI ({currentPeriod})
             </h3>
             <div className="space-y-3">
@@ -305,12 +305,12 @@ export default function HrmDashboard() {
                   <div key={k.employeeId}>
                     <div className="flex items-center justify-between text-sm mb-1">
                       <div className="flex items-center gap-2">
-                        <span className="text-xs text-gray-400 w-4">{i + 1}</span>
-                        <span className="font-medium text-gray-900 dark:text-gray-100">{k.name}</span>
+                        <span className="text-xs text-slate-400 w-4">{i + 1}</span>
+                        <span className="font-medium text-slate-900 dark:text-slate-100">{k.name}</span>
                       </div>
                       <span className="font-bold text-xs" style={{ color }}>{k.kpiPercent}%</span>
                     </div>
-                    <div className="h-2 bg-gray-100 dark:bg-gray-700 rounded-full overflow-hidden">
+                    <div className="h-2 bg-slate-100 dark:bg-slate-700 rounded-full overflow-hidden">
                       <div className="h-full rounded-full transition-all" style={{ width: `${Math.min(pct, 100)}%`, backgroundColor: color }} />
                     </div>
                   </div>
@@ -319,24 +319,24 @@ export default function HrmDashboard() {
             </div>
           </div>
 
-          <div className="bg-white dark:bg-gray-800 rounded-xl border border-gray-200 dark:border-gray-700 p-5">
-            <h3 className="text-sm font-semibold text-gray-700 dark:text-gray-300 mb-4 flex items-center gap-2">
+          <div className="bg-white dark:bg-slate-800 rounded-xl border border-slate-200 dark:border-slate-700 p-5">
+            <h3 className="text-sm font-semibold text-slate-700 dark:text-slate-300 mb-4 flex items-center gap-2">
               <TrendingUp className="w-4 h-4 text-blue-500" /> Топ сотувчилар ({currentPeriod})
             </h3>
             {(salesAnalytics?.employees || []).length === 0 ? (
-              <div className="text-center py-8 text-gray-400 text-sm">Маълумот йўқ</div>
+              <div className="text-center py-8 text-slate-400 text-sm">Маълумот йўқ</div>
             ) : (
               <div className="space-y-2">
                 {(salesAnalytics.employees || []).slice(0, 5).map((e, i) => (
-                  <div key={e.employeeId} className="flex items-center gap-3 p-2.5 bg-gray-50 dark:bg-gray-700/30 rounded-lg">
+                  <div key={e.employeeId} className="flex items-center gap-3 p-2.5 bg-slate-50 dark:bg-slate-700/30 rounded-lg">
                     <div className="w-7 h-7 rounded-full bg-blue-100 dark:bg-blue-900/40 flex items-center justify-center text-blue-700 dark:text-blue-400 font-bold text-xs">
                       {i + 1}
                     </div>
                     <div className="flex-1 min-w-0">
-                      <div className="text-sm font-medium text-gray-900 dark:text-gray-100 truncate">
+                      <div className="text-sm font-medium text-slate-900 dark:text-slate-100 truncate">
                         {e.lastName} {e.firstName}
                       </div>
-                      <div className="text-xs text-gray-400 flex items-center gap-2">
+                      <div className="text-xs text-slate-400 flex items-center gap-2">
                         <ShoppingBag className="w-3 h-3" />
                         <span>{e.salesCount} та</span>
                         {e.kpiPercent !== null && (
@@ -351,7 +351,7 @@ export default function HrmDashboard() {
                       </div>
                     </div>
                     <div className="text-right">
-                      <div className="text-sm font-bold text-gray-900 dark:text-gray-100">{formatCurrency(e.salesAmount)}</div>
+                      <div className="text-sm font-bold text-slate-900 dark:text-slate-100">{formatCurrency(e.salesAmount)}</div>
                       {e.commission > 0 && <div className="text-xs text-green-600 dark:text-green-400">+{formatCurrency(e.commission)}</div>}
                     </div>
                   </div>

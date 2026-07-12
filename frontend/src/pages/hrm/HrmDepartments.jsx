@@ -51,30 +51,30 @@ export default function HrmDepartmentsPage() {
       ) : (
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
           {departments.map(dept => (
-            <div key={dept._id} className="bg-white dark:bg-gray-800 rounded-xl border border-gray-200 dark:border-gray-700 p-4">
+            <div key={dept._id} className="bg-white dark:bg-slate-800 rounded-xl border border-slate-200 dark:border-slate-700 p-4">
               <div className="flex items-start justify-between gap-2">
                 <div className="flex items-center gap-3">
-                  <div className="w-10 h-10 rounded-lg bg-indigo-100 dark:bg-indigo-900/40 flex items-center justify-center">
-                    <Building2 className="w-5 h-5 text-indigo-600 dark:text-indigo-400" />
+                  <div className="w-10 h-10 rounded-lg bg-blue-100 dark:bg-blue-900/40 flex items-center justify-center">
+                    <Building2 className="w-5 h-5 text-blue-600 dark:text-blue-400" />
                   </div>
                   <div>
-                    <div className="font-semibold text-gray-900 dark:text-gray-100">{dept.name}</div>
-                    {dept.code && <div className="text-xs text-gray-400">{dept.code}</div>}
+                    <div className="font-semibold text-slate-900 dark:text-slate-100">{dept.name}</div>
+                    {dept.code && <div className="text-xs text-slate-400">{dept.code}</div>}
                   </div>
                 </div>
                 <div className="flex gap-1 shrink-0">
-                  <button onClick={() => openEdit(dept)} className="p-1.5 text-gray-400 hover:text-blue-600 hover:bg-blue-50 dark:hover:bg-blue-900/30 rounded-lg transition-colors">
+                  <button onClick={() => openEdit(dept)} className="p-1.5 text-slate-400 hover:text-blue-600 hover:bg-blue-50 dark:hover:bg-blue-900/30 rounded-lg transition-colors">
                     <Pencil className="w-4 h-4" />
                   </button>
                   <button onClick={() => confirm({ title: 'Бўлимни ўчиришни тасдиқлайсизми?', onConfirm: () => deleteMut.mutate(dept._id) })}
-                    className="p-1.5 text-gray-400 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-900/30 rounded-lg transition-colors">
+                    className="p-1.5 text-slate-400 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-900/30 rounded-lg transition-colors">
                     <Trash2 className="w-4 h-4" />
                   </button>
                 </div>
               </div>
-              {dept.description && <p className="mt-2 text-sm text-gray-500 dark:text-gray-400">{dept.description}</p>}
+              {dept.description && <p className="mt-2 text-sm text-slate-500 dark:text-slate-400">{dept.description}</p>}
               {dept.managerId && (
-                <div className="mt-3 pt-3 border-t border-gray-100 dark:border-gray-700 text-xs text-gray-500">
+                <div className="mt-3 pt-3 border-t border-slate-100 dark:border-slate-700 text-xs text-slate-500">
                   Бўлим раҳбари: {dept.managerId.lastName} {dept.managerId.firstName}
                 </div>
               )}
@@ -86,17 +86,17 @@ export default function HrmDepartmentsPage() {
       <Modal isOpen={showModal} onClose={() => setShowModal(false)} title={editing ? 'Бўлимни таҳрирлаш' : 'Янги бўлим'}>
         <form onSubmit={handleSubmit(d => saveMut.mutate(d))} className="space-y-4">
           <div>
-            <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Бўлим номи *</label>
-            <input {...register('name', { required: 'Мажбурий' })} className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg text-sm bg-white dark:bg-gray-800 focus:outline-none focus:ring-2 focus:ring-blue-500" />
+            <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">Бўлим номи *</label>
+            <input {...register('name', { required: 'Мажбурий' })} className="w-full px-3 py-2 border border-slate-300 dark:border-slate-600 rounded-lg text-sm bg-white dark:bg-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500" />
             {errors.name && <p className="text-red-500 text-xs mt-1">{errors.name.message}</p>}
           </div>
           <div>
-            <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Код</label>
-            <input {...register('code')} placeholder="HR, IT, FIN..." className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg text-sm bg-white dark:bg-gray-800 focus:outline-none focus:ring-2 focus:ring-blue-500" />
+            <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">Код</label>
+            <input {...register('code')} placeholder="HR, IT, FIN..." className="w-full px-3 py-2 border border-slate-300 dark:border-slate-600 rounded-lg text-sm bg-white dark:bg-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500" />
           </div>
           <div>
-            <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Тавсиф</label>
-            <textarea {...register('description')} rows={2} className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg text-sm bg-white dark:bg-gray-800 focus:outline-none focus:ring-2 focus:ring-blue-500 resize-none" />
+            <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">Тавсиф</label>
+            <textarea {...register('description')} rows={2} className="w-full px-3 py-2 border border-slate-300 dark:border-slate-600 rounded-lg text-sm bg-white dark:bg-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500 resize-none" />
           </div>
           <div className="flex justify-end gap-3 pt-2">
             <Button type="button" variant="secondary" onClick={() => setShowModal(false)}>Бекор</Button>

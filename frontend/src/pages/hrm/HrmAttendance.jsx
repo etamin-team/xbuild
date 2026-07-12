@@ -35,7 +35,7 @@ const CELL_BG = {
   present:  'bg-green-500',
   absent:   'bg-red-400',
   half_day: 'bg-yellow-400',
-  holiday:  'bg-gray-400',
+  holiday:  'bg-slate-400',
   leave:    'bg-blue-400',
   remote:   'bg-purple-400',
 };
@@ -43,7 +43,7 @@ const CELL_TEXT = {
   present:  'text-green-700 dark:text-green-300 bg-green-50 dark:bg-green-900/30',
   absent:   'text-red-700 dark:text-red-300 bg-red-50 dark:bg-red-900/30',
   half_day: 'text-yellow-700 dark:text-yellow-300 bg-yellow-50 dark:bg-yellow-900/30',
-  holiday:  'text-gray-600 dark:text-gray-300 bg-gray-100 dark:bg-gray-700/50',
+  holiday:  'text-slate-600 dark:text-slate-300 bg-slate-100 dark:bg-slate-700/50',
   leave:    'text-blue-700 dark:text-blue-300 bg-blue-50 dark:bg-blue-900/30',
   remote:   'text-purple-700 dark:text-purple-300 bg-purple-50 dark:bg-purple-900/30',
 };
@@ -103,13 +103,13 @@ function CalendarGrid({ month, records, onDayClick, onEdit, onDelete }) {
   for (let d = 1; d <= totalDays; d++) cells.push(d);
 
   return (
-    <div className="bg-white dark:bg-gray-800 rounded-2xl border border-gray-200 dark:border-gray-700 overflow-hidden">
-      <div className="grid grid-cols-7 border-b border-gray-100 dark:border-gray-700">
+    <div className="bg-white dark:bg-slate-800 rounded-2xl border border-slate-200 dark:border-slate-700 overflow-hidden">
+      <div className="grid grid-cols-7 border-b border-slate-100 dark:border-slate-700">
         {WEEK_DAYS.map((wd, i) => (
           <div
             key={wd}
             className={`py-2.5 text-center text-xs font-semibold tracking-wide
-              ${i >= 5 ? 'text-red-400' : 'text-gray-400 dark:text-gray-500'}`}
+              ${i >= 5 ? 'text-red-400' : 'text-slate-400 dark:text-slate-500'}`}
           >
             {wd}
           </div>
@@ -121,7 +121,7 @@ function CalendarGrid({ month, records, onDayClick, onEdit, onDelete }) {
           if (!day) {
             return (
               <div key={`e-${idx}`}
-                className="min-h-20 border-b border-r border-gray-50 dark:border-gray-700/50 bg-gray-50/40 dark:bg-gray-900/20" />
+                className="min-h-20 border-b border-r border-slate-50 dark:border-slate-700/50 bg-slate-50/40 dark:bg-slate-900/20" />
             );
           }
           const dateStr = toISO(year, mo, day);
@@ -133,9 +133,9 @@ function CalendarGrid({ month, records, onDayClick, onEdit, onDelete }) {
             <div
               key={day}
               onClick={() => onDayClick(dateStr)}
-              className={`min-h-20 border-b border-r border-gray-100 dark:border-gray-700/50
+              className={`min-h-20 border-b border-r border-slate-100 dark:border-slate-700/50
                 p-1.5 cursor-pointer transition-colors group
-                ${weekend ? 'bg-gray-50/60 dark:bg-gray-900/30' : 'hover:bg-blue-50/40 dark:hover:bg-blue-900/10'}`}
+                ${weekend ? 'bg-slate-50/60 dark:bg-slate-900/30' : 'hover:bg-blue-50/40 dark:hover:bg-blue-900/10'}`}
             >
               <div className="flex items-center justify-between mb-1">
                 <span className={`w-6 h-6 flex items-center justify-center rounded-full text-xs font-semibold
@@ -143,13 +143,13 @@ function CalendarGrid({ month, records, onDayClick, onEdit, onDelete }) {
                     ? 'bg-blue-600 text-white'
                     : weekend
                     ? 'text-red-400'
-                    : 'text-gray-600 dark:text-gray-400'
+                    : 'text-slate-600 dark:text-slate-400'
                   }`}>
                   {day}
                 </span>
                 {dayRecords.length > 0 && (
                   <span className="opacity-0 group-hover:opacity-100 transition-opacity">
-                    <Plus className="w-3 h-3 text-gray-400" />
+                    <Plus className="w-3 h-3 text-slate-400" />
                   </span>
                 )}
               </div>
@@ -170,10 +170,10 @@ function CalendarGrid({ month, records, onDayClick, onEdit, onDelete }) {
                   </div>
                 ))}
                 {dayRecords.length > 3 && (
-                  <div className="text-[10px] text-gray-400 pl-1">+{dayRecords.length - 3} та</div>
+                  <div className="text-[10px] text-slate-400 pl-1">+{dayRecords.length - 3} та</div>
                 )}
                 {dayRecords.length === 0 && !weekend && (
-                  <div className="opacity-0 group-hover:opacity-100 text-[10px] text-gray-300 dark:text-gray-600 pl-1">
+                  <div className="opacity-0 group-hover:opacity-100 text-[10px] text-slate-300 dark:text-slate-600 pl-1">
                     Қўшиш
                   </div>
                 )}
@@ -183,11 +183,11 @@ function CalendarGrid({ month, records, onDayClick, onEdit, onDelete }) {
         })}
       </div>
 
-      <div className="flex flex-wrap gap-3 px-4 py-3 border-t border-gray-100 dark:border-gray-700 bg-gray-50/50 dark:bg-gray-900/20">
+      <div className="flex flex-wrap gap-3 px-4 py-3 border-t border-slate-100 dark:border-slate-700 bg-slate-50/50 dark:bg-slate-900/20">
         {Object.entries(STATUS_LABELS).map(([k, v]) => (
           <div key={k} className="flex items-center gap-1.5">
             <span className={`w-2 h-2 rounded-full ${CELL_BG[k]}`} />
-            <span className="text-xs text-gray-500 dark:text-gray-400">{v}</span>
+            <span className="text-xs text-slate-500 dark:text-slate-400">{v}</span>
           </div>
         ))}
       </div>
@@ -323,36 +323,36 @@ export default function HrmAttendancePage({ employees: propEmployees = [] }) {
           <div key={label} className={`${bg} rounded-xl p-3 flex flex-col gap-1`}>
             <Icon className={`w-4 h-4 ${color}`} />
             <div className={`text-xl font-bold ${color}`}>{value}</div>
-            <div className="text-xs text-gray-500 dark:text-gray-400">{label}</div>
+            <div className="text-xs text-slate-500 dark:text-slate-400">{label}</div>
           </div>
         ))}
       </div>
 
       <div className="flex flex-wrap gap-3 mb-4 items-center">
 
-        <div className="flex items-center gap-0.5 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-xl shadow-sm overflow-hidden">
+        <div className="flex items-center gap-0.5 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl shadow-sm overflow-hidden">
           <button
             onClick={() => setMonth(prevMonth(month))}
-            className="px-3 py-2 hover:bg-gray-100 dark:hover:bg-gray-700 transition-colors"
+            className="px-3 py-2 hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors"
           >
-            <ChevronLeft className="w-4 h-4 text-gray-500" />
+            <ChevronLeft className="w-4 h-4 text-slate-500" />
           </button>
-          <span className="px-4 py-2 text-sm font-semibold text-gray-800 dark:text-gray-100 min-w-40 text-center border-x border-gray-100 dark:border-gray-700">
+          <span className="px-4 py-2 text-sm font-semibold text-slate-800 dark:text-slate-100 min-w-40 text-center border-x border-slate-100 dark:border-slate-700">
             {monthLabel(month)}
           </span>
           <button
             onClick={() => setMonth(nextMonth(month))}
             disabled={isFuture}
-            className="px-3 py-2 hover:bg-gray-100 dark:hover:bg-gray-700 transition-colors disabled:opacity-30"
+            className="px-3 py-2 hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors disabled:opacity-30"
           >
-            <ChevronRight className="w-4 h-4 text-gray-500" />
+            <ChevronRight className="w-4 h-4 text-slate-500" />
           </button>
         </div>
 
         <select
           value={empFilter}
           onChange={e => setEmpFilter(e.target.value)}
-          className="px-3 py-2 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 shadow-sm"
+          className="px-3 py-2 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 shadow-sm"
         >
           <option value="">Барча ходимлар</option>
           {employees.map(e => (
@@ -364,7 +364,7 @@ export default function HrmAttendancePage({ employees: propEmployees = [] }) {
           <select
             value={statusFilter}
             onChange={e => setStatusFilter(e.target.value)}
-            className="px-3 py-2 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 shadow-sm"
+            className="px-3 py-2 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 shadow-sm"
           >
             <option value="">Барча ҳолатлар</option>
             {Object.entries(STATUS_LABELS).map(([v, l]) => (
@@ -373,17 +373,17 @@ export default function HrmAttendancePage({ employees: propEmployees = [] }) {
           </select>
         )}
 
-        <span className="text-sm text-gray-400 flex items-center gap-1.5">
+        <span className="text-sm text-slate-400 flex items-center gap-1.5">
           <Users className="w-3.5 h-3.5" /> {allRecords.length} та ёзув
         </span>
 
-        <div className="ml-auto flex items-center bg-gray-100 dark:bg-gray-700/60 rounded-xl p-1 gap-1">
+        <div className="ml-auto flex items-center bg-slate-100 dark:bg-slate-700/60 rounded-xl p-1 gap-1">
           <button
             onClick={() => setView('calendar')}
             className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-all
               ${view === 'calendar'
-                ? 'bg-white dark:bg-gray-800 text-blue-600 shadow-sm'
-                : 'text-gray-500 hover:text-gray-700 dark:hover:text-gray-300'}`}
+                ? 'bg-white dark:bg-slate-800 text-blue-600 shadow-sm'
+                : 'text-slate-500 hover:text-slate-700 dark:hover:text-slate-300'}`}
           >
             <LayoutGrid className="w-3.5 h-3.5" /> Календарь
           </button>
@@ -391,8 +391,8 @@ export default function HrmAttendancePage({ employees: propEmployees = [] }) {
             onClick={() => setView('table')}
             className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-all
               ${view === 'table'
-                ? 'bg-white dark:bg-gray-800 text-blue-600 shadow-sm'
-                : 'text-gray-500 hover:text-gray-700 dark:hover:text-gray-300'}`}
+                ? 'bg-white dark:bg-slate-800 text-blue-600 shadow-sm'
+                : 'text-slate-500 hover:text-slate-700 dark:hover:text-slate-300'}`}
           >
             <List className="w-3.5 h-3.5" /> Рўйхат
           </button>
@@ -426,42 +426,42 @@ export default function HrmAttendancePage({ employees: propEmployees = [] }) {
           description="Танланган ой учун давомат қўшинг"
         />
       ) : (
-        <div className="overflow-x-auto rounded-2xl border border-gray-200 dark:border-gray-700 shadow-sm">
+        <div className="overflow-x-auto rounded-2xl border border-slate-200 dark:border-slate-700 shadow-sm">
           <table className="w-full text-sm">
-            <thead className="bg-gray-50 dark:bg-gray-800/60">
+            <thead className="bg-slate-50 dark:bg-slate-800/60">
               <tr>
-                <th className="px-4 py-3 text-left font-medium text-gray-500">Ходим</th>
-                <th className="px-4 py-3 text-left font-medium text-gray-500">Сана</th>
-                <th className="px-4 py-3 text-center font-medium text-gray-500">Кириш</th>
-                <th className="px-4 py-3 text-center font-medium text-gray-500">Чиқиш</th>
-                <th className="px-4 py-3 text-center font-medium text-gray-500">Соат</th>
-                <th className="px-4 py-3 text-center font-medium text-gray-500">Қўшимча</th>
-                <th className="px-4 py-3 text-left font-medium text-gray-500">Ҳолат</th>
-                <th className="px-4 py-3 text-left font-medium text-gray-500 hidden md:table-cell">Изоҳ</th>
-                <th className="px-4 py-3 text-center font-medium text-gray-500">Амал</th>
+                <th className="px-4 py-3 text-left font-medium text-slate-500">Ходим</th>
+                <th className="px-4 py-3 text-left font-medium text-slate-500">Сана</th>
+                <th className="px-4 py-3 text-center font-medium text-slate-500">Кириш</th>
+                <th className="px-4 py-3 text-center font-medium text-slate-500">Чиқиш</th>
+                <th className="px-4 py-3 text-center font-medium text-slate-500">Соат</th>
+                <th className="px-4 py-3 text-center font-medium text-slate-500">Қўшимча</th>
+                <th className="px-4 py-3 text-left font-medium text-slate-500">Ҳолат</th>
+                <th className="px-4 py-3 text-left font-medium text-slate-500 hidden md:table-cell">Изоҳ</th>
+                <th className="px-4 py-3 text-center font-medium text-slate-500">Амал</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-gray-100 dark:divide-gray-800">
+            <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
               {records.map(r => {
                 const dateObj = new Date(r.date);
                 const dayLabel = `${dateObj.getDate()} ${MONTHS[dateObj.getMonth()]}`;
                 const dow = WEEK_DAYS[(dateObj.getDay() + 6) % 7];
                 return (
-                  <tr key={r._id} className="hover:bg-gray-50 dark:hover:bg-gray-800/30 transition-colors">
-                    <td className="px-4 py-3 font-medium text-gray-900 dark:text-gray-100">
+                  <tr key={r._id} className="hover:bg-slate-50 dark:hover:bg-slate-800/30 transition-colors">
+                    <td className="px-4 py-3 font-medium text-slate-900 dark:text-slate-100">
                       {r.employeeId?.lastName} {r.employeeId?.firstName}
                     </td>
                     <td className="px-4 py-3">
-                      <div className="text-sm text-gray-700 dark:text-gray-300">{dayLabel}</div>
-                      <div className="text-xs text-gray-400">{dow}</div>
+                      <div className="text-sm text-slate-700 dark:text-slate-300">{dayLabel}</div>
+                      <div className="text-xs text-slate-400">{dow}</div>
                     </td>
-                    <td className="px-4 py-3 text-center text-gray-600 dark:text-gray-400 font-mono text-sm">
+                    <td className="px-4 py-3 text-center text-slate-600 dark:text-slate-400 font-mono text-sm">
                       {formatTime(r.checkIn)}
                     </td>
-                    <td className="px-4 py-3 text-center text-gray-600 dark:text-gray-400 font-mono text-sm">
+                    <td className="px-4 py-3 text-center text-slate-600 dark:text-slate-400 font-mono text-sm">
                       {formatTime(r.checkOut)}
                     </td>
-                    <td className="px-4 py-3 text-center font-semibold text-gray-700 dark:text-gray-300">
+                    <td className="px-4 py-3 text-center font-semibold text-slate-700 dark:text-slate-300">
                       {r.hoursWorked || 0}
                     </td>
                     <td className="px-4 py-3 text-center text-orange-500 font-medium">
@@ -472,7 +472,7 @@ export default function HrmAttendancePage({ employees: propEmployees = [] }) {
                         {STATUS_LABELS[r.status] || r.status}
                       </Badge>
                     </td>
-                    <td className="px-4 py-3 text-gray-400 text-xs max-w-30 truncate hidden md:table-cell">
+                    <td className="px-4 py-3 text-slate-400 text-xs max-w-30 truncate hidden md:table-cell">
                       {r.note || '—'}
                     </td>
                     <td className="px-4 py-3">
@@ -507,12 +507,12 @@ export default function HrmAttendancePage({ employees: propEmployees = [] }) {
         <form onSubmit={handleSubmit(d => saveMut.mutate(d))} className="space-y-4">
           {!editingRecord && (
             <div>
-              <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
+              <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">
                 Ходим *
               </label>
               <select
                 {...register('employeeId', { required: true })}
-                className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-xl text-sm bg-white dark:bg-gray-800 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                className="w-full px-3 py-2 border border-slate-300 dark:border-slate-600 rounded-xl text-sm bg-white dark:bg-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500"
               >
                 <option value="">Танланг...</option>
                 {employees.map(e => (
@@ -524,22 +524,22 @@ export default function HrmAttendancePage({ employees: propEmployees = [] }) {
 
           <div className="grid grid-cols-2 gap-4">
             <div>
-              <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
+              <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">
                 Сана *
               </label>
               <input
                 {...register('date', { required: true })}
                 type="date"
-                className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-xl text-sm bg-white dark:bg-gray-800 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                className="w-full px-3 py-2 border border-slate-300 dark:border-slate-600 rounded-xl text-sm bg-white dark:bg-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500"
               />
             </div>
             <div>
-              <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
+              <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">
                 Ҳолат
               </label>
               <select
                 {...register('status')}
-                className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-xl text-sm bg-white dark:bg-gray-800 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                className="w-full px-3 py-2 border border-slate-300 dark:border-slate-600 rounded-xl text-sm bg-white dark:bg-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500"
               >
                 {Object.entries(STATUS_LABELS).map(([v, l]) => (
                   <option key={v} value={v}>{l}</option>
@@ -550,59 +550,59 @@ export default function HrmAttendancePage({ employees: propEmployees = [] }) {
 
           <div className="grid grid-cols-2 gap-4">
             <div>
-              <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
+              <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">
                 Кириш вақти
               </label>
               <input
                 {...register('checkIn')}
                 type="time"
-                className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-xl text-sm bg-white dark:bg-gray-800 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                className="w-full px-3 py-2 border border-slate-300 dark:border-slate-600 rounded-xl text-sm bg-white dark:bg-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500"
               />
             </div>
             <div>
-              <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
+              <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">
                 Чиқиш вақти
               </label>
               <input
                 {...register('checkOut')}
                 type="time"
-                className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-xl text-sm bg-white dark:bg-gray-800 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                className="w-full px-3 py-2 border border-slate-300 dark:border-slate-600 rounded-xl text-sm bg-white dark:bg-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500"
               />
             </div>
           </div>
 
           <div className="grid grid-cols-2 gap-4">
             <div>
-              <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
+              <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">
                 Ишлаган соатлар
               </label>
               <input
                 {...register('hoursWorked')}
                 type="number" min="0" max="24" step="0.5"
-                className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-xl text-sm bg-white dark:bg-gray-800 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                className="w-full px-3 py-2 border border-slate-300 dark:border-slate-600 rounded-xl text-sm bg-white dark:bg-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500"
               />
             </div>
             <div>
-              <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
+              <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">
                 Қўшимча иш (соат)
               </label>
               <input
                 {...register('overtime')}
                 type="number" min="0" step="0.5"
-                className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-xl text-sm bg-white dark:bg-gray-800 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                className="w-full px-3 py-2 border border-slate-300 dark:border-slate-600 rounded-xl text-sm bg-white dark:bg-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500"
               />
             </div>
           </div>
 
           <div>
-            <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
+            <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">
               Изоҳ
             </label>
             <input
               {...register('note')}
               type="text"
               placeholder="Ихтиёрий изоҳ..."
-              className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-xl text-sm bg-white dark:bg-gray-800 focus:outline-none focus:ring-2 focus:ring-blue-500"
+              className="w-full px-3 py-2 border border-slate-300 dark:border-slate-600 rounded-xl text-sm bg-white dark:bg-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500"
             />
           </div>
 
