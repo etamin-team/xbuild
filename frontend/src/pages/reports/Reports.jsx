@@ -3,7 +3,7 @@ import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContaine
 import { BarChart2, TrendingUp, Package, Users } from 'lucide-react';
 import api from '../../api';
 import { PageWrapper } from '../../components/layout/PageWrapper';
-import { LoadingOverlay } from '../../components/common/Spinner';
+import { PageSkeleton } from '../../components/common/Skeleton';
 import { formatCurrency, formatPercent } from '../../utils/format';
 
 const COLORS = ['#1B4FD8','#10B981','#F59E0B','#EF4444','#8B5CF6','#06B6D4'];
@@ -21,7 +21,7 @@ export default function Reports() {
     select: r => r.data,
   });
 
-  if (isLoading) return <PageWrapper title="Ҳисоботлар"><LoadingOverlay /></PageWrapper>;
+  if (isLoading) return <PageWrapper title="Ҳисоботлар"><PageSkeleton body="dashboard" stats={4} /></PageWrapper>;
 
   const aptStatusData = summary ? [
     { name: 'Бўш',     value: summary.apartments?.available || 0 },

@@ -9,7 +9,7 @@ import api from '../../api';
 import { Button } from '../../components/common/Button';
 import { StatusBadge } from '../../components/common/Badge';
 import { EmptyState } from '../../components/common/EmptyState';
-import { TableCardSkeleton } from '../../components/common/Skeleton';
+import { PageSkeleton } from '../../components/common/Skeleton';
 import { PageWrapper } from '../../components/layout/PageWrapper';
 import { formatCurrency } from '../../utils/format';
 import { useNotify } from '../../hooks/useNotify';
@@ -425,7 +425,7 @@ export default function HrmPayroll() {
         </div>
       )}
 
-      {isLoading ? <TableCardSkeleton rows={6} cols={6} /> : records.length === 0 ? (
+      {isLoading ? <PageSkeleton stats={4} filters body="table" rows={6} cols={8} /> : records.length === 0 ? (
         <EmptyState
           icon={Wallet}
           title="Маош маълумотлари йўқ"

@@ -11,7 +11,7 @@ import { Button } from '../../components/common/Button';
 import { Modal } from '../../components/common/Modal';
 import { StatusBadge } from '../../components/common/Badge';
 import { EmptyState } from '../../components/common/EmptyState';
-import { TableCardSkeleton } from '../../components/common/Skeleton';
+import { PageSkeleton } from '../../components/common/Skeleton';
 import { getInitials, formatDate } from '../../utils/format';
 import { useConfirm } from '../../hooks/useConfirm';
 import { useAuthStore } from '../../store/authStore';
@@ -200,7 +200,7 @@ export default function Ustas() {
         </div>
       )}
 
-      {isLoading ? <TableCardSkeleton rows={6} cols={6} /> : !(data || []).length ? (
+      {isLoading ? <PageSkeleton filters={false} body="table" rows={6} cols={7} /> : !(data || []).length ? (
         <EmptyState
           icon={HardHat}
           title="Усталар йўқ"

@@ -9,7 +9,7 @@ import api from '../../api';
 import { PageWrapper } from '../../components/layout/PageWrapper';
 import { Button } from '../../components/common/Button';
 import { Modal } from '../../components/common/Modal';
-import { LoadingOverlay } from '../../components/common/Spinner';
+import { PageSkeleton } from '../../components/common/Skeleton';
 import { EmptyState } from '../../components/common/EmptyState';
 import { QueryState } from '../../components/common/QueryState';
 import { formatCurrency, getInitials } from '../../utils/format';
@@ -353,7 +353,7 @@ export default function ClientsPage({ apiConfig }) {
       )}
 
       {viewMode === 'table' && !isSales && (
-        isLoading ? <LoadingOverlay />
+        isLoading ? <PageSkeleton filters body="grid" rows={6} gridCols={3} />
           : !clients?.length ? (
             <EmptyState icon={Users} title="Мижозлар топилмади" />
           ) : tableContent

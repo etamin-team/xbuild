@@ -12,7 +12,7 @@ import { Button } from '../../components/common/Button';
 import { Modal } from '../../components/common/Modal';
 import { StatusBadge } from '../../components/common/Badge';
 import { EmptyState } from '../../components/common/EmptyState';
-import { TableCardSkeleton } from '../../components/common/Skeleton';
+import { PageSkeleton } from '../../components/common/Skeleton';
 import { getInitials, roleConfig, formatDate } from '../../utils/format';
 import { useConfirm } from '../../hooks/useConfirm';
 
@@ -176,7 +176,7 @@ export default function Users() {
       actions={isAdmin && <Button icon={<Plus size={15} />} onClick={() => setShowCreate(true)}>Фойдаланувчи Қўшиш</Button>}
     >
       {isLoading ? (
-        <TableCardSkeleton rows={6} cols={6} />
+        <PageSkeleton filters={false} body="table" rows={6} cols={8} />
       ) : !(data || []).length ? (
         <EmptyState
           icon={UsersIcon}

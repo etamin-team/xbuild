@@ -12,7 +12,7 @@ import api from '../../api';
 import { PageWrapper } from '../../components/layout/PageWrapper';
 import { Button } from '../../components/common/Button';
 import { Modal } from '../../components/common/Modal';
-import { LoadingOverlay } from '../../components/common/Spinner';
+import { PageSkeleton } from '../../components/common/Skeleton';
 import { formatCurrency, formatDate } from '../../utils/format';
 
 const schema = z.object({
@@ -80,7 +80,7 @@ export function PromoCodesPage({ apiBase, queryKey }) {
       subtitle="Мижозлар учун чегирма промо-кодларини бошқаринг"
       actions={<Button icon={<Plus size={14} />} onClick={() => setShowCreate(true)}>Янги промо-код</Button>}
     >
-      {isLoading ? <LoadingOverlay /> : (
+      {isLoading ? <PageSkeleton filters={false} body="grid" rows={6} gridCols={3} /> : (
         <>
           {promos.length === 0 ? (
             <div className="card p-16 text-center">

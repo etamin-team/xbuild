@@ -5,7 +5,7 @@ import api from '../../api';
 import { PageWrapper } from '../../components/layout/PageWrapper';
 import { Button } from '../../components/common/Button';
 import { EmptyState } from '../../components/common/EmptyState';
-import { LoadingOverlay } from '../../components/common/Spinner';
+import { PageSkeleton } from '../../components/common/Skeleton';
 import { formatCurrency } from '../../utils/format';
 import { CadenceItemRow } from './components/CadenceItemRow';
 import { CadenceItemModal } from './components/CadenceItemModal';
@@ -279,7 +279,7 @@ export default function BuxgalteriyaCadence() {
       </div>
 
       {isLoading || isMutating ? (
-        <LoadingOverlay />
+        <PageSkeleton stats={3} filters body="table" rows={6} cols={6} />
       ) : (
         <div className="overflow-hidden rounded-2xl border border-slate-200">
           <div className="hidden grid-cols-12 gap-3 border-b border-slate-200 bg-slate-50 px-4 py-3 text-[11px] font-semibold uppercase tracking-wider text-slate-500 sm:grid">

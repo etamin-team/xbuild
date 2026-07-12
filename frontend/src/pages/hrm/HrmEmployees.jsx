@@ -27,7 +27,7 @@ import { Button } from '../../components/common/Button';
 import { Modal } from '../../components/common/Modal';
 import { Badge } from '../../components/common/Badge';
 import { EmptyState } from '../../components/common/EmptyState';
-import { TableCardSkeleton } from '../../components/common/Skeleton';
+import { PageSkeleton } from '../../components/common/Skeleton';
 import { PageWrapper } from '../../components/layout/PageWrapper';
 import { formatCurrency } from '../../utils/format';
 import { useNotify } from '../../hooks/useNotify';
@@ -251,7 +251,7 @@ export default function HrmEmployeesPage() {
         </select>
       </div>
 
-      {isLoading ? <TableCardSkeleton rows={6} cols={6} /> : employees.length === 0 ? (
+      {isLoading ? <PageSkeleton filters body="table" rows={6} cols={7} /> : employees.length === 0 ? (
         <EmptyState icon={User} title="Ходимлар йўқ" description="Юқоридаги «Ходим қўшиш» тугмаси орқали қўшинг" />
       ) : (
         <div className="overflow-x-auto rounded-xl border border-slate-200 dark:border-slate-700">

@@ -10,7 +10,7 @@ import api from '../../api';
 import { PageWrapper } from '../../components/layout/PageWrapper';
 import { Modal } from '../../components/common/Modal';
 import { Button } from '../../components/common/Button';
-import { TableCardSkeleton } from '../../components/common/Skeleton';
+import { PageSkeleton } from '../../components/common/Skeleton';
 import { EmptyState } from '../../components/common/EmptyState';
 import { cn } from '../../utils/cn';
 import { formatDateTime, formatDate } from '../../utils/format';
@@ -171,7 +171,7 @@ export default function CustodyOperationsPage() {
 
       {/* Table */}
       {isLoading ? (
-        <TableCardSkeleton rows={6} cols={6} />
+        <PageSkeleton stats={4} filters body="table" rows={6} cols={6} />
       ) : items.length === 0 ? (
         <EmptyState
           icon={Inbox}

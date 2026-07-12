@@ -4,7 +4,7 @@ import { Package, ScanLine, Inbox, User, Calendar } from 'lucide-react';
 import api from '../../api';
 import { PageWrapper } from '../../components/layout/PageWrapper';
 import { Button } from '../../components/common/Button';
-import { LoadingOverlay } from '../../components/common/Spinner';
+import { PageSkeleton } from '../../components/common/Skeleton';
 import { EmptyState } from '../../components/common/EmptyState';
 import { formatDateTime } from '../../utils/format';
 
@@ -42,7 +42,7 @@ export default function UstaMaterials() {
       </div>
 
       {isLoading ? (
-        <LoadingOverlay />
+        <PageSkeleton stats={1} filters={false} body="list" rows={5} />
       ) : records.length === 0 ? (
         <EmptyState
           icon={Inbox}

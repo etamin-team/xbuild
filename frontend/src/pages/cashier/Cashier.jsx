@@ -7,6 +7,7 @@ import {
 } from 'lucide-react';
 import api from '../../api';
 import { PageWrapper } from '../../components/layout/PageWrapper';
+import { PageSkeleton } from '../../components/common/Skeleton';
 import { LoadingOverlay } from '../../components/common/Spinner';
 import { formatCurrency, formatDate } from '../../utils/format';
 
@@ -751,7 +752,7 @@ export default function Cashier() {
     qc.invalidateQueries({ queryKey: ['cash-summary'] });
   };
 
-  if (regLoading) return <PageWrapper title="Касса"><LoadingOverlay /></PageWrapper>;
+  if (regLoading) return <PageWrapper title="Касса"><PageSkeleton stats={4} filters body="table" rows={8} cols={6} /></PageWrapper>;
 
   if (registers.length === 0) return (
     <PageWrapper title="Касса" subtitle="Молиявий операциялар бошқаруви">

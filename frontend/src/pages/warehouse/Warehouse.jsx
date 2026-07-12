@@ -10,7 +10,7 @@ import { PageWrapper } from '../../components/layout/PageWrapper';
 import { Button } from '../../components/common/Button';
 import { Modal } from '../../components/common/Modal';
 import { Combobox } from '../../components/common/Combobox';
-import { TableCardSkeleton } from '../../components/common/Skeleton';
+import { PageSkeleton, TableCardSkeleton } from '../../components/common/Skeleton';
 import { EmptyState } from '../../components/common/EmptyState';
 import { formatCurrency, formatDateTime, formatNumber } from '../../utils/format';
 import { useNotify } from '../../hooks/useNotify';
@@ -346,7 +346,7 @@ export default function Warehouse() {
         </div>
       ) : null}
     >
-      {warehousesLoading ? <TableCardSkeleton rows={6} cols={6} /> : (
+      {warehousesLoading ? <PageSkeleton filters={false} body="split" /> : (
         <div className="grid grid-cols-1 xl:grid-cols-[320px_minmax(0,1fr)] gap-5">
           <div className="space-y-3">
             {!warehouses?.length ? (

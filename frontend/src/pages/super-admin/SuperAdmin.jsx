@@ -14,6 +14,7 @@ import api from '../../api';
 import { PageWrapper } from '../../components/layout/PageWrapper';
 import { Button } from '../../components/common/Button';
 import { Modal } from '../../components/common/Modal';
+import { PageSkeleton } from '../../components/common/Skeleton';
 import { LoadingOverlay } from '../../components/common/Spinner';
 import { formatCurrency, getInitials, formatDate } from '../../utils/format';
 
@@ -301,7 +302,7 @@ function StatsTab() {
     select: r => r.data,
   });
 
-  if (isLoading) return <LoadingOverlay />;
+  if (isLoading) return <PageSkeleton body="dashboard" stats={8} />;
 
   const t = stats?.totals || {};
 
@@ -475,7 +476,7 @@ function AdminsTab() {
         <Button icon={<Plus size={14} />} onClick={() => setShowCreate(true)}>Янги админ</Button>
       </div>
 
-      {isLoading ? <LoadingOverlay /> : (
+      {isLoading ? <PageSkeleton filters body="table" rows={6} cols={8} /> : (
         <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
           <div className="overflow-x-auto">
             <table className="w-full min-w-240 text-sm">
@@ -887,7 +888,7 @@ function PromoTab() {
         <Button icon={<Plus size={14} />} onClick={() => setShowCreate(true)}>Янги промо-код</Button>
       </div>
 
-      {isLoading ? <LoadingOverlay /> : (
+      {isLoading ? <PageSkeleton filters body="table" rows={6} cols={8} /> : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
           {promos.map(p => {
             const expired = p.validUntil && new Date(p.validUntil) < new Date();

@@ -6,7 +6,7 @@ import api from '../../api';
 import { PageWrapper } from '../../components/layout/PageWrapper';
 import { Button } from '../../components/common/Button';
 import { Modal } from '../../components/common/Modal';
-import { TableCardSkeleton } from '../../components/common/Skeleton';
+import { PageSkeleton, TableCardSkeleton } from '../../components/common/Skeleton';
 import { EmptyState } from '../../components/common/EmptyState';
 import { formatDate, formatCurrency, formatNumber } from '../../utils/format';
 import { useNotify } from '../../hooks/useNotify';
@@ -140,7 +140,7 @@ export default function Inventory() {
       subtitle="Омбордаги фактик қолдиқларни текшириш"
       actions={canManage ? <Button icon={<Plus size={15} />} onClick={() => setShowCreateModal(true)}>Яратиш</Button> : null}
     >
-      {isLoading ? <TableCardSkeleton rows={6} cols={6} /> : !data?.length ? (
+      {isLoading ? <PageSkeleton filters={false} body="expandable" rows={6} /> : !data?.length ? (
         <EmptyState
           icon={ClipboardCheck}
           title="Инвентаризациялар топилмади"

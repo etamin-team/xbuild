@@ -7,7 +7,7 @@ import { Button } from '../../components/common/Button';
 import { Modal } from '../../components/common/Modal';
 import { StatusBadge } from '../../components/common/Badge';
 import { EmptyState } from '../../components/common/EmptyState';
-import { TableCardSkeleton } from '../../components/common/Skeleton';
+import { PageSkeleton } from '../../components/common/Skeleton';
 import { formatDate } from '../../utils/format';
 import { useNotify } from '../../hooks/useNotify';
 import { useConfirm } from '../../hooks/useConfirm';
@@ -75,7 +75,7 @@ export default function HrmDocuments({ employees = [] }) {
         <Button onClick={openCreate} size="sm" icon={Plus}>Ҳужжат қўшиш</Button>
       </div>
 
-      {isLoading ? <TableCardSkeleton rows={6} cols={6} /> : docs.length === 0 ? (
+      {isLoading ? <PageSkeleton filters body="grid" rows={6} gridCols={3} /> : docs.length === 0 ? (
         <EmptyState
           icon={FileText}
           title="Ҳужжатлар йўқ"

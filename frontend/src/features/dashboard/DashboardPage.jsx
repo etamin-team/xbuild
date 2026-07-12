@@ -10,7 +10,7 @@ import {
 import api from '../../api';
 import { PageWrapper } from '../../components/layout/PageWrapper';
 import { KpiCard } from '../../components/common/KpiCard';
-import { LoadingOverlay } from '../../components/common/Spinner';
+import { PageSkeleton } from '../../components/common/Skeleton';
 import { StatusBadge } from '../../components/common/Badge';
 import { formatCurrency, formatPercent, formatDate } from '../../utils/format';
 import { CompactAmount } from '../../components/common/CompactAmount';
@@ -48,7 +48,7 @@ export default function DashboardPage({ apiConfig, actions, apartmentStatsFooter
     select: r => r.data,
   });
 
-  if (isLoading) return <PageWrapper title="Бош саҳифа"><LoadingOverlay /></PageWrapper>;
+  if (isLoading) return <PageWrapper title="Бош саҳифа"><PageSkeleton body="dashboard" stats={6} /></PageWrapper>;
 
   const kpis = [
     { title: 'Актив Объектлар', value: fin?.activeProjects ?? 0,   icon: Building2,    iconBg: 'bg-blue-50',    iconColor: 'text-blue-600',    trend: 2 },

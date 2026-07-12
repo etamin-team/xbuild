@@ -7,7 +7,7 @@ import { Button } from '../../components/common/Button';
 import { Modal } from '../../components/common/Modal';
 import { StatusBadge } from '../../components/common/Badge';
 import { EmptyState } from '../../components/common/EmptyState';
-import { CardGridSkeleton } from '../../components/common/Skeleton';
+import { PageSkeleton } from '../../components/common/Skeleton';
 import { formatCurrency, formatDate } from '../../utils/format';
 import { useNotify } from '../../hooks/useNotify';
 import { useConfirm } from '../../hooks/useConfirm';
@@ -125,7 +125,7 @@ export default function HrmRecruitment({ departments = [] }) {
       </div>
 
       {view === 'vacancies' && (
-        vacLoading ? <CardGridSkeleton count={6} /> : vacancies.length === 0 ? (
+        vacLoading ? <PageSkeleton filters body="grid" rows={6} gridCols={3} /> : vacancies.length === 0 ? (
           <EmptyState
             icon={Briefcase}
             title="Вакансиялар йўқ"
@@ -167,7 +167,7 @@ export default function HrmRecruitment({ departments = [] }) {
       )}
 
       {view === 'pipeline' && (
-        candLoading ? <CardGridSkeleton count={6} /> : (
+        candLoading ? <PageSkeleton filters={false} body="grid" rows={6} gridCols={4} /> : (
           <div className="overflow-x-auto pb-4">
             <div className="flex gap-4 min-w-max">
               {STAGES.map(stage => {

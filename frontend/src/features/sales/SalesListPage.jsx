@@ -10,7 +10,7 @@ import api from '../../api';
 import { PageWrapper } from '../../components/layout/PageWrapper';
 import { Button } from '../../components/common/Button';
 import { Modal } from '../../components/common/Modal';
-import { LoadingOverlay } from '../../components/common/Spinner';
+import { PageSkeleton } from '../../components/common/Skeleton';
 import { EmptyState } from '../../components/common/EmptyState';
 import { formatCurrency, formatDate } from '../../utils/format';
 import { SumInput } from '../../components/common/SumInput';
@@ -367,7 +367,7 @@ export default function SalesListPage({ apiConfig }) {
         </div>
       </div>
 
-      {isLoading ? <LoadingOverlay /> : !filteredSales?.length ? (
+      {isLoading ? <PageSkeleton filters body="table" rows={8} cols={8} /> : !filteredSales?.length ? (
         <EmptyState
           icon={ShoppingCart}
           title={search ? `"${search}" бўйича сотувлар топилмади` : hasActiveFilters ? 'Фильтр бўйича сотувлар топилмади' : 'Сотувлар топилмади'}

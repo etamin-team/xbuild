@@ -4,7 +4,7 @@ import api from '../../api';
 import { PageWrapper } from '../../components/layout/PageWrapper';
 import { Button } from '../../components/common/Button';
 import { EmptyState } from '../../components/common/EmptyState';
-import { ListSkeleton } from '../../components/common/Skeleton';
+import { PageSkeleton } from '../../components/common/Skeleton';
 import { formatDateTime } from '../../utils/format';
 import { useNotify } from '../../hooks/useNotify';
 import { useAuthStore } from '../../store/authStore';
@@ -60,7 +60,7 @@ export default function Notifications() {
       ) : null}
     >
       {isLoading ? (
-        <ListSkeleton rows={6} />
+        <PageSkeleton filters={false} body="list" rows={6} />
       ) : !data?.length ? (
         <EmptyState
           icon={Bell}

@@ -7,7 +7,7 @@ import api from '../../api';
 import { PageWrapper } from '../../components/layout/PageWrapper';
 import { Button } from '../../components/common/Button';
 import { EmptyState } from '../../components/common/EmptyState';
-import { LoadingOverlay } from '../../components/common/Spinner';
+import { PageSkeleton } from '../../components/common/Skeleton';
 import { useNotify } from '../../hooks/useNotify';
 import { NewInvoiceModal } from './components/NewInvoiceModal';
 import { formatCurrency, formatDate, formatNumber } from '../../utils/format';
@@ -478,7 +478,7 @@ export default function BuxgalteriyaInvoices() {
       </div>
 
       {isLoading ? (
-        <LoadingOverlay />
+        <PageSkeleton stats={4} filters body="list" rows={6} />
       ) : filteredInvoices.length === 0 ? (
         <EmptyState
           icon={FileText}

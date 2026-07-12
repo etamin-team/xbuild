@@ -7,7 +7,7 @@ import { PageWrapper } from '../../components/layout/PageWrapper';
 import { Button } from '../../components/common/Button';
 import { Modal } from '../../components/common/Modal';
 import { EmptyState } from '../../components/common/EmptyState';
-import { CardGridSkeleton } from '../../components/common/Skeleton';
+import { PageSkeleton } from '../../components/common/Skeleton';
 import { useNotify } from '../../hooks/useNotify';
 
 const PRESET_COLORS = [
@@ -73,7 +73,7 @@ export default function HrmSaleCategories() {
       actions={<Button icon={<Plus size={14} />} onClick={openCreate}>Категория қўшиш</Button>}
     >
       {isLoading ? (
-        <CardGridSkeleton count={6} />
+        <PageSkeleton filters={false} body="grid" rows={6} gridCols={3} />
       ) : categories.length === 0 ? (
         <EmptyState
           icon={Tag}

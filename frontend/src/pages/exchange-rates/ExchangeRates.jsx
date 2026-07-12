@@ -6,7 +6,7 @@ import {
 } from 'lucide-react';
 import api from '../../api';
 import { PageWrapper } from '../../components/layout/PageWrapper';
-import { LoadingOverlay } from '../../components/common/Spinner';
+import { PageSkeleton } from '../../components/common/Skeleton';
 import { formatDateTime } from '../../utils/format';
 
 function fmtDate(d) {
@@ -355,7 +355,7 @@ export default function ExchangeRates() {
         </div>
 
         {isLoading ? (
-          <div className="flex justify-center py-12"><LoadingOverlay /></div>
+          <PageSkeleton stats={2} filters={false} body="table" rows={6} cols={7} />
         ) : rates.length === 0 ? (
           <div className="text-center py-16 text-slate-400">
             <DollarSign size={40} className="mx-auto mb-3 opacity-30" />

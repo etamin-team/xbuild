@@ -11,7 +11,7 @@ import {
 } from 'lucide-react';
 import api from '../../api';
 import { PageWrapper }    from '../../components/layout/PageWrapper';
-import { ListSkeleton } from '../../components/common/Skeleton';
+import { PageSkeleton } from '../../components/common/Skeleton';
 import { Button }         from '../../components/common/Button';
 import { Modal }          from '../../components/common/Modal';
 import { EmptyState }     from '../../components/common/EmptyState';
@@ -1009,7 +1009,7 @@ export default function Stages() {
         )}
       </div>
 
-      {isLoading ? <ListSkeleton rows={6} /> : !groupedStages.length ? (
+      {isLoading ? <PageSkeleton filters body="split" /> : !groupedStages.length ? (
         <EmptyState
           icon={Layers}
           title="Босқичлар топилмади"

@@ -6,7 +6,7 @@ import api from '../../api';
 import { Button } from '../../components/common/Button';
 import { Modal } from '../../components/common/Modal';
 import { EmptyState } from '../../components/common/EmptyState';
-import { CardGridSkeleton } from '../../components/common/Skeleton';
+import { PageSkeleton } from '../../components/common/Skeleton';
 import { PageWrapper } from '../../components/layout/PageWrapper';
 import { useNotify } from '../../hooks/useNotify';
 import { useConfirm } from '../../hooks/useConfirm';
@@ -47,7 +47,7 @@ export default function HrmDepartmentsPage() {
 
   return (
     <PageWrapper title="Бўлимлар" actions={<Button icon={<Plus size={15} />} onClick={openCreate}>Бўлим қўшиш</Button>}>
-      {isLoading ? <CardGridSkeleton count={6} /> : departments.length === 0 ? (
+      {isLoading ? <PageSkeleton filters={false} body="grid" rows={6} gridCols={3} /> : departments.length === 0 ? (
         <EmptyState
           icon={Building2}
           title="Бўлимлар йўқ"

@@ -8,7 +8,7 @@ import api from '../../api';
 import { PageWrapper } from '../../components/layout/PageWrapper';
 import { Button } from '../../components/common/Button';
 import { Modal } from '../../components/common/Modal';
-import { TableCardSkeleton } from '../../components/common/Skeleton';
+import { PageSkeleton } from '../../components/common/Skeleton';
 import { EmptyState } from '../../components/common/EmptyState';
 import { formatCurrency, formatDate } from '../../utils/format';
 import { useNotify } from '../../hooks/useNotify';
@@ -114,7 +114,7 @@ export default function Equipment() {
         </div>
       )}
 
-      {isLoading ? <TableCardSkeleton rows={6} cols={6} /> : !data?.length ? (
+      {isLoading ? <PageSkeleton stats={4} filters={false} body="table" rows={6} cols={8} /> : !data?.length ? (
         <EmptyState
           icon={Truck}
           title="Авто техника йўқ"

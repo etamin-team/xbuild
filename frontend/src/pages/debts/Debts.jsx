@@ -8,7 +8,7 @@ import {
 import api from '../../api';
 import { PageWrapper } from '../../components/layout/PageWrapper';
 import { EmptyState } from '../../components/common/EmptyState';
-import { ListSkeleton } from '../../components/common/Skeleton';
+import { PageSkeleton, ListSkeleton } from '../../components/common/Skeleton';
 import { formatCurrency, formatDate, formatPercent } from '../../utils/format';
 
 const STATUS = {
@@ -538,7 +538,7 @@ export default function Debts() {
           )}
 
           {isLoading ? (
-            <div className="p-4"><ListSkeleton rows={5} /></div>
+            <div className="p-4"><PageSkeleton stats={0} filters={false} body="list" rows={5} /></div>
           ) : debtors.length === 0 ? (
             <div className="p-4">
               <EmptyState

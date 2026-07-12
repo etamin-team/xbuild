@@ -1,12 +1,10 @@
 import { EmptyState } from './EmptyState';
 import { ErrorState } from './ErrorState';
-import { TableCardSkeleton, ListSkeleton, CardGridSkeleton } from './Skeleton';
+import { PageSkeleton } from './Skeleton';
 
 /**
  * Canonical loading / error / empty handling for list pages.
- * Prefer this over ad-hoc LoadingOverlay + custom empty markup.
- *
- * skeleton: 'table' | 'list' | 'grid'
+ * skeleton / body: table | list | grid | expandable | split | calendar | dashboard
  */
 export function QueryState({
   isLoading,
@@ -19,13 +17,25 @@ export function QueryState({
   emptyAction,
   onRetry,
   skeleton = 'table',
+  body,
+  stats = 0,
+  filters = false,
   skeletonRows = 6,
+  cols = 6,
+  gridCols = 3,
   children,
 }) {
   if (isLoading) {
-    if (skeleton === 'list') return <ListSkeleton rows={skeletonRows} />;
-    if (skeleton === 'grid') return <CardGridSkeleton count={skeletonRows} />;
-    return <TableCardSkeleton rows={skeletonRows} cols={6} />;
+    return (
+      <PageSkeleton
+        body={body || skeleton}
+        stats={stats}
+        filters={filters}
+        rows={skeletonRows}
+        cols={cols}
+        gridCols={gridCols}
+      />
+    );
   }
 
   if (isError) {

@@ -7,7 +7,7 @@ import { PageWrapper } from '../../components/layout/PageWrapper';
 import { Button } from '../../components/common/Button';
 import { Modal } from '../../components/common/Modal';
 import { StatusBadge } from '../../components/common/Badge';
-import { LoadingOverlay } from '../../components/common/Spinner';
+import { PageSkeleton } from '../../components/common/Skeleton';
 import { EmptyState } from '../../components/common/EmptyState';
 import { ModuleBadges } from '../../components/common/ModuleBadges';
 import { formatDate } from '../../utils/format';
@@ -224,7 +224,7 @@ export default function Tenants() {
         <input value={search} onChange={e => setSearch(e.target.value)} placeholder="Номи ёки email..." className="input max-w-xs" autoComplete="off" />
       </div>
 
-      {isLoading ? <LoadingOverlay /> : !data?.length ? (
+      {isLoading ? <PageSkeleton filters body="table" rows={6} cols={8} /> : !data?.length ? (
         <EmptyState icon={Globe} title="Компаниялар топилмади" />
       ) : (
         <div className="flex gap-4">

@@ -3,7 +3,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { Plus, Search, Wallet, X } from 'lucide-react';
 import api from '../../api';
 import { PageWrapper } from '../../components/layout/PageWrapper';
-import { LoadingOverlay } from '../../components/common/Spinner';
+import { PageSkeleton } from '../../components/common/Skeleton';
 import { Button } from '../../components/common/Button';
 import { EmptyState } from '../../components/common/EmptyState';
 import { useNotify } from '../../hooks/useNotify';
@@ -221,7 +221,7 @@ export default function BuxgalteriyaPayroll() {
       />
 
       {isLoading || empLoading ? (
-        <LoadingOverlay />
+        <PageSkeleton stats={3} filters body="table" rows={6} cols={7} />
       ) : (
         <div className="overflow-hidden rounded-2xl border border-slate-200">
           <div className="overflow-x-auto">

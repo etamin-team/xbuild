@@ -5,7 +5,7 @@ import api from '../../api';
 import { PageWrapper } from '../../components/layout/PageWrapper';
 import { Button } from '../../components/common/Button';
 import { EmptyState } from '../../components/common/EmptyState';
-import { ListSkeleton } from '../../components/common/Skeleton';
+import { PageSkeleton } from '../../components/common/Skeleton';
 import { formatDateTime } from '../../utils/format';
 import { formatEquipmentType, EQUIPMENT_CATEGORIES } from '../../constants/equipment';
 
@@ -50,7 +50,7 @@ export default function UstaEquipment() {
       )}
 
       {isLoading ? (
-        <ListSkeleton rows={5} />
+        <PageSkeleton stats={1} filters={false} body="list" rows={5} />
       ) : records.length === 0 ? (
         <EmptyState
           icon={Inbox}

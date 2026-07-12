@@ -4,7 +4,7 @@ import { DollarSign, TrendingUp, TrendingDown, Activity, AlertCircle } from 'luc
 import api from '../../api';
 import { PageWrapper } from '../../components/layout/PageWrapper';
 import { KpiCard } from '../../components/common/KpiCard';
-import { LoadingOverlay } from '../../components/common/Spinner';
+import { PageSkeleton } from '../../components/common/Skeleton';
 import { formatCurrency, formatPercent } from '../../utils/format';
 
 export default function Finance() {
@@ -26,7 +26,7 @@ export default function Finance() {
     select: r => r.data,
   });
 
-  if (isLoading) return <PageWrapper title="Молия"><LoadingOverlay /></PageWrapper>;
+  if (isLoading) return <PageWrapper title="Молия"><PageSkeleton body="dashboard" stats={8} /></PageWrapper>;
 
   const kpis = [
     { title: 'Режа Бюджет',    value: formatCurrency(fin?.totalBudgetPlanned), icon: DollarSign, iconBg: 'bg-slate-50',   iconColor: 'text-slate-600' },

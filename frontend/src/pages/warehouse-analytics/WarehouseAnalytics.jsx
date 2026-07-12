@@ -7,7 +7,7 @@ import {
 import { TrendingUp, TrendingDown, AlertTriangle, Package, Warehouse, BarChart3, Zap } from 'lucide-react';
 import api from '../../api';
 import { PageWrapper } from '../../components/layout/PageWrapper';
-import { LoadingOverlay } from '../../components/common/Spinner';
+import { PageSkeleton, TableCardSkeleton } from '../../components/common/Skeleton';
 import { formatCurrency, formatNumber, formatDate } from '../../utils/format';
 
 const COLORS = ['#3b82f6', '#10b981', '#f59e0b', '#ef4444', '#8b5cf6', '#06b6d4', '#f97316', '#84cc16'];
@@ -89,7 +89,7 @@ export default function WarehouseAnalytics() {
       title="Омбор аналитикаси"
       subtitle="Қолдиқлар, ҳаракатлар, сарф ва нарх динамикаси"
     >
-      {dashLoading ? <LoadingOverlay /> : (
+      {dashLoading ? <PageSkeleton body="dashboard" stats={4} /> : (
         <>
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
             <KpiCard label="Омбор қиймати" value={formatCurrency(summary.totalValue)} icon={BarChart3} tone="blue" />
@@ -174,7 +174,7 @@ export default function WarehouseAnalytics() {
       <div className="card p-5 mb-5">
         <h3 className="text-sm font-semibold text-slate-800 mb-1">Минимумдан паст материаллар</h3>
         <p className="text-xs text-slate-400 mb-4">Зудлик билан тўлдириш талаб этилади</p>
-        {lowLoading ? <LoadingOverlay /> : !lowStock?.length ? (
+        {lowLoading ? <TableCardSkeleton rows={5} cols={5} /> : !lowStock?.length ? (
           <p className="text-sm text-emerald-600 flex items-center gap-2">
             <span className="w-2 h-2 rounded-full bg-emerald-500 inline-block" />
             Барча материаллар минимал қолдиқдан юқори
@@ -227,7 +227,7 @@ export default function WarehouseAnalytics() {
             <option value={90}>90 кун</option>
           </select>
         </div>
-        {consLoading ? <LoadingOverlay /> : !consumption?.items?.length ? (
+        {consLoading ? <TableCardSkeleton rows={5} cols={5} /> : !consumption?.items?.length ? (
           <p className="text-sm text-slate-400">Давр учун сарф маълумоти йўқ</p>
         ) : (
           <>
@@ -302,7 +302,7 @@ export default function WarehouseAnalytics() {
         </select>
 
         {selectedMaterial && (
-          priceLoading ? <LoadingOverlay /> : priceHistory ? (
+          priceLoading ? <TableCardSkeleton rows={4} cols={4} /> : priceHistory ? (
             <>
               {priceHistory.priceAlert && (
                 <div className="flex items-start gap-3 p-3 bg-amber-50 border border-amber-200 rounded-xl mb-4 text-sm text-amber-800">

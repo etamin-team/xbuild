@@ -7,7 +7,7 @@ import { Button } from '../../components/common/Button';
 import { Modal } from '../../components/common/Modal';
 import { StatusBadge } from '../../components/common/Badge';
 import { EmptyState } from '../../components/common/EmptyState';
-import { TableCardSkeleton } from '../../components/common/Skeleton';
+import { PageSkeleton } from '../../components/common/Skeleton';
 import { useNotify } from '../../hooks/useNotify';
 import { useConfirm } from '../../hooks/useConfirm';
 import { useAuthStore } from '../../store/authStore';
@@ -255,7 +255,7 @@ export default function HrmPerformanceReview({ employees = [] }) {
         )}
       </div>
 
-      {isLoading ? <TableCardSkeleton rows={6} cols={6} /> : reviews.length === 0 ? (
+      {isLoading ? <PageSkeleton stats={3} filters body="list" rows={5} /> : reviews.length === 0 ? (
         <EmptyState
           icon={Target}
           title="KPI баҳолари йўқ"

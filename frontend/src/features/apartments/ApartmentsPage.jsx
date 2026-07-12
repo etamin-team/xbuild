@@ -15,7 +15,7 @@ import { ApartmentsApiContext, useApartmentsApi } from './apiConfig';
 import { useAuthStore } from '../../store/authStore';
 import { useSalesAptFilterStore } from '../../store/uiStore';
 import { PageWrapper } from '../../components/layout/PageWrapper';
-import { LoadingOverlay } from '../../components/common/Spinner';
+import { PageSkeleton } from '../../components/common/Skeleton';
 import { StatusBadge } from '../../components/common/Badge';
 import { formatCurrency, formatDate } from '../../utils/format';
 import { SumInput } from '../../components/common/SumInput';
@@ -484,7 +484,7 @@ export default function ApartmentsPage({ apiConfig }) {
           <p className="text-slate-500 font-semibold text-base">Объект танланг</p>
           <p className="text-xs text-slate-400 mt-1">Юқоридаги рўйхатдан объектни танланг — квартиралар кўрсатилади</p>
         </div>
-      ) : isLoading ? <LoadingOverlay /> : !mergedApts.length ? (
+      ) : isLoading ? <PageSkeleton filters body="grid" rows={8} gridCols={4} /> : !mergedApts.length ? (
         <div className="card p-12 text-center">
           <Building2 size={40} className="mx-auto text-slate-300 mb-3" />
           <p className="text-slate-500 font-medium">Квартиралар топилмади</p>

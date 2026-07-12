@@ -9,7 +9,7 @@ import { TYPE_CONFIG, STATUS_TABS } from './constants';
 import { TaskModal } from './components/TaskModal';
 import { TaskCard } from './components/TaskCard';
 import { PageWrapper } from '../../components/layout/PageWrapper';
-import { LoadingOverlay } from '../../components/common/Spinner';
+import { PageSkeleton } from '../../components/common/Skeleton';
 
 export default function CrmTasksPage({ apiConfig = CRM_TASKS_CONFIG }) {
   const { clientsApi, tasksApi, queryKey } = apiConfig;
@@ -146,7 +146,7 @@ export default function CrmTasksPage({ apiConfig = CRM_TASKS_CONFIG }) {
       </div>
 
       {isLoading ? (
-        <div className="flex justify-center py-20"><LoadingOverlay /></div>
+        <PageSkeleton filters body="grid" rows={8} gridCols={4} />
       ) : tasks.length === 0 ? (
         <div className="flex flex-col items-center justify-center py-24 text-center">
           <div className="w-16 h-16 rounded-3xl bg-slate-100 flex items-center justify-center mb-4">

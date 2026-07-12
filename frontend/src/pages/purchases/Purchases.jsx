@@ -11,7 +11,7 @@ import api from '../../api';
 import { PageWrapper } from '../../components/layout/PageWrapper';
 import { Button } from '../../components/common/Button';
 import { Modal } from '../../components/common/Modal';
-import { TableCardSkeleton } from '../../components/common/Skeleton';
+import { PageSkeleton } from '../../components/common/Skeleton';
 import { EmptyState } from '../../components/common/EmptyState';
 import { formatDate, formatCurrency } from '../../utils/format';
 import { useNotify } from '../../hooks/useNotify';
@@ -231,7 +231,7 @@ export default function Purchases() {
         </select>
       </div>
 
-      {isLoading ? <TableCardSkeleton rows={6} cols={6} /> : !data?.length ? (
+      {isLoading ? <PageSkeleton filters body="expandable" rows={6} /> : !data?.length ? (
         <EmptyState
           icon={FileText}
           title="Ҳужжатлар топилмади"

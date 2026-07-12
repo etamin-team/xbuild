@@ -10,7 +10,7 @@ import {
 } from 'lucide-react';
 import api from '../../api';
 import { PageWrapper } from '../../components/layout/PageWrapper';
-import { StatCardsSkeleton, ListSkeleton } from '../../components/common/Skeleton';
+import { PageSkeleton } from '../../components/common/Skeleton';
 import { EmptyState } from '../../components/common/EmptyState';
 import { Button } from '../../components/common/Button';
 import { getInitials, formatDate, formatDateTime } from '../../utils/format';
@@ -251,10 +251,11 @@ export default function UstaActivity() {
         </div>
       }
     >
-      {/* Global KPIs */}
+      {/* Global KPIs + list */}
       {isLoading ? (
-        <StatCardsSkeleton count={5} cols={5} className="mb-5" />
+        <PageSkeleton stats={5} filters body="list" rows={5} />
       ) : (
+        <>
         <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 mb-5">
           <KpiBox icon={HardHat}     label="Жами уста"             value={globalKpis.totalUstas}         tone="slate" />
           <KpiBox icon={Package}     label="Фаол назорат"         value={globalKpis.totalActive}        tone="amber" />
@@ -262,7 +263,6 @@ export default function UstaActivity() {
           <KpiBox icon={Undo2}       label="Қайтарилган 30 кун"  value={globalKpis.returnedThisMonth}    tone="blue" />
           <KpiBox icon={AlertCircle} label="3 кундан эски фаол"  value={globalKpis.stuck}               tone="red" />
         </div>
-      )}
 
       {/* Filters */}
       <div className="card p-3 mb-4 space-y-2.5">
@@ -313,7 +313,7 @@ export default function UstaActivity() {
         </div>
       </div>
 
-      {isLoading ? <ListSkeleton rows={5} /> : searchedSummaries.length === 0 ? (
+      {searchedSummaries.length === 0 ? (
         <EmptyState
           icon={Inbox}
           title="Ҳеч қандай фаолият топилмади"
@@ -331,6 +331,8 @@ export default function UstaActivity() {
             />
           ))}
         </div>
+      )}
+        </>
       )}
     </PageWrapper>
   );

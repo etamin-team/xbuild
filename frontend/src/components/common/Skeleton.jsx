@@ -33,14 +33,27 @@ export function SkeletonText({ lines = 3, className }) {
   );
 }
 
+export function FilterBarSkeleton({ count = 3, className }) {
+  const widths = ['min-w-[180px] flex-1', 'w-40', 'w-36', 'w-28', 'w-32'];
+  return (
+    <div className={cn('flex flex-wrap gap-2.5', className)}>
+      {Array.from({ length: count }).map((_, i) => (
+        <Skeleton key={i} className={cn('h-10', widths[i % widths.length])} rounded="rounded-lg" />
+      ))}
+    </div>
+  );
+}
+
 /** Row of KPI / stat cards. */
-export function StatCardsSkeleton({ count = 4, cols = 4, className }) {
+export function StatCardsSkeleton({ count = 4, cols, className }) {
+  const resolvedCols = cols || Math.min(Math.max(count, 2), 5);
   const grid = {
     2: 'grid-cols-2',
     3: 'grid-cols-2 sm:grid-cols-3',
     4: 'grid-cols-2 lg:grid-cols-4',
-    5: 'grid-cols-2 sm:grid-cols-5',
-  }[cols] || 'grid-cols-2 lg:grid-cols-4';
+    5: 'grid-cols-2 sm:grid-cols-3 lg:grid-cols-5',
+    6: 'grid-cols-2 sm:grid-cols-3 lg:grid-cols-6',
+  }[resolvedCols] || 'grid-cols-2 lg:grid-cols-4';
   return (
     <div className={cn('grid gap-3', grid, className)}>
       {Array.from({ length: count }).map((_, i) => (
@@ -58,7 +71,11 @@ export function StatCardsSkeleton({ count = 4, cols = 4, className }) {
 
 /** Grid of content cards. */
 export function CardGridSkeleton({ count = 6, cols = 3, className }) {
-  const colClass = { 2: 'sm:grid-cols-2', 3: 'sm:grid-cols-2 lg:grid-cols-3', 4: 'sm:grid-cols-2 lg:grid-cols-4' }[cols] || 'sm:grid-cols-2 lg:grid-cols-3';
+  const colClass = {
+    2: 'sm:grid-cols-2',
+    3: 'sm:grid-cols-2 lg:grid-cols-3',
+    4: 'sm:grid-cols-2 lg:grid-cols-4',
+  }[cols] || 'sm:grid-cols-2 lg:grid-cols-3';
   return (
     <div className={cn('grid grid-cols-1 gap-4', colClass, className)}>
       {Array.from({ length: count }).map((_, i) => (
@@ -71,6 +88,10 @@ export function CardGridSkeleton({ count = 6, cols = 3, className }) {
             </div>
           </div>
           <SkeletonText lines={2} />
+          <div className="flex gap-2 pt-1">
+            <Skeleton className="h-6 w-16" rounded="rounded-md" />
+            <Skeleton className="h-6 w-20" rounded="rounded-md" />
+          </div>
         </div>
       ))}
     </div>
@@ -80,12 +101,9 @@ export function CardGridSkeleton({ count = 6, cols = 3, className }) {
 /** Stacked list rows (avatar + two lines + trailing value). */
 export function ListSkeleton({ rows = 6, className }) {
   return (
-    <div className={cn('space-y-2.5', className)}>
+    <div className={cn('overflow-hidden rounded-xl border border-slate-200/80 bg-white shadow-sm divide-y divide-slate-50', className)}>
       {Array.from({ length: rows }).map((_, i) => (
-        <div
-          key={i}
-          className="flex items-center gap-3 rounded-xl border border-slate-200/80 bg-white p-3.5 shadow-sm"
-        >
+        <div key={i} className="flex items-center gap-3 p-3.5">
           <SkeletonCircle size={40} rounded="rounded-xl" />
           <div className="flex-1 space-y-2">
             <Skeleton className="h-4" style={{ width: `${42 + (i % 3) * 8}%` }} />
@@ -98,9 +116,34 @@ export function ListSkeleton({ rows = 6, className }) {
   );
 }
 
-/**
- * A full table card skeleton that matches `.table-wrap`.
- */
+/** Expandable document / purchase-style cards. */
+export function ExpandableListSkeleton({ rows = 5, className }) {
+  return (
+    <div className={cn('space-y-3', className)}>
+      {Array.from({ length: rows }).map((_, i) => (
+        <div key={i} className="rounded-xl border border-slate-200/80 bg-white p-4 shadow-sm space-y-3">
+          <div className="flex items-center justify-between gap-3">
+            <div className="flex items-center gap-3 flex-1 min-w-0">
+              <SkeletonCircle size={36} rounded="rounded-lg" />
+              <div className="flex-1 space-y-2">
+                <Skeleton className="h-4 w-2/5" />
+                <Skeleton className="h-3 w-1/4" rounded="rounded-full" />
+              </div>
+            </div>
+            <Skeleton className="h-6 w-20" rounded="rounded-full" />
+          </div>
+          <div className="flex gap-4">
+            <Skeleton className="h-3 w-24" rounded="rounded-full" />
+            <Skeleton className="h-3 w-20" rounded="rounded-full" />
+            <Skeleton className="h-3 w-16" rounded="rounded-full" />
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/** Table card matching `.table-wrap`. */
 export function TableCardSkeleton({ rows = 6, cols = 5, className }) {
   const widths = [38, 22, 18, 16, 14, 20, 12];
   return (
@@ -133,34 +176,142 @@ export function TableCardSkeleton({ rows = 6, cols = 5, className }) {
   );
 }
 
-/**
- * Generic page skeleton: optional stats, filters, then table/list/grid.
- */
-export function PageSkeleton({
-  stats = 0,
-  filters = true,
-  body = 'table',
-  rows = 6,
-  cols = 5,
-}) {
+/** Master list + detail panel (Stages / Warehouse). */
+export function SplitPageSkeleton({ filters = true, className }) {
   return (
-    <div className="space-y-4">
-      {stats > 0 && <StatCardsSkeleton count={stats} />}
-      {filters && (
-        <div className="flex flex-wrap gap-2.5">
-          <Skeleton className="h-10 min-w-[180px] flex-1" rounded="rounded-lg" />
-          <Skeleton className="h-10 w-40" rounded="rounded-lg" />
-          <Skeleton className="h-10 w-36" rounded="rounded-lg" />
+    <div className={cn('space-y-4', className)}>
+      {filters && <FilterBarSkeleton count={2} />}
+      <div className="flex gap-5 items-start">
+        <div className="min-w-0 flex-1 space-y-4">
+          {Array.from({ length: 2 }).map((_, g) => (
+            <div key={g} className="overflow-hidden rounded-xl border border-slate-200/80 bg-white shadow-sm">
+              <div className="flex items-center justify-between border-b border-slate-100 bg-slate-50/70 px-5 py-3.5">
+                <div className="space-y-2 flex-1">
+                  <Skeleton className="h-4 w-40" />
+                  <Skeleton className="h-3 w-24" rounded="rounded-full" />
+                </div>
+                <Skeleton className="h-3 w-16" rounded="rounded-full" />
+              </div>
+              <div className="divide-y divide-slate-50">
+                {Array.from({ length: 3 }).map((_, r) => (
+                  <div key={r} className="flex items-center gap-3 px-5 py-3">
+                    <SkeletonCircle size={32} rounded="rounded-lg" />
+                    <div className="flex-1 space-y-2">
+                      <Skeleton className="h-3.5 w-2/5" />
+                      <Skeleton className="h-3 w-1/4" rounded="rounded-full" />
+                    </div>
+                    <Skeleton className="h-5 w-16" rounded="rounded-full" />
+                  </div>
+                ))}
+              </div>
+            </div>
+          ))}
         </div>
-      )}
-      {body === 'table' && <TableCardSkeleton rows={rows} cols={cols} />}
-      {body === 'list' && <ListSkeleton rows={rows} />}
-      {body === 'grid' && <CardGridSkeleton count={rows} />}
+        <div className="hidden w-[360px] shrink-0 space-y-3 rounded-xl border border-slate-200/80 bg-white p-5 shadow-sm lg:block">
+          <Skeleton className="h-5 w-3/5" />
+          <Skeleton className="h-3 w-2/5" rounded="rounded-full" />
+          <div className="space-y-2 pt-2">
+            <Skeleton className="h-24 w-full" rounded="rounded-lg" />
+            <SkeletonText lines={4} />
+          </div>
+        </div>
+      </div>
     </div>
   );
 }
 
-/** Content-area only skeleton while lazy route chunks load (never covers sidebar). */
+/** Month calendar grid (Attendance). */
+export function CalendarSkeleton({ stats = 6, className }) {
+  return (
+    <div className={cn('space-y-4', className)}>
+      {stats > 0 && <StatCardsSkeleton count={stats} cols={Math.min(stats, 6)} />}
+      <FilterBarSkeleton count={3} />
+      <div className="overflow-hidden rounded-2xl border border-slate-200/80 bg-white p-4 shadow-sm">
+        <div className="mb-3 flex items-center justify-between">
+          <Skeleton className="h-5 w-36" />
+          <div className="flex gap-2">
+            <Skeleton className="h-8 w-8" rounded="rounded-lg" />
+            <Skeleton className="h-8 w-8" rounded="rounded-lg" />
+          </div>
+        </div>
+        <div className="mb-2 grid grid-cols-7 gap-2">
+          {Array.from({ length: 7 }).map((_, i) => (
+            <Skeleton key={i} className="mx-auto h-3 w-8" rounded="rounded-full" />
+          ))}
+        </div>
+        <div className="grid grid-cols-7 gap-2">
+          {Array.from({ length: 35 }).map((_, i) => (
+            <Skeleton key={i} className="aspect-square w-full" rounded="rounded-lg" />
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/** Dashboard / analytics: KPIs + chart + side panel. */
+export function DashboardSkeleton({ stats = 4, className }) {
+  return (
+    <div className={cn('space-y-5', className)}>
+      {stats > 0 && <StatCardsSkeleton count={stats} cols={Math.min(stats, 4)} />}
+      <div className="grid grid-cols-1 gap-5 xl:grid-cols-5">
+        <div className="space-y-3 rounded-xl border border-slate-200/80 bg-white p-5 shadow-sm xl:col-span-3">
+          <Skeleton className="h-4 w-40" />
+          <Skeleton className="h-56 w-full" rounded="rounded-xl" />
+        </div>
+        <div className="space-y-3 xl:col-span-2">
+          <div className="space-y-3 rounded-xl border border-slate-200/80 bg-white p-5 shadow-sm">
+            <Skeleton className="h-4 w-32" />
+            <SkeletonText lines={5} />
+          </div>
+          <div className="space-y-3 rounded-xl border border-slate-200/80 bg-white p-5 shadow-sm">
+            <Skeleton className="h-4 w-28" />
+            <ListSkeleton rows={3} />
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * Compose a page-shaped skeleton.
+ * body: 'table' | 'list' | 'grid' | 'expandable' | 'split' | 'calendar' | 'dashboard'
+ */
+export function PageSkeleton({
+  stats = 0,
+  filters = true,
+  filterCount = 3,
+  body = 'table',
+  rows = 6,
+  cols = 5,
+  gridCols = 3,
+  className,
+}) {
+  if (body === 'calendar') return <CalendarSkeleton stats={stats} className={className} />;
+  if (body === 'dashboard') return <DashboardSkeleton stats={stats || 4} className={className} />;
+  if (body === 'split') {
+    return (
+      <div className={cn(className)}>
+        {stats > 0 && <div className="mb-4"><StatCardsSkeleton count={stats} /></div>}
+        <SplitPageSkeleton filters={filters} />
+      </div>
+    );
+  }
+
+  return (
+    <div className={cn('space-y-4', className)}>
+      {stats > 0 && <StatCardsSkeleton count={stats} cols={Math.min(stats, 5)} />}
+      {filters && <FilterBarSkeleton count={filterCount} />}
+      {body === 'table' && <TableCardSkeleton rows={rows} cols={cols} />}
+      {body === 'list' && <ListSkeleton rows={rows} />}
+      {body === 'expandable' && <ExpandableListSkeleton rows={rows} />}
+      {body === 'grid' && <CardGridSkeleton count={rows} cols={gridCols} />}
+    </div>
+  );
+}
+
+/** Content-area skeleton while lazy route chunks load (never covers sidebar). */
 export function PageContentSkeleton() {
   return (
     <div className="space-y-5">
