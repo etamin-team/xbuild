@@ -156,16 +156,16 @@ export const ADDONS = [
 ];
 
 export const MODULE_LABELS = {
-  construction: 'Qurilish',
-  warehouse: 'Ombor',
-  crm: 'CRM mijozlar',
-  finance: 'Moliya',
-  equipment: 'Texnika',
+  construction: 'Қурилиш',
+  warehouse: 'Омбор',
+  crm: 'CRM',
+  finance: 'Молия',
+  equipment: 'Техника',
   hrm: 'HRM',
-  ai: 'AI yordamchi',
-  cash: 'Kassa',
-  sales_department: "Sotuv bo'limi",
-  buxgalteriya: 'Buxgalteriya',
+  ai: 'AI',
+  cash: 'Касса',
+  sales_department: 'Сотув бўлими',
+  buxgalteriya: 'Бухгалтерия',
 };
 
 export const LIMIT_LABELS = {

@@ -102,7 +102,7 @@ export const GROUPS = [
   },
   {
     id: 'buxgalteriya',
-    label: 'Buxgalteriya',
+    label: 'Бухгалтерия',
     children: [
       { to: '/buxgalteriya', label: 'Умумий', roles: ['admin', 'super_admin', 'accountant'], module: 'buxgalteriya' },
       { to: '/invoices', label: 'Инвойслар', roles: ['admin', 'super_admin', 'accountant'], module: 'buxgalteriya' },
