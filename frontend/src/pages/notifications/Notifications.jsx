@@ -3,7 +3,8 @@ import { Bell, CheckCheck, AlertCircle, Info, CheckCircle, XCircle } from 'lucid
 import api from '../../api';
 import { PageWrapper } from '../../components/layout/PageWrapper';
 import { Button } from '../../components/common/Button';
-import { LoadingOverlay } from '../../components/common/Spinner';
+import { EmptyState } from '../../components/common/EmptyState';
+import { ListSkeleton } from '../../components/common/Skeleton';
 import { formatDateTime } from '../../utils/format';
 import { useNotify } from '../../hooks/useNotify';
 import { useAuthStore } from '../../store/authStore';
@@ -58,11 +59,14 @@ export default function Notifications() {
         </Button>
       ) : null}
     >
-      {isLoading ? <LoadingOverlay /> : !data?.length ? (
-        <div className="card p-12 text-center">
-          <Bell size={40} className="mx-auto text-slate-300 mb-3" />
-          <p className="text-slate-500 font-medium">Билдиришномалар йўқ</p>
-        </div>
+      {isLoading ? (
+        <ListSkeleton rows={6} />
+      ) : !data?.length ? (
+        <EmptyState
+          icon={Bell}
+          title="Билдиришномалар йўқ"
+          description="Янги хабарлар бу ерда кўринади"
+        />
       ) : (
         <div className="card divide-y divide-slate-100">
           {data.map((item) => {

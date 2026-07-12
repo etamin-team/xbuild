@@ -7,7 +7,6 @@ import { Button } from '../../components/common/Button';
 import { Modal } from '../../components/common/Modal';
 import { StatusBadge } from '../../components/common/Badge';
 import { EmptyState } from '../../components/common/EmptyState';
-import { LoadingOverlay } from '../../components/common/Spinner';
 import { TableCardSkeleton } from '../../components/common/Skeleton';
 import { formatDate } from '../../utils/format';
 import { useNotify } from '../../hooks/useNotify';
@@ -77,7 +76,12 @@ export default function HrmDocuments({ employees = [] }) {
       </div>
 
       {isLoading ? <TableCardSkeleton rows={6} cols={6} /> : docs.length === 0 ? (
-        <EmptyState icon={FileText} title="Ҳужжатлар йўқ" description="Ходимларнинг шартномалари ва ҳужжатларини сақланг" />
+        <EmptyState
+          icon={FileText}
+          title="Ҳужжатлар йўқ"
+          description="Ходимларнинг шартномалари ва ҳужжатларини сақланг"
+          action={<Button icon={<Plus size={15} />} onClick={openCreate}>Ҳужжат қўшиш</Button>}
+        />
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
           {docs.map(doc => (

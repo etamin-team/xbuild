@@ -10,7 +10,8 @@ import { PageWrapper } from '../../components/layout/PageWrapper';
 import { Button } from '../../components/common/Button';
 import { Modal } from '../../components/common/Modal';
 import { StatusBadge } from '../../components/common/Badge';
-import { CardGridSkeleton } from '../../components/common/Skeleton';
+import { EmptyState } from '../../components/common/EmptyState';
+import { TableCardSkeleton } from '../../components/common/Skeleton';
 import { getInitials, formatDate } from '../../utils/format';
 import { useConfirm } from '../../hooks/useConfirm';
 import { useAuthStore } from '../../store/authStore';
@@ -199,8 +200,15 @@ export default function Ustas() {
         </div>
       )}
 
-      {isLoading ? <CardGridSkeleton count={6} /> : (
-        <div className="overflow-x-auto rounded-xl border border-slate-200 shadow-sm">
+      {isLoading ? <TableCardSkeleton rows={6} cols={6} /> : !(data || []).length ? (
+        <EmptyState
+          icon={HardHat}
+          title="Усталар йўқ"
+          description="Биринчи устани қўшинг"
+          action={<Button icon={<Plus size={15} />} onClick={() => setShowCreate(true)}>Уста қўшиш</Button>}
+        />
+      ) : (
+        <div className="table-wrap">
           <table className="table">
             <thead>
               <tr>{['Уста', 'Email', 'Телефон', 'Блоклар', 'Ҳолат', 'Қўшилган', 'Амаллар'].map(h => <th key={h}>{h}</th>)}</tr>
@@ -282,9 +290,6 @@ export default function Ustas() {
                   </tr>
                 );
               })}
-              {!data?.length && (
-                <tr><td colSpan={7} className="py-10 text-center text-slate-400">Ҳозирча усталар йўқ — "Уста қўшиш" тугмасини босинг</td></tr>
-              )}
             </tbody>
           </table>
         </div>

@@ -9,7 +9,6 @@ import { PageWrapper } from '../../components/layout/PageWrapper';
 import { Button } from '../../components/common/Button';
 import { Modal } from '../../components/common/Modal';
 import { StatusBadge } from '../../components/common/Badge';
-import { LoadingOverlay } from '../../components/common/Spinner';
 import { TableCardSkeleton } from '../../components/common/Skeleton';
 import { EmptyState } from '../../components/common/EmptyState';
 import { formatCurrency, formatDate, getInitials } from '../../utils/format';
@@ -102,18 +101,25 @@ export default function Workers() {
     <PageWrapper title="Ишчилар" subtitle="Ишчи кучи ва ҳузур назорати"
       actions={canManage ? <Button icon={<Plus size={15} />} onClick={openCreate}>Ишчи қўшиш</Button> : null}
     >
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 mb-4">
-        <div className="card p-4"><p className="text-xs text-slate-500 mb-1">Жами ишчилар</p><p className="text-2xl font-bold text-slate-900">{data?.length || 0}</p></div>
-        <div className="card p-4"><p className="text-xs text-slate-500 mb-1">Фаол</p><p className="text-2xl font-bold text-emerald-600">{data?.filter(w => w.isActive)?.length || 0}</p></div>
-      </div>
+      {!isLoading && !!data?.length && (
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 mb-4">
+          <div className="card p-4"><p className="text-xs text-slate-500 mb-1">Жами ишчилар</p><p className="text-2xl font-bold text-slate-900">{data.length}</p></div>
+          <div className="card p-4"><p className="text-xs text-slate-500 mb-1">Фаол</p><p className="text-2xl font-bold text-emerald-600">{data.filter(w => w.isActive)?.length || 0}</p></div>
+        </div>
+      )}
 
-      <div className="flex gap-3 mb-4">
-        <input value={search} onChange={e => setSearch(e.target.value)} placeholder="Исм бўйича қидириш..." className="input max-w-xs" />
-      </div>
+      {!isLoading && !!data?.length && (
+        <div className="flex gap-3 mb-4">
+          <input value={search} onChange={e => setSearch(e.target.value)} placeholder="Исм бўйича қидириш..." className="input max-w-xs" />
+        </div>
+      )}
 
       {isLoading ? <TableCardSkeleton rows={6} cols={6} /> : !data?.length ? (
-        <EmptyState icon={Users} title="Ишчилар топилмади"
-          action={canManage ? <Button size="sm" onClick={openCreate}>Қўшиш</Button> : null}
+        <EmptyState
+          icon={Users}
+          title="Ишчилар йўқ"
+          description="Биринчи ишчини қўшинг"
+          action={canManage ? <Button icon={<Plus size={15} />} onClick={openCreate}>Ишчи қўшиш</Button> : null}
         />
       ) : (
         <div className="table-wrap">

@@ -9,8 +9,8 @@ import api from '../../api';
 import { Button } from '../../components/common/Button';
 import { StatusBadge } from '../../components/common/Badge';
 import { EmptyState } from '../../components/common/EmptyState';
-import { LoadingOverlay } from '../../components/common/Spinner';
 import { TableCardSkeleton } from '../../components/common/Skeleton';
+import { PageWrapper } from '../../components/layout/PageWrapper';
 import { formatCurrency } from '../../utils/format';
 import { useNotify } from '../../hooks/useNotify';
 import { useAuthStore } from '../../store/authStore';
@@ -326,21 +326,45 @@ export default function HrmPayroll() {
   };
 
   return (
+    <PageWrapper
+      title="Маош"
+      subtitle="Ойлик маош ҳисоби ва тўловлар"
+      actions={canManage ? (
+        <div className="relative">
+          <Button
+            onClick={() => setGenPanel(p => !p)}
+            icon={showGenPanel ? Settings2 : RefreshCw}
+          >
+            Маош яратиш
+          </Button>
+          {showGenPanel && (
+            <div className="absolute top-full right-0 mt-2 z-30">
+              <GeneratePanel
+                period={period}
+                loading={generateMut.isPending}
+                onClose={() => setGenPanel(false)}
+                onGenerate={opts => generateMut.mutate(opts)}
+              />
+            </div>
+          )}
+        </div>
+      ) : null}
+    >
     <div className="space-y-4">
       <div className="flex flex-wrap gap-3 items-center">
         <div className="flex items-center gap-2">
-          <label className="text-sm text-slate-600 dark:text-slate-400">Давр:</label>
+          <label className="text-sm text-slate-600">Давр:</label>
           <input
             type="month"
             value={period}
             onChange={e => setPeriod(e.target.value)}
-            className="px-3 py-2 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+            className="input w-40"
           />
         </div>
         <select
           value={statusFilter}
           onChange={e => setStatus(e.target.value)}
-          className="px-3 py-2 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-sm focus:outline-none"
+          className="input sm:w-44"
         >
           <option value="">Барча ҳолатлар</option>
           {Object.entries(STATUS_LABELS).map(([v, l]) => <option key={v} value={v}>{l}</option>)}
@@ -352,52 +376,27 @@ export default function HrmPayroll() {
           </Button>
         )}
 
-        {canManage && (
-          <div className="flex flex-wrap gap-2 items-center">
-            <div className="relative">
-              <Button
-                onClick={() => setGenPanel(p => !p)}
-                size="sm"
-                variant="secondary"
-                icon={showGenPanel ? Settings2 : RefreshCw}
-              >
-                Маош яратиш
-              </Button>
-              {showGenPanel && (
-                <div className="absolute top-full left-0 mt-2 z-30">
-                  <GeneratePanel
-                    period={period}
-                    loading={generateMut.isPending}
-                    onClose={() => setGenPanel(false)}
-                    onGenerate={opts => generateMut.mutate(opts)}
-                  />
-                </div>
-              )}
-            </div>
+        {canManage && draftCount > 0 && (
+          <Button
+            onClick={() => bulkApproveMut.mutate()}
+            loading={bulkApproveMut.isPending}
+            size="sm"
+            variant="secondary"
+            icon={CheckSquare}
+          >
+            Барчасини тасдиқлаш ({draftCount})
+          </Button>
+        )}
 
-            {draftCount > 0 && (
-              <Button
-                onClick={() => bulkApproveMut.mutate()}
-                loading={bulkApproveMut.isPending}
-                size="sm"
-                variant="secondary"
-                icon={CheckSquare}
-              >
-                Барчасини тасдиқлаш ({draftCount})
-              </Button>
-            )}
-
-            {approvedCount > 0 && (
-              <Button
-                onClick={() => bulkPayMut.mutate()}
-                loading={bulkPayMut.isPending}
-                size="sm"
-                icon={CreditCard}
-              >
-                Барчасига тўлов ({approvedCount})
-              </Button>
-            )}
-          </div>
+        {canManage && approvedCount > 0 && (
+          <Button
+            onClick={() => bulkPayMut.mutate()}
+            loading={bulkPayMut.isPending}
+            size="sm"
+            icon={CreditCard}
+          >
+            Барчасига тўлов ({approvedCount})
+          </Button>
         )}
       </div>
 
@@ -435,25 +434,28 @@ export default function HrmPayroll() {
               ? '"Маош яратиш" тугмасини босиб танланган давр учун маош яратинг'
               : 'Танланган давр учун маош маълумотлари йўқ'
           }
+          action={canManage ? (
+            <Button icon={RefreshCw} onClick={() => setGenPanel(true)}>Маош яратиш</Button>
+          ) : null}
         />
       ) : (
-        <div className="overflow-x-auto rounded-xl border border-slate-200 dark:border-slate-700">
-          <table className="w-full text-sm">
-            <thead className="bg-slate-50 dark:bg-slate-800/50">
+        <div className="table-wrap">
+          <table className="table">
+            <thead>
               <tr>
-                <th className="px-4 py-3 text-left font-medium text-slate-500">Ходим</th>
-                <th className="px-4 py-3 text-left font-medium text-slate-500 hidden md:table-cell">Лавозим</th>
-                <th className="px-4 py-3 text-right font-medium text-slate-500 hidden sm:table-cell">Базавий</th>
-                <th className="px-4 py-3 text-right font-medium text-slate-500 hidden lg:table-cell">Даромад+</th>
-                <th className="px-4 py-3 text-right font-medium text-slate-500 hidden lg:table-cell">Ушлама−</th>
-                <th className="px-4 py-3 text-right font-medium text-slate-500 hidden sm:table-cell">Брутто</th>
-                <th className="px-4 py-3 text-right font-medium text-slate-500">Нетто</th>
-                <th className="px-4 py-3 text-left font-medium text-slate-500">Ҳолат</th>
-                {canManage && <th className="px-4 py-3 text-center font-medium text-slate-500">Амал</th>}
-                <th className="px-3 py-3 w-8" />
+                <th>Ходим</th>
+                <th className="hidden md:table-cell">Лавозим</th>
+                <th className="text-right hidden sm:table-cell">Базавий</th>
+                <th className="text-right hidden lg:table-cell">Даромад+</th>
+                <th className="text-right hidden lg:table-cell">Ушлама−</th>
+                <th className="text-right hidden sm:table-cell">Брутто</th>
+                <th className="text-right">Нетто</th>
+                <th>Ҳолат</th>
+                {canManage && <th className="text-center">Амал</th>}
+                <th className="w-8" />
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+            <tbody>
               {records.map(r => (
                 <PayrollRow
                   key={r._id}
@@ -468,5 +470,6 @@ export default function HrmPayroll() {
         </div>
       )}
     </div>
+    </PageWrapper>
   );
 }

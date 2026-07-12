@@ -7,7 +7,6 @@ import { Button } from '../../components/common/Button';
 import { Modal } from '../../components/common/Modal';
 import { StatusBadge } from '../../components/common/Badge';
 import { EmptyState } from '../../components/common/EmptyState';
-import { LoadingOverlay } from '../../components/common/Spinner';
 import { TableCardSkeleton } from '../../components/common/Skeleton';
 import { useNotify } from '../../hooks/useNotify';
 import { useConfirm } from '../../hooks/useConfirm';
@@ -257,7 +256,12 @@ export default function HrmPerformanceReview({ employees = [] }) {
       </div>
 
       {isLoading ? <TableCardSkeleton rows={6} cols={6} /> : reviews.length === 0 ? (
-        <EmptyState icon={Target} title="KPI баҳолари йўқ" description="Ходимлар учун KPI/OKR баҳолаш яратинг" />
+        <EmptyState
+          icon={Target}
+          title="KPI баҳолари йўқ"
+          description="Ходимлар учун KPI/OKR баҳолаш яратинг"
+          action={canManage ? <Button icon={<Plus size={14} />} onClick={openCreate}>KPI баҳо яратиш</Button> : null}
+        />
       ) : (
         <div className="space-y-3">
           {reviews.map(r => (

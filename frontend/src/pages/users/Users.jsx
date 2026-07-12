@@ -4,13 +4,14 @@ import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import toast from 'react-hot-toast';
-import { Plus, Edit2, Eye, EyeOff, KeyRound, Lock, Building2, X as XIcon } from 'lucide-react';
+import { Plus, Edit2, Eye, EyeOff, KeyRound, Lock, Building2, X as XIcon, Users as UsersIcon } from 'lucide-react';
 import api from '../../api';
 import { useAuthStore } from '../../store/authStore';
 import { PageWrapper } from '../../components/layout/PageWrapper';
 import { Button } from '../../components/common/Button';
 import { Modal } from '../../components/common/Modal';
 import { StatusBadge } from '../../components/common/Badge';
+import { EmptyState } from '../../components/common/EmptyState';
 import { TableCardSkeleton } from '../../components/common/Skeleton';
 import { getInitials, roleConfig, formatDate } from '../../utils/format';
 import { useConfirm } from '../../hooks/useConfirm';
@@ -174,7 +175,16 @@ export default function Users() {
     <PageWrapper title="Фойдаланувчилар" subtitle="Тизим фойдаланувчилари ва рухсатлар"
       actions={isAdmin && <Button icon={<Plus size={15} />} onClick={() => setShowCreate(true)}>Фойдаланувчи Қўшиш</Button>}
     >
-      {isLoading ? <TableCardSkeleton rows={6} cols={6} /> : (
+      {isLoading ? (
+        <TableCardSkeleton rows={6} cols={6} />
+      ) : !(data || []).length ? (
+        <EmptyState
+          icon={UsersIcon}
+          title="Фойдаланувчилар йўқ"
+          description="Биринчи фойдаланувчини қўшинг"
+          action={isAdmin ? <Button icon={<Plus size={15} />} onClick={() => setShowCreate(true)}>Фойдаланувчи қўшиш</Button> : null}
+        />
+      ) : (
         <div className="table-wrap">
           <table className="table">
             <thead>
@@ -268,9 +278,6 @@ export default function Users() {
                   </tr>
                 );
               })}
-              {!data?.length && (
-                <tr><td colSpan={8} className="py-10 text-center text-slate-400">Фойдаланувчилар йўқ</td></tr>
-              )}
             </tbody>
           </table>
         </div>

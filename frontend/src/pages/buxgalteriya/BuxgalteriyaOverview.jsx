@@ -5,7 +5,7 @@ import { PageWrapper } from '../../components/layout/PageWrapper';
 import { AccountingInsightPanel } from './components/AccountingInsightPanel';
 import { AccountingMetricCard } from './components/AccountingMetricCard';
 import { CashFlowChart } from './components/CashFlowChart';
-import { LoadingOverlay } from '../../components/common/Spinner';
+import { CardGridSkeleton } from '../../components/common/Skeleton';
 import api from '../../api';
 import { formatCurrency, formatNumber } from '../../utils/format';
 
@@ -109,7 +109,9 @@ export default function BuxgalteriyaOverview() {
       </div>
 
       {isLoading ? (
-        <LoadingOverlay />
+        <div className="mt-5">
+          <CardGridSkeleton count={4} />
+        </div>
       ) : (
         <div className="grid grid-cols-1 gap-5 xl:grid-cols-5">
           <div className="xl:col-span-3">

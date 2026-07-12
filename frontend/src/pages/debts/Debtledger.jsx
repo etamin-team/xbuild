@@ -16,7 +16,7 @@ import { Button } from '../../components/common/Button';
 import { SumInput } from '../../components/common/SumInput';
 import { KpiCard } from '../../components/common/KpiCard';
 import { EmptyState } from '../../components/common/EmptyState';
-import { LoadingOverlay } from '../../components/common/Spinner';
+import { TableCardSkeleton } from '../../components/common/Skeleton';
 import { formatDate } from '../../utils/format';
 import { useNotify } from '../../hooks/useNotify';
 import { useConfirm } from '../../hooks/useConfirm';
@@ -1023,7 +1023,7 @@ export default function Debtledger() {
       </div>
 
       {isLoading ? (
-        <LoadingOverlay />
+        <TableCardSkeleton rows={6} cols={6} />
       ) : !debts.length ? (
         <EmptyState
           icon={Banknote}

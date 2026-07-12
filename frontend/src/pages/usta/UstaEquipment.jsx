@@ -3,8 +3,8 @@ import { Wrench, ScanLine, Inbox, User, Calendar } from 'lucide-react';
 import api from '../../api';
 import { PageWrapper } from '../../components/layout/PageWrapper';
 import { Button } from '../../components/common/Button';
-import { LoadingOverlay } from '../../components/common/Spinner';
 import { EmptyState } from '../../components/common/EmptyState';
+import { ListSkeleton } from '../../components/common/Skeleton';
 import { formatDateTime } from '../../utils/format';
 import { formatEquipmentType, EQUIPMENT_CATEGORIES } from '../../constants/equipment';
 
@@ -28,30 +28,37 @@ export default function UstaEquipment() {
         </Button>
       }
     >
-      <div className="card p-4 mb-4 bg-amber-50 border-amber-200">
-        <div className="flex items-center gap-3">
-          <div className="w-10 h-10 rounded-xl bg-amber-600 text-white flex items-center justify-center">
-            <Wrench size={18} />
+      {!isLoading && records.length > 0 && (
+        <div className="card p-4 mb-4 bg-amber-50 border-amber-200">
+          <div className="flex items-center gap-3">
+            <div className="w-10 h-10 rounded-xl bg-amber-600 text-white flex items-center justify-center">
+              <Wrench size={18} />
+            </div>
+            <div className="flex-1">
+              <p className="text-xs text-amber-700 font-semibold uppercase tracking-wide">Жами</p>
+              <p className="text-2xl font-bold text-amber-900 leading-none mt-0.5">
+                {records.length} <span className="text-sm font-normal text-amber-700">дона</span>
+              </p>
+            </div>
           </div>
-          <div className="flex-1">
-            <p className="text-xs text-amber-700 font-semibold uppercase tracking-wide">Жами</p>
-            <p className="text-2xl font-bold text-amber-900 leading-none mt-0.5">
-              {records.length} <span className="text-sm font-normal text-amber-700">дона</span>
-            </p>
-          </div>
+          <p className="text-[11px] text-amber-700 mt-2">
+            Ускуналар блокка ўтказилмайди. Қайтариш учун омборчига топширинг.
+          </p>
         </div>
-        <p className="text-[11px] text-amber-700 mt-2">
-          Ускуналар блокка ўтказилмайди. Қайтариш учун омборчига топширинг.
-        </p>
-      </div>
+      )}
 
       {isLoading ? (
-        <LoadingOverlay />
+        <ListSkeleton rows={5} />
       ) : records.length === 0 ? (
         <EmptyState
           icon={Inbox}
           title="Ҳозирча сизда ускуна йўқ"
           description="Омборчига мурожаат қилинг — у сизга ускуна беради"
+          action={
+            <Button icon={<ScanLine size={15} />} onClick={() => window.location.assign('/usta/transfer')}>
+              QR сканерлаш
+            </Button>
+          }
         />
       ) : (
         <div className="card divide-y divide-slate-100">

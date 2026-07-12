@@ -7,7 +7,8 @@ import {
 } from 'lucide-react';
 import api from '../../api';
 import { PageWrapper } from '../../components/layout/PageWrapper';
-import { LoadingOverlay } from '../../components/common/Spinner';
+import { EmptyState } from '../../components/common/EmptyState';
+import { ListSkeleton } from '../../components/common/Skeleton';
 import { formatCurrency, formatDate, formatPercent } from '../../utils/format';
 
 const STATUS = {
@@ -537,11 +538,15 @@ export default function Debts() {
           )}
 
           {isLoading ? (
-            <div className="flex justify-center py-16"><LoadingOverlay /></div>
+            <div className="p-4"><ListSkeleton rows={5} /></div>
           ) : debtors.length === 0 ? (
-            <div className="flex flex-col items-center justify-center py-16 text-slate-400">
-              <CheckCircle2 size={40} className="mb-3 text-emerald-300" />
-              <p className="text-sm font-medium text-slate-500">Қарздорлар топилмади</p>
+            <div className="p-4">
+              <EmptyState
+                icon={CheckCircle2}
+                title="Қарздорлар топилмади"
+                description="Фильтрни ўзгартириб кўринг"
+                bordered={false}
+              />
             </div>
           ) : (
             <div className="divide-y divide-slate-100">
@@ -577,7 +582,7 @@ export default function Debts() {
               {overdueList.length > 0 && <span className="ml-2 text-red-600">({overdueList.length} та)</span>}
             </h3>
           </div>
-          {overdueLoading ? <div className="flex justify-center py-12"><LoadingOverlay /></div> : <OverdueList items={overdueList} />}
+          {overdueLoading ? <div className="p-4"><ListSkeleton rows={4} /></div> : <OverdueList items={overdueList} />}
         </div>
       )}
 
@@ -590,7 +595,7 @@ export default function Debts() {
               {todayList.length > 0 && <span className="ml-2 text-blue-600">({todayList.length} та)</span>}
             </h3>
           </div>
-          {todayLoading ? <div className="flex justify-center py-12"><LoadingOverlay /></div> : <TodayList items={todayList} />}
+          {todayLoading ? <div className="p-4"><ListSkeleton rows={4} /></div> : <TodayList items={todayList} />}
         </div>
       )}
     </PageWrapper>

@@ -7,6 +7,7 @@ import { PageWrapper } from '../../components/layout/PageWrapper';
 import { Button } from '../../components/common/Button';
 import { Modal } from '../../components/common/Modal';
 import { EmptyState } from '../../components/common/EmptyState';
+import { CardGridSkeleton } from '../../components/common/Skeleton';
 import { useNotify } from '../../hooks/useNotify';
 
 const PRESET_COLORS = [
@@ -72,9 +73,14 @@ export default function HrmSaleCategories() {
       actions={<Button icon={<Plus size={14} />} onClick={openCreate}>Категория қўшиш</Button>}
     >
       {isLoading ? (
-        <div className="py-16 text-center text-slate-400 text-sm">Юкланмоқда...</div>
+        <CardGridSkeleton count={6} />
       ) : categories.length === 0 ? (
-        <EmptyState icon={Tag} title="Категориялар йўқ" description="Биринчи категорияни қўшинг" />
+        <EmptyState
+          icon={Tag}
+          title="Категориялар йўқ"
+          description="Биринчи категорияни қўшинг"
+          action={<Button icon={<Plus size={14} />} onClick={openCreate}>Категория қўшиш</Button>}
+        />
       ) : (
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
           {categories.map(cat => (

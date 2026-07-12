@@ -1,10 +1,12 @@
-import { AlertTriangle, RefreshCw } from 'lucide-react';
-import { Button } from './Button';
-import { LoadingOverlay } from './Spinner';
 import { EmptyState } from './EmptyState';
+import { ErrorState } from './ErrorState';
+import { TableCardSkeleton, ListSkeleton, CardGridSkeleton } from './Skeleton';
 
 /**
- * Standard loading / error / empty handling for useQuery results.
+ * Canonical loading / error / empty handling for list pages.
+ * Prefer this over ad-hoc LoadingOverlay + custom empty markup.
+ *
+ * skeleton: 'table' | 'list' | 'grid'
  */
 export function QueryState({
   isLoading,
@@ -14,30 +16,38 @@ export function QueryState({
   emptyIcon,
   emptyTitle = 'Маълумот йўқ',
   emptyDescription,
+  emptyAction,
   onRetry,
+  skeleton = 'table',
+  skeletonRows = 6,
   children,
 }) {
-  if (isLoading) return <LoadingOverlay />;
+  if (isLoading) {
+    if (skeleton === 'list') return <ListSkeleton rows={skeletonRows} />;
+    if (skeleton === 'grid') return <CardGridSkeleton count={skeletonRows} />;
+    return <TableCardSkeleton rows={skeletonRows} cols={6} />;
+  }
 
   if (isError) {
     return (
-      <div className="flex flex-col items-center justify-center gap-4 rounded-2xl border border-red-100 bg-red-50/50 px-6 py-12 text-center">
-        <AlertTriangle className="text-red-500" size={32} />
-        <div>
-          <p className="font-semibold text-slate-900">Маълумотни юклаб бўлмади</p>
-          <p className="mt-1 text-sm text-slate-600">{error?.message || 'Сервер билан алоқада хатолик'}</p>
-        </div>
-        {onRetry && (
-          <Button variant="secondary" icon={<RefreshCw size={15} />} onClick={onRetry}>
-            Қайта уриниш
-          </Button>
-        )}
-      </div>
+      <ErrorState
+        title="Маълумотни юклаб бўлмади"
+        description={error?.message || 'Сервер билан алоқада хатолик'}
+        onRetry={onRetry}
+        retryLabel="Қайта уриниш"
+      />
     );
   }
 
   if (isEmpty) {
-    return <EmptyState icon={emptyIcon} title={emptyTitle} description={emptyDescription} />;
+    return (
+      <EmptyState
+        icon={emptyIcon}
+        title={emptyTitle}
+        description={emptyDescription}
+        action={emptyAction}
+      />
+    );
   }
 
   return children;

@@ -11,7 +11,6 @@ import { Button } from '../../components/common/Button';
 import { Modal } from '../../components/common/Modal';
 import { Badge } from '../../components/common/Badge';
 import { EmptyState } from '../../components/common/EmptyState';
-import { LoadingOverlay } from '../../components/common/Spinner';
 import { TableCardSkeleton } from '../../components/common/Skeleton';
 import { PageWrapper } from '../../components/layout/PageWrapper';
 import { useNotify } from '../../hooks/useNotify';
@@ -425,6 +424,7 @@ export default function HrmAttendancePage({ employees: propEmployees = [] }) {
           icon={Calendar}
           title="Давомат маълумотлари йўқ"
           description="Танланган ой учун давомат қўшинг"
+          action={<Button icon={<Plus size={15} />} onClick={() => openCreate()}>Қўшиш</Button>}
         />
       ) : (
         <div className="overflow-x-auto rounded-2xl border border-slate-200 dark:border-slate-700 shadow-sm">

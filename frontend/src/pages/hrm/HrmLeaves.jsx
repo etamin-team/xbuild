@@ -7,8 +7,8 @@ import { Button } from '../../components/common/Button';
 import { Modal } from '../../components/common/Modal';
 import { StatusBadge } from '../../components/common/Badge';
 import { EmptyState } from '../../components/common/EmptyState';
-import { LoadingOverlay } from '../../components/common/Spinner';
 import { TableCardSkeleton } from '../../components/common/Skeleton';
+import { PageWrapper } from '../../components/layout/PageWrapper';
 import { formatDate } from '../../utils/format';
 import { useNotify } from '../../hooks/useNotify';
 import { useConfirm } from '../../hooks/useConfirm';
@@ -130,6 +130,11 @@ export default function HrmLeaves({ employees = [] }) {
   ];
 
   return (
+    <PageWrapper
+      title="Таътиллар"
+      subtitle="Ходимларнинг таътил сўровлари"
+      actions={<Button icon={<Plus size={15} />} onClick={openCreate}>Таътил сўрови</Button>}
+    >
     <div className="space-y-5">
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
         {statsCards.map(({ label, value, icon: Icon, color, bg }) => (
@@ -137,7 +142,7 @@ export default function HrmLeaves({ employees = [] }) {
             <Icon className={`w-5 h-5 ${color} shrink-0`} />
             <div>
               <div className={`text-2xl font-bold ${color}`}>{value}</div>
-              <div className="text-xs text-slate-500 dark:text-slate-400">{label}</div>
+              <div className="text-xs text-slate-500">{label}</div>
             </div>
           </div>
         ))}
@@ -184,40 +189,44 @@ export default function HrmLeaves({ employees = [] }) {
       <div>
         <div className="flex flex-wrap gap-3 items-center mb-3">
           <select value={statusFilter} onChange={e => setStatusFilter(e.target.value)}
-            className="px-3 py-2 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-sm focus:outline-none">
+            className="input sm:w-48">
             <option value="">Барча ҳолатлар</option>
             {Object.entries(STATUS_LABELS).map(([v, l]) => <option key={v} value={v}>{l}</option>)}
           </select>
-          <Button onClick={openCreate} size="sm" icon={<Plus size={14} />}>Таътил сўрови</Button>
         </div>
 
         {isLoading ? <TableCardSkeleton rows={6} cols={6} /> : leaves.length === 0 ? (
-          <EmptyState icon={CalendarOff} title="Таътил сўровлари йўқ" description="Ходимларнинг таътил сўровлари бу ерда кўринади" />
+          <EmptyState
+            icon={CalendarOff}
+            title="Таътил сўровлари йўқ"
+            description="Ходимларнинг таътил сўровлари бу ерда кўринади"
+            action={<Button icon={<Plus size={15} />} onClick={openCreate}>Таътил сўрови</Button>}
+          />
         ) : (
-          <div className="overflow-x-auto rounded-xl border border-slate-200 dark:border-slate-700">
-            <table className="w-full text-sm">
-              <thead className="bg-slate-50 dark:bg-slate-800/50">
+          <div className="table-wrap">
+            <table className="table">
+              <thead>
                 <tr>
-                  <th className="px-4 py-3 text-left font-medium text-slate-500">Ходим</th>
-                  <th className="px-4 py-3 text-left font-medium text-slate-500">Тури</th>
-                  <th className="px-4 py-3 text-left font-medium text-slate-500">Бошланиш</th>
-                  <th className="px-4 py-3 text-left font-medium text-slate-500">Тугаш</th>
-                  <th className="px-4 py-3 text-center font-medium text-slate-500">Кунлар</th>
-                  <th className="px-4 py-3 text-left font-medium text-slate-500">Ҳолат</th>
-                  <th className="px-4 py-3 text-center font-medium text-slate-500">Амаллар</th>
+                  <th>Ходим</th>
+                  <th>Тури</th>
+                  <th>Бошланиш</th>
+                  <th>Тугаш</th>
+                  <th className="text-center">Кунлар</th>
+                  <th>Ҳолат</th>
+                  <th className="text-center">Амаллар</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+              <tbody>
                 {leaves.map(l => (
-                  <tr key={l._id} className="hover:bg-slate-50 dark:hover:bg-slate-800/30">
-                    <td className="px-4 py-3 font-medium text-slate-900 dark:text-slate-100">
+                  <tr key={l._id}>
+                    <td className="font-medium text-slate-900">
                       {l.employeeId?.lastName} {l.employeeId?.firstName}
                     </td>
-                    <td className="px-4 py-3 text-slate-600 dark:text-slate-400">{TYPE_LABELS[l.type] || l.type}</td>
-                    <td className="px-4 py-3 text-slate-600 dark:text-slate-400">{formatDate(l.startDate)}</td>
-                    <td className="px-4 py-3 text-slate-600 dark:text-slate-400">{formatDate(l.endDate)}</td>
-                    <td className="px-4 py-3 text-center font-medium text-slate-700 dark:text-slate-300">{l.days}</td>
-                    <td className="px-4 py-3">
+                    <td className="text-slate-600">{TYPE_LABELS[l.type] || l.type}</td>
+                    <td className="text-slate-600">{formatDate(l.startDate)}</td>
+                    <td className="text-slate-600">{formatDate(l.endDate)}</td>
+                    <td className="text-center font-medium text-slate-700">{l.days}</td>
+                    <td>
                       <div className="flex flex-col gap-1">
                         <StatusBadge color={STATUS_COLORS[l.status]}>{STATUS_LABELS[l.status] || l.status}</StatusBadge>
                         {l.status === 'rejected' && l.rejectionReason && (
@@ -228,22 +237,22 @@ export default function HrmLeaves({ employees = [] }) {
                         )}
                       </div>
                     </td>
-                    <td className="px-4 py-3">
+                    <td>
                       <div className="flex justify-center gap-1">
                         {l.status === 'pending' && (
                           <>
                             <button onClick={() => openEdit(l)}
-                              className="p-1.5 text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-700 rounded-lg transition-colors" title="Таҳрирлаш">
+                              className="p-1.5 text-slate-500 hover:bg-slate-100 rounded-lg transition-colors" title="Таҳрирлаш">
                               <Pencil className="w-3.5 h-3.5" />
                             </button>
                             {canApprove && (
                               <>
                                 <button onClick={() => approveMut.mutate(l._id)}
-                                  className="p-1.5 text-green-600 hover:bg-green-50 dark:hover:bg-green-900/30 rounded-lg transition-colors" title="Тасдиқлаш">
+                                  className="p-1.5 text-green-600 hover:bg-green-50 rounded-lg transition-colors" title="Тасдиқлаш">
                                   <Check className="w-4 h-4" />
                                 </button>
                                 <button onClick={() => { setRejectTarget(l._id); setRejectReason(''); }}
-                                  className="p-1.5 text-red-600 hover:bg-red-50 dark:hover:bg-red-900/30 rounded-lg transition-colors" title="Рад этиш">
+                                  className="p-1.5 text-red-600 hover:bg-red-50 rounded-lg transition-colors" title="Рад этиш">
                                   <X className="w-4 h-4" />
                                 </button>
                               </>
@@ -252,7 +261,7 @@ export default function HrmLeaves({ employees = [] }) {
                         )}
                         {(l.status === 'pending' || l.status === 'rejected') && (
                           <button onClick={() => handleDelete(l._id)}
-                            className="p-1.5 text-red-400 hover:bg-red-50 dark:hover:bg-red-900/30 rounded-lg transition-colors" title="Ўчириш">
+                            className="p-1.5 text-red-400 hover:bg-red-50 rounded-lg transition-colors" title="Ўчириш">
                             <Trash2 className="w-3.5 h-3.5" />
                           </button>
                         )}
@@ -335,5 +344,6 @@ export default function HrmLeaves({ employees = [] }) {
         </div>
       </Modal>
     </div>
+    </PageWrapper>
   );
 }

@@ -11,7 +11,6 @@ import {
 } from 'lucide-react';
 import api from '../../api';
 import { PageWrapper }    from '../../components/layout/PageWrapper';
-import { LoadingOverlay } from '../../components/common/Spinner';
 import { ListSkeleton } from '../../components/common/Skeleton';
 import { Button }         from '../../components/common/Button';
 import { Modal }          from '../../components/common/Modal';
@@ -1011,7 +1010,7 @@ export default function Stages() {
           icon={Layers}
           title="Босқичлар топилмади"
           description="Танланган лойиҳа учун ҳозирча этаплар яратилмаган."
-          action={canManageStages ? <Button size="sm" onClick={openCreate}>Яратиш</Button> : null}
+          action={canManageStages ? <Button icon={<Plus size={15} />} onClick={openCreate}>Босқич қўшиш</Button> : null}
         />
       ) : (
         <div className="flex gap-5 items-start">
