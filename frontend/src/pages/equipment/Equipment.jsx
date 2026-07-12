@@ -118,8 +118,7 @@ export default function Equipment() {
         <EmptyState
           icon={Truck}
           title="Авто техника йўқ"
-          description="Биринчи авто техникани қўшинг"
-          action={canManage ? <Button icon={<Plus size={15} />} onClick={openCreate}>Авто техника қўшиш</Button> : null}
+          description="Юқоридаги «Авто техника қўшиш» тугмаси орқали қўшинг"
         />
       ) : (
         <div className="table-wrap">

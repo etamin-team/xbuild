@@ -118,8 +118,7 @@ export default function Workers() {
         <EmptyState
           icon={Users}
           title="Ишчилар йўқ"
-          description="Биринчи ишчини қўшинг"
-          action={canManage ? <Button icon={<Plus size={15} />} onClick={openCreate}>Ишчи қўшиш</Button> : null}
+          description="Юқоридаги «Ишчи қўшиш» тугмаси орқали биринчи ишчини қўшинг"
         />
       ) : (
         <div className="table-wrap">

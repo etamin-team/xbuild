@@ -109,7 +109,6 @@ export default function Suppliers() {
         <EmptyState
           icon={Building2}
           title="Таъминотчилар топилмади"
-          action={canManage ? <Button size="sm" onClick={openCreate}>Қўшиш</Button> : null}
         />
       ) : (
         <div className="space-y-3">

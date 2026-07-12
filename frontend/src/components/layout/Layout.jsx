@@ -4,6 +4,7 @@ import { Menu } from 'lucide-react';
 import { Sidebar } from './Sidebar';
 import { TrialBanner } from '../common/TrialBanner';
 import { RouteAccess } from '../auth/RouteAccess';
+import { PageContentSkeleton } from '../common/Skeleton';
 import { useUIStore } from '../../store/uiStore';
 import { cn } from '../../utils/cn';
 
@@ -33,7 +34,7 @@ export function Layout() {
 
         <TrialBanner />
         <main className="flex-1 overflow-y-auto">
-          <Suspense fallback={<div />}>
+          <Suspense fallback={<div className="p-5"><PageContentSkeleton /></div>}>
             <RouteAccess>
               <Outlet />
             </RouteAccess>

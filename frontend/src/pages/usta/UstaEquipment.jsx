@@ -1,4 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
+import { useNavigate } from 'react-router-dom';
 import { Wrench, ScanLine, Inbox, User, Calendar } from 'lucide-react';
 import api from '../../api';
 import { PageWrapper } from '../../components/layout/PageWrapper';
@@ -9,6 +10,7 @@ import { formatDateTime } from '../../utils/format';
 import { formatEquipmentType, EQUIPMENT_CATEGORIES } from '../../constants/equipment';
 
 export default function UstaEquipment() {
+  const navigate = useNavigate();
   const { data: records = [], isLoading } = useQuery({
     queryKey: ['custody-mine', 'equipment'],
     queryFn: () => api.get('/custody/mine?itemType=equipment'),
@@ -22,7 +24,7 @@ export default function UstaEquipment() {
       actions={
         <Button
           icon={<ScanLine size={15} />}
-          onClick={() => window.location.assign('/usta/transfer')}
+          onClick={() => navigate('/usta/transfer')}
         >
           QR сканерлаш
         </Button>
@@ -54,11 +56,6 @@ export default function UstaEquipment() {
           icon={Inbox}
           title="Ҳозирча сизда ускуна йўқ"
           description="Омборчига мурожаат қилинг — у сизга ускуна беради"
-          action={
-            <Button icon={<ScanLine size={15} />} onClick={() => window.location.assign('/usta/transfer')}>
-              QR сканерлаш
-            </Button>
-          }
         />
       ) : (
         <div className="card divide-y divide-slate-100">

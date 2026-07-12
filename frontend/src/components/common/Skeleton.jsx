@@ -147,3 +147,19 @@ export function PageSkeleton({
     </div>
   );
 }
+
+/** Content-area only skeleton while lazy route chunks load (never covers sidebar). */
+export function PageContentSkeleton() {
+  return (
+    <div className="space-y-5">
+      <div className="flex items-start justify-between gap-4 border-b border-slate-200 bg-white px-5 py-4 -mx-0">
+        <div className="space-y-2">
+          <Skeleton className="h-6 w-40" />
+          <Skeleton className="h-3.5 w-56" />
+        </div>
+        <Skeleton className="h-9 w-32" rounded="rounded-lg" />
+      </div>
+      <PageSkeleton stats={0} filters body="table" rows={6} cols={5} />
+    </div>
+  );
+}

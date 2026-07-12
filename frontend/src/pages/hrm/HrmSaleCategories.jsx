@@ -79,7 +79,6 @@ export default function HrmSaleCategories() {
           icon={Tag}
           title="Категориялар йўқ"
           description="Биринчи категорияни қўшинг"
-          action={<Button icon={<Plus size={14} />} onClick={openCreate}>Категория қўшиш</Button>}
         />
       ) : (
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">

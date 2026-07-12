@@ -252,7 +252,7 @@ export default function HrmEmployeesPage() {
       </div>
 
       {isLoading ? <TableCardSkeleton rows={6} cols={6} /> : employees.length === 0 ? (
-        <EmptyState icon={User} title="Ходимлар йўқ" description="Биринчи ходимни қўшинг" action={<Button icon={<Plus size={15} />} onClick={openCreate}>Ходим қўшиш</Button>} />
+        <EmptyState icon={User} title="Ходимлар йўқ" description="Юқоридаги «Ходим қўшиш» тугмаси орқали қўшинг" />
       ) : (
         <div className="overflow-x-auto rounded-xl border border-slate-200 dark:border-slate-700">
           <table className="w-full text-sm">

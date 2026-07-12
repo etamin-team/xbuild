@@ -305,7 +305,6 @@ function CatalogTab({ equipment, isLoading, activeCustody, canManage }) {
                 ? 'Birinchi uskunani qo\'shib boshlang'
                 : 'Филтр ёки қидирув сўзини ўзгартириб кўринг'
             }
-            action={canManage && equipment.length === 0 ? <Button size="sm" onClick={openCreate}>Қўшиш</Button> : null}
           />
         ) : (
           <div className="table-wrap">

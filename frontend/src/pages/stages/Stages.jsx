@@ -1009,8 +1009,7 @@ export default function Stages() {
         <EmptyState
           icon={Layers}
           title="Босқичлар топилмади"
-          description="Танланган лойиҳа учун ҳозирча этаплар яратилмаган."
-          action={canManageStages ? <Button icon={<Plus size={15} />} onClick={openCreate}>Босқич қўшиш</Button> : null}
+          description="Танланган лойиҳа учун ҳозирча этаплар яратилмаган. Юқоридаги «Босқич қўшиш» тугмасини босинг."
         />
       ) : (
         <div className="flex gap-5 items-start">

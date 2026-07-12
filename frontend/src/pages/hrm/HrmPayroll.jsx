@@ -434,9 +434,6 @@ export default function HrmPayroll() {
               ? '"Маош яратиш" тугмасини босиб танланган давр учун маош яратинг'
               : 'Танланган давр учун маош маълумотлари йўқ'
           }
-          action={canManage ? (
-            <Button icon={RefreshCw} onClick={() => setGenPanel(true)}>Маош яратиш</Button>
-          ) : null}
         />
       ) : (
         <div className="table-wrap">

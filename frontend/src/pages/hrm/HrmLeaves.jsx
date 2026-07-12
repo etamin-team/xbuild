@@ -200,7 +200,6 @@ export default function HrmLeaves({ employees = [] }) {
             icon={CalendarOff}
             title="Таътил сўровлари йўқ"
             description="Ходимларнинг таътил сўровлари бу ерда кўринади"
-            action={<Button icon={<Plus size={15} />} onClick={openCreate}>Таътил сўрови</Button>}
           />
         ) : (
           <div className="table-wrap">

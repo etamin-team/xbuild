@@ -144,7 +144,6 @@ export default function Inventory() {
         <EmptyState
           icon={ClipboardCheck}
           title="Инвентаризациялар топилмади"
-          action={canManage ? <Button size="sm" onClick={() => setShowCreateModal(true)}>Яратиш</Button> : null}
         />
       ) : (
         <div className="space-y-3">

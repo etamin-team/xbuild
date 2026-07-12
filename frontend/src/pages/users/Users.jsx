@@ -181,8 +181,7 @@ export default function Users() {
         <EmptyState
           icon={UsersIcon}
           title="Фойдаланувчилар йўқ"
-          description="Биринчи фойдаланувчини қўшинг"
-          action={isAdmin ? <Button icon={<Plus size={15} />} onClick={() => setShowCreate(true)}>Фойдаланувчи қўшиш</Button> : null}
+          description="Юқоридаги «Фойдаланувчи қўшиш» тугмаси орқали қўшинг"
         />
       ) : (
         <div className="table-wrap">

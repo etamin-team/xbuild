@@ -177,11 +177,6 @@ export default function UstaTransfer() {
           icon={Inbox}
           title="Сизда материал йўқ"
           description="Аввал омборчидан материал олинг, сўнг блок QR кодини сканерланг"
-          action={
-            <Button variant="secondary" onClick={() => navigate('/usta/materials')}>
-              <ArrowLeft size={14} className="mr-1.5" />Менинг материалларим
-            </Button>
-          }
         />
       </PageWrapper>
     );

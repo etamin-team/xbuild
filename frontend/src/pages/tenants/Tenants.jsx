@@ -225,7 +225,7 @@ export default function Tenants() {
       </div>
 
       {isLoading ? <LoadingOverlay /> : !data?.length ? (
-        <EmptyState icon={Globe} title="Компаниялар топилмади" action={<Button size="sm" onClick={() => setShowModal(true)}>Қўшиш</Button>} />
+        <EmptyState icon={Globe} title="Компаниялар топилмади" />
       ) : (
         <div className="flex gap-4">
           <div className="table-wrap flex-1">

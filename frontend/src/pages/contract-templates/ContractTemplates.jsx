@@ -71,13 +71,6 @@ export default function ContractTemplates() {
             icon={FileText}
             title="Ҳозирча шаблонлар йўқ"
             description="DOCX файлни юкланг ва конструкторда placeholder'ларни жойлаштиринг — қолгани автоматик."
-            action={
-              isAdmin && (
-                <Button icon={Upload} onClick={() => setUploadOpen(true)}>
-                  Биринчи шаблонни юклаш
-                </Button>
-              )
-            }
           />
         </div>
       ) : (

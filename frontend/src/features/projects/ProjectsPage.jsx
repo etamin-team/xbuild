@@ -103,7 +103,7 @@ export default function ProjectsPage({ apiConfig }) {
       title="Объектлар"
       subtitle="Барча қурилиш объектлари"
       actions={
-        <Button variant="secondary" icon={<LayoutGrid size={14} />} onClick={() => { setEditComplex(null); setShowComplexModal(true); }}>
+        <Button icon={<LayoutGrid size={15} />} onClick={() => { setEditComplex(null); setShowComplexModal(true); }}>
           Мажмуа яратиш
         </Button>
       }
@@ -116,12 +116,7 @@ export default function ProjectsPage({ apiConfig }) {
         <EmptyState
           icon={Building2}
           title="Объектлар топилмади"
-          description="Мажмуа ёки алоҳида объект яратинг"
-          action={
-            <Button variant="secondary" icon={<LayoutGrid size={14} />} onClick={() => setShowComplexModal(true)}>
-              Мажмуа яратиш
-            </Button>
-          }
+          description="Юқоридаги «Мажмуа яратиш» тугмаси орқали бошланг"
         />
       ) : (
         <div className="space-y-6">

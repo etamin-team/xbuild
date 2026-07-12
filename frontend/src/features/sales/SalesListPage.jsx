@@ -372,7 +372,6 @@ export default function SalesListPage({ apiConfig }) {
           icon={ShoppingCart}
           title={search ? `"${search}" бўйича сотувлар топилмади` : hasActiveFilters ? 'Фильтр бўйича сотувлар топилмади' : 'Сотувлар топилмади'}
           description={search ? 'Исм ёки телефонни текширинг' : undefined}
-          action={!hasActiveFilters ? <Button size="sm" onClick={() => setShowModal(true)}>Янги Сотув</Button> : null}
         />
       ) : (
         <div className="table-wrap">

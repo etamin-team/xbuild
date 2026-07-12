@@ -130,7 +130,6 @@ export default function HrmRecruitment({ departments = [] }) {
             icon={Briefcase}
             title="Вакансиялар йўқ"
             description="Рекрутинг учун вакансия яратинг"
-            action={<Button icon={<Plus size={15} />} onClick={openVacCreate}>Вакансия қўшиш</Button>}
           />
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">

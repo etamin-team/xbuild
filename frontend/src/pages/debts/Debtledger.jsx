@@ -1029,9 +1029,6 @@ export default function Debtledger() {
           icon={Banknote}
           title="Қарздорлар топилмади"
           description={search || activeTab ? 'Фильтрни ўзгартириб кўринг' : 'Биринчи қарзни қўшинг'}
-          action={!search && !activeTab
-            ? <Button size="sm" icon={<Plus size={14} />} onClick={() => { setEditingDebt(null); setShowForm(true); }}>Қарз қўшиш</Button>
-            : null}
         />
       ) : (
         <div className="table-wrap">

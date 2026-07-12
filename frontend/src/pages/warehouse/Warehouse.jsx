@@ -354,7 +354,6 @@ export default function Warehouse() {
                 icon={WarehouseIcon}
                 title="Омборлар яратилмаган"
                 description="Материаллар ҳисоби учун биринчи омборни қўшинг"
-                action={canCreateWarehouse ? <Button size="sm" onClick={openCreateWarehouse}>Яратиш</Button> : null}
               />
             ) : warehouses.map((item) => (
               <div

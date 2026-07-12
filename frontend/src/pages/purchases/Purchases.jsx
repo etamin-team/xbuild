@@ -235,7 +235,6 @@ export default function Purchases() {
         <EmptyState
           icon={FileText}
           title="Ҳужжатлар топилмади"
-          action={canManage ? <Button size="sm" onClick={() => openCreate('receipt')}>Кирим яратиш</Button> : null}
         />
       ) : (
         <div className="space-y-3">

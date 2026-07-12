@@ -260,7 +260,6 @@ export default function HrmPerformanceReview({ employees = [] }) {
           icon={Target}
           title="KPI баҳолари йўқ"
           description="Ходимлар учун KPI/OKR баҳолаш яратинг"
-          action={canManage ? <Button icon={<Plus size={14} />} onClick={openCreate}>KPI баҳо яратиш</Button> : null}
         />
       ) : (
         <div className="space-y-3">

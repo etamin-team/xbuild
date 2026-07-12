@@ -174,7 +174,6 @@ export default function ProjectDetailPage({ apiConfig }) {
             icon={Home}
             title="Блоклар қўшилмаган"
             description="Бу мажмуа ичига биринчи объектни яратинг"
-            action={<Button icon={<Plus size={15} />} onClick={() => setShowAddBlock(true)}>Янги объект яратиш</Button>}
           />
         ) : isFiltering ? (
           <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-5">

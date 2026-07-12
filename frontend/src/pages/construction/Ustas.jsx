@@ -205,7 +205,6 @@ export default function Ustas() {
           icon={HardHat}
           title="Усталар йўқ"
           description="Биринчи устани қўшинг"
-          action={<Button icon={<Plus size={15} />} onClick={() => setShowCreate(true)}>Уста қўшиш</Button>}
         />
       ) : (
         <div className="table-wrap">

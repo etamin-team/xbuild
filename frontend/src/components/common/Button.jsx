@@ -3,17 +3,17 @@ import { Loader2 } from 'lucide-react';
 import { cn } from '../../utils/cn';
 
 const variants = {
-  primary:   'bg-blue-700 text-white hover:bg-blue-800 shadow-sm',
+  primary:   'bg-blue-600 text-white hover:bg-blue-700 shadow-sm shadow-blue-600/20',
   secondary: 'bg-white text-slate-700 border border-slate-200 hover:bg-slate-50 shadow-sm',
-  danger:    'bg-red-600 text-white hover:bg-red-700',
-  success:   'bg-emerald-600 text-white hover:bg-emerald-700',
+  danger:    'bg-red-600 text-white hover:bg-red-700 shadow-sm shadow-red-600/15',
+  success:   'bg-emerald-600 text-white hover:bg-emerald-700 shadow-sm',
   ghost:     'text-slate-600 hover:bg-slate-100',
-  outline:   'border border-blue-600 text-blue-600 hover:bg-blue-50',
+  outline:   'border border-slate-300 text-slate-700 hover:bg-slate-50 hover:border-slate-400',
 };
 const sizes = {
   sm: 'px-3 py-1.5 text-xs gap-1.5',
   md: 'px-4 py-2 text-sm gap-2',
-  lg: 'px-6 py-3 text-base gap-2',
+  lg: 'px-5 py-2.5 text-sm gap-2',
 };
 
 export function Button({ children, variant = 'primary', size = 'md', loading = false, icon, className, ...props }) {

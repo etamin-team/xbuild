@@ -52,7 +52,6 @@ export default function HrmDepartmentsPage() {
           icon={Building2}
           title="Бўлимлар йўқ"
           description="Ташкилот структурасини яратинг"
-          action={<Button icon={<Plus size={15} />} onClick={openCreate}>Бўлим қўшиш</Button>}
         />
       ) : (
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">

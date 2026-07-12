@@ -1,4 +1,4 @@
-import { lazy, useEffect, useRef, useState, useTransition, Component } from 'react';
+import { lazy, useEffect, useRef, useState, Component } from 'react';
 import { Routes, Route, Navigate, useLocation } from 'react-router-dom';
 import { useAuthStore } from './store/authStore';
 import { Layout } from './components/layout/Layout';
@@ -161,59 +161,6 @@ function RoleGate({ roles, children }) {
   return children;
 }
 
-function PageLoadOverlay({ isPending }) {
-  const [show, setShow]   = useState(false);
-  const [fading, setFading] = useState(false);
-  const showRef  = useRef(null);
-  const fadeRef  = useRef(null);
-
-  useEffect(() => {
-    if (isPending) {
-      clearTimeout(fadeRef.current);
-      setFading(false);
-      showRef.current = setTimeout(() => setShow(true), 80);
-    } else {
-      clearTimeout(showRef.current);
-      if (show) {
-        setFading(true);
-        fadeRef.current = setTimeout(() => { setShow(false); setFading(false); }, 350);
-      }
-    }
-    return () => { clearTimeout(showRef.current); clearTimeout(fadeRef.current); };
-  }, [isPending, show]);
-
-  if (!show) return null;
-
-  return (
-    <div
-      className="fixed inset-0 z-9998 flex flex-col items-center justify-center bg-white"
-      style={{ opacity: fading ? 0 : 1, transition: 'opacity 350ms ease' }}
-    >
-      <div className="h-8 w-8 animate-spin rounded-full border-[3px] border-blue-500 border-t-transparent" />
-      <span className="mt-3 text-sm font-medium text-slate-400">Yuklanmoqda…</span>
-    </div>
-  );
-}
-
-function TransitionRoutes({ children }) {
-  const location = useLocation();
-  const [displayLocation, setDisplayLocation] = useState(location);
-  const [isPending, startTransition] = useTransition();
-
-  useEffect(() => {
-    startTransition(() => setDisplayLocation(location));
-  }, [location.key]);
-
-  return (
-    <>
-      <Routes location={displayLocation}>
-        {children}
-      </Routes>
-      <PageLoadOverlay isPending={isPending} />
-    </>
-  );
-}
-
 export default function App() {
   const queryClient = useQueryClient();
   const location = useLocation();
@@ -276,7 +223,7 @@ export default function App() {
 
   return (
     <ChunkErrorBoundary>
-    <TransitionRoutes>
+    <Routes>
       <Route path="/" element={<Public><LandingPage /></Public>} />
       <Route path="/pricing" element={<Public><PricingPage /></Public>} />
       <Route path="/login" element={<Public><Login /></Public>} />
@@ -349,7 +296,7 @@ export default function App() {
       </Route>
 
       <Route path="*" element={<Navigate to="/dashboard" replace />} />
-    </TransitionRoutes>
+    </Routes>
     </ChunkErrorBoundary>
   );
 }

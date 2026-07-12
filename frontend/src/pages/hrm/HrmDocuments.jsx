@@ -80,7 +80,6 @@ export default function HrmDocuments({ employees = [] }) {
           icon={FileText}
           title="Ҳужжатлар йўқ"
           description="Ходимларнинг шартномалари ва ҳужжатларини сақланг"
-          action={<Button icon={<Plus size={15} />} onClick={openCreate}>Ҳужжат қўшиш</Button>}
         />
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">

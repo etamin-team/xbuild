@@ -188,7 +188,7 @@ export default function Materials() {
         <EmptyState
           icon={Package}
           title="Материаллар топилмади"
-          action={canManageMaterials ? <Button size="sm" onClick={() => setShowModal(true)}>Қўшиш</Button> : null}
+          description="Юқоридаги «Материал қўшиш» тугмаси орқали қўшинг"
         />
       ) : visibleRows.length === 0 ? (
         <EmptyState

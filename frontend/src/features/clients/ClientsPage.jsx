@@ -355,7 +355,7 @@ export default function ClientsPage({ apiConfig }) {
       {viewMode === 'table' && !isSales && (
         isLoading ? <LoadingOverlay />
           : !clients?.length ? (
-            <EmptyState icon={Users} title="Мижозлар топилмади" action={<Button size="sm" onClick={openCreate}>Қўшиш</Button>} />
+            <EmptyState icon={Users} title="Мижозлар топилмади" />
           ) : tableContent
       )}
 
