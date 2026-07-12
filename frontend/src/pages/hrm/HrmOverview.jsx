@@ -416,7 +416,7 @@ export default function HrmOverview() {
             type="month"
             value={period}
             onChange={e => setPeriod(e.target.value)}
-            className="px-3 py-2 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+            className="input focus:ring-2 focus:ring-blue-500"
           />
         </div>
         <div className="relative">
@@ -432,7 +432,7 @@ export default function HrmOverview() {
         <select
           value={kpiFilter}
           onChange={e => setKpi(e.target.value)}
-          className="px-3 py-2 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-sm focus:outline-none"
+          className="input"
         >
           <option value="">Барча KPI</option>
           <option value="excellent">100%+ (Аъло)</option>

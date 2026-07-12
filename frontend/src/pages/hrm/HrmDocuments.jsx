@@ -63,12 +63,12 @@ export default function HrmDocuments({ employees = [] }) {
     <div className="space-y-4">
       <div className="flex flex-wrap gap-3 items-center">
         <select value={empFilter} onChange={e => setEmpFilter(e.target.value)}
-          className="px-3 py-2 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-sm focus:outline-none">
+          className="input">
           <option value="">Барча ходимлар</option>
           {employees.map(e => <option key={e._id} value={e._id}>{e.lastName} {e.firstName}</option>)}
         </select>
         <select value={typeFilter} onChange={e => setTypeFilter(e.target.value)}
-          className="px-3 py-2 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-sm focus:outline-none">
+          className="input">
           <option value="">Барча турлар</option>
           {Object.entries(DOC_TYPES).map(([v, l]) => <option key={v} value={v}>{l}</option>)}
         </select>
@@ -134,7 +134,7 @@ export default function HrmDocuments({ employees = [] }) {
         <form onSubmit={handleSubmit(d => saveMut.mutate(d))} className="space-y-4">
           <div>
             <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">Ходим *</label>
-            <select {...register('employeeId', { required: true })} className="w-full px-3 py-2 border border-slate-300 dark:border-slate-600 rounded-lg text-sm bg-white dark:bg-slate-800 focus:outline-none">
+            <select {...register('employeeId', { required: true })} className="input">
               <option value="">Танланг...</option>
               {employees.map(e => <option key={e._id} value={e._id}>{e.lastName} {e.firstName}</option>)}
             </select>
@@ -142,26 +142,26 @@ export default function HrmDocuments({ employees = [] }) {
           <div className="grid grid-cols-2 gap-4">
             <div>
               <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">Тури</label>
-              <select {...register('type')} className="w-full px-3 py-2 border border-slate-300 dark:border-slate-600 rounded-lg text-sm bg-white dark:bg-slate-800 focus:outline-none">
+              <select {...register('type')} className="input">
                 {Object.entries(DOC_TYPES).map(([v, l]) => <option key={v} value={v}>{l}</option>)}
               </select>
             </div>
             <div>
               <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">Муддат</label>
-              <input {...register('expiresAt')} type="date" className="w-full px-3 py-2 border border-slate-300 dark:border-slate-600 rounded-lg text-sm bg-white dark:bg-slate-800 focus:outline-none" />
+              <input {...register('expiresAt')} type="date" className="input" />
             </div>
           </div>
           <div>
             <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">Номи *</label>
-            <input {...register('title', { required: true })} placeholder="Меҳнат шартномаси №123" className="w-full px-3 py-2 border border-slate-300 dark:border-slate-600 rounded-lg text-sm bg-white dark:bg-slate-800 focus:outline-none" />
+            <input {...register('title', { required: true })} placeholder="Меҳнат шартномаси №123" className="input" />
           </div>
           <div>
             <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">Файл URL (линк)</label>
-            <input {...register('fileUrl')} type="url" placeholder="https://..." className="w-full px-3 py-2 border border-slate-300 dark:border-slate-600 rounded-lg text-sm bg-white dark:bg-slate-800 focus:outline-none" />
+            <input {...register('fileUrl')} type="url" placeholder="https://..." className="input" />
           </div>
           <div>
             <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">Изоҳ</label>
-            <textarea {...register('notes')} rows={2} className="w-full px-3 py-2 border border-slate-300 dark:border-slate-600 rounded-lg text-sm bg-white dark:bg-slate-800 focus:outline-none resize-none" />
+            <textarea {...register('notes')} rows={2} className="input resize-none" />
           </div>
           <div className="flex justify-end gap-3 pt-2">
             <Button type="button" variant="secondary" onClick={() => setShowModal(false)}>Бекор</Button>

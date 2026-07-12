@@ -241,7 +241,19 @@ export function Combobox({
             className="max-h-64 overflow-y-auto py-1"
           >
             {filtered.length === 0 ? (
-              <li className="px-3 py-6 text-center text-sm text-slate-400">{emptyMessage}</li>
+              <li className="flex flex-col items-center justify-center gap-2.5 px-4 py-10 text-center">
+                <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-slate-50 ring-1 ring-slate-200/80">
+                  <Search size={18} className="text-slate-300" strokeWidth={1.75} />
+                </div>
+                <div>
+                  <p className="text-sm font-medium text-slate-600">{emptyMessage}</p>
+                  <p className="mt-1 text-xs text-slate-400">
+                    {options.length === 0
+                      ? 'Рўйхат ҳозирча бўш'
+                      : 'Қидирувни ўзгартириб кўринг'}
+                  </p>
+                </div>
+              </li>
             ) : (
               filtered.map((opt, idx) => {
                 const id = optionId(opt);

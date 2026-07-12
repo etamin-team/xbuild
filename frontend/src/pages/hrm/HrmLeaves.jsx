@@ -279,7 +279,7 @@ export default function HrmLeaves({ employees = [] }) {
           <div>
             <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">Ходим *</label>
             <select {...register('employeeId', { required: true })}
-              className="w-full px-3 py-2 border border-slate-300 dark:border-slate-600 rounded-lg text-sm bg-white dark:bg-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500">
+              className="input focus:ring-2 focus:ring-blue-500">
               <option value="">Танланг...</option>
               {employees.map(e => <option key={e._id} value={e._id}>{e.lastName} {e.firstName}</option>)}
             </select>
@@ -287,7 +287,7 @@ export default function HrmLeaves({ employees = [] }) {
           <div>
             <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">Таътил тури</label>
             <select {...register('type')}
-              className="w-full px-3 py-2 border border-slate-300 dark:border-slate-600 rounded-lg text-sm bg-white dark:bg-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500">
+              className="input focus:ring-2 focus:ring-blue-500">
               {Object.entries(TYPE_LABELS).map(([v, l]) => <option key={v} value={v}>{l}</option>)}
             </select>
           </div>
@@ -295,18 +295,18 @@ export default function HrmLeaves({ employees = [] }) {
             <div>
               <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">Бошланиш *</label>
               <input {...register('startDate', { required: true })} type="date"
-                className="w-full px-3 py-2 border border-slate-300 dark:border-slate-600 rounded-lg text-sm bg-white dark:bg-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500" />
+                className="input focus:ring-2 focus:ring-blue-500" />
             </div>
             <div>
               <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">Тугаш *</label>
               <input {...register('endDate', { required: true })} type="date"
-                className="w-full px-3 py-2 border border-slate-300 dark:border-slate-600 rounded-lg text-sm bg-white dark:bg-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500" />
+                className="input focus:ring-2 focus:ring-blue-500" />
             </div>
           </div>
           <div>
             <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">Сабаб</label>
             <textarea {...register('reason')} rows={2}
-              className="w-full px-3 py-2 border border-slate-300 dark:border-slate-600 rounded-lg text-sm bg-white dark:bg-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500 resize-none" />
+              className="input focus:ring-2 focus:ring-blue-500 resize-none" />
           </div>
           <div className="flex justify-end gap-3 pt-2">
             <Button type="button" variant="secondary" onClick={() => setShowModal(false)}>Бекор</Button>
@@ -328,7 +328,7 @@ export default function HrmLeaves({ employees = [] }) {
             onChange={e => setRejectReason(e.target.value)}
             rows={3}
             placeholder="Рад этиш сабаби..."
-            className="w-full px-3 py-2 border border-slate-300 dark:border-slate-600 rounded-lg text-sm bg-white dark:bg-slate-800 focus:outline-none focus:ring-2 focus:ring-red-500 resize-none"
+            className="input focus:ring-2 focus:ring-red-500 resize-none"
           />
           <div className="flex justify-end gap-3">
             <Button variant="secondary" onClick={() => setRejectTarget(null)}>Бекор</Button>

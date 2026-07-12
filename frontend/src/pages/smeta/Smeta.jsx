@@ -508,7 +508,7 @@ function DailyLog({ stageId, canEdit }) {
 
   if (isLoading) return (
     <div className="space-y-3">
-      {[1, 2, 3].map(i => <div key={i} className="h-24 bg-slate-100 rounded-2xl animate-pulse" />)}
+      {[1, 2, 3].map(i => <div key={i} className="h-24 skeleton-shimmer rounded-2xl" />)}
     </div>
   );
 
@@ -1004,7 +1004,7 @@ function AnalysisView({ stage }) {
 
   if (isLoading) return (
     <div className="space-y-3">
-      {[1, 2, 3].map(i => <div key={i} className="h-20 bg-slate-100 rounded-2xl animate-pulse" />)}
+      {[1, 2, 3].map(i => <div key={i} className="h-20 skeleton-shimmer rounded-2xl" />)}
     </div>
   );
 
@@ -1379,7 +1379,7 @@ export default function Smeta() {
                 <select
                   value={selectedCategory}
                   onChange={e => { setSelectedCategory(e.target.value); setSelectedProject('__all__'); }}
-                  className="w-full text-xs pl-7 pr-2 py-1.5 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-200 bg-white appearance-none cursor-pointer"
+                  className="input text-xs pl-7 pr-8 rounded-xl cursor-pointer"
                 >
                   <option value="__all__">Барча категория</option>
                   {complexes.map(c => <option key={c._id} value={c._id}>{c.name}</option>)}
@@ -1391,7 +1391,7 @@ export default function Smeta() {
               <select
                 value={selectedProject}
                 onChange={e => setSelectedProject(e.target.value)}
-                className="w-full text-xs pl-7 pr-2 py-1.5 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-200 bg-white appearance-none cursor-pointer"
+                className="input text-xs pl-7 pr-8 rounded-xl cursor-pointer"
               >
                 <option value="__all__">Барча объектлар</option>
                 {visibleProjects.map(p => <option key={p._id} value={p._id}>{p.name}</option>)}

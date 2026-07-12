@@ -115,7 +115,7 @@ export default function HrmRecruitment({ departments = [] }) {
         {view === 'pipeline' && (
           <>
             <select value={selectedVacancy || ''} onChange={e => setSelectedVacancy(e.target.value || null)}
-              className="px-3 py-2 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-sm focus:outline-none">
+              className="input">
               <option value="">Барча вакансиялар</option>
               {vacancies.map(v => <option key={v._id} value={v._id}>{v.title}</option>)}
             </select>
@@ -215,19 +215,19 @@ export default function HrmRecruitment({ departments = [] }) {
         <form onSubmit={vacForm.handleSubmit(d => saveVacMut.mutate(d))} className="space-y-4">
           <div>
             <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">Номи *</label>
-            <input {...vacForm.register('title', { required: true })} className="w-full px-3 py-2 border border-slate-300 dark:border-slate-600 rounded-lg text-sm bg-white dark:bg-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500" />
+            <input {...vacForm.register('title', { required: true })} className="input focus:ring-2 focus:ring-blue-500" />
           </div>
           <div className="grid grid-cols-2 gap-4">
             <div>
               <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">Бўлим</label>
-              <select {...vacForm.register('departmentId')} className="w-full px-3 py-2 border border-slate-300 dark:border-slate-600 rounded-lg text-sm bg-white dark:bg-slate-800 focus:outline-none">
+              <select {...vacForm.register('departmentId')} className="input">
                 <option value="">Танланмаган</option>
                 {departments.map(d => <option key={d._id} value={d._id}>{d.name}</option>)}
               </select>
             </div>
             <div>
               <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">Шартнома</label>
-              <select {...vacForm.register('contractType')} className="w-full px-3 py-2 border border-slate-300 dark:border-slate-600 rounded-lg text-sm bg-white dark:bg-slate-800 focus:outline-none">
+              <select {...vacForm.register('contractType')} className="input">
                 {Object.entries(CONTRACT_MAP).map(([v, l]) => <option key={v} value={v}>{l}</option>)}
               </select>
             </div>
@@ -239,7 +239,7 @@ export default function HrmRecruitment({ departments = [] }) {
                 value={vacWatch('salaryFrom') ?? ''}
                 onChange={(raw) => vacSetValue('salaryFrom', raw === '' ? '' : raw)}
                 placeholder="0"
-                className="w-full px-3 py-2 border border-slate-300 dark:border-slate-600 rounded-lg text-sm bg-white dark:bg-slate-800 focus:outline-none"
+                className="input"
               />
             </div>
             <div>
@@ -248,23 +248,23 @@ export default function HrmRecruitment({ departments = [] }) {
                 value={vacWatch('salaryTo') ?? ''}
                 onChange={(raw) => vacSetValue('salaryTo', raw === '' ? '' : raw)}
                 placeholder="0"
-                className="w-full px-3 py-2 border border-slate-300 dark:border-slate-600 rounded-lg text-sm bg-white dark:bg-slate-800 focus:outline-none"
+                className="input"
               />
             </div>
           </div>
           <div>
             <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">Ҳолат</label>
-            <select {...vacForm.register('status')} className="w-full px-3 py-2 border border-slate-300 dark:border-slate-600 rounded-lg text-sm bg-white dark:bg-slate-800 focus:outline-none">
+            <select {...vacForm.register('status')} className="input">
               {Object.entries(VAC_STATUS).map(([v, l]) => <option key={v} value={v}>{l}</option>)}
             </select>
           </div>
           <div>
             <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">Тавсиф</label>
-            <textarea {...vacForm.register('description')} rows={2} className="w-full px-3 py-2 border border-slate-300 dark:border-slate-600 rounded-lg text-sm bg-white dark:bg-slate-800 focus:outline-none resize-none" />
+            <textarea {...vacForm.register('description')} rows={2} className="input resize-none" />
           </div>
           <div>
             <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">Талаблар</label>
-            <textarea {...vacForm.register('requirements')} rows={3} className="w-full px-3 py-2 border border-slate-300 dark:border-slate-600 rounded-lg text-sm bg-white dark:bg-slate-800 focus:outline-none resize-none" />
+            <textarea {...vacForm.register('requirements')} rows={3} className="input resize-none" />
           </div>
           <div className="flex justify-end gap-3 pt-2">
             <Button type="button" variant="secondary" onClick={() => setShowVacModal(false)}>Бекор</Button>
@@ -277,7 +277,7 @@ export default function HrmRecruitment({ departments = [] }) {
         <form onSubmit={candForm.handleSubmit(d => saveCandMut.mutate(d))} className="space-y-4">
           <div>
             <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">Вакансия *</label>
-            <select {...candForm.register('vacancyId', { required: true })} className="w-full px-3 py-2 border border-slate-300 dark:border-slate-600 rounded-lg text-sm bg-white dark:bg-slate-800 focus:outline-none">
+            <select {...candForm.register('vacancyId', { required: true })} className="input">
               <option value="">Танланг...</option>
               {vacancies.map(v => <option key={v._id} value={v._id}>{v.title}</option>)}
             </select>
@@ -285,21 +285,21 @@ export default function HrmRecruitment({ departments = [] }) {
           <div className="grid grid-cols-2 gap-4">
             <div>
               <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">Фамилия *</label>
-              <input {...candForm.register('lastName', { required: true })} className="w-full px-3 py-2 border border-slate-300 dark:border-slate-600 rounded-lg text-sm bg-white dark:bg-slate-800 focus:outline-none" />
+              <input {...candForm.register('lastName', { required: true })} className="input" />
             </div>
             <div>
               <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">Исм *</label>
-              <input {...candForm.register('firstName', { required: true })} className="w-full px-3 py-2 border border-slate-300 dark:border-slate-600 rounded-lg text-sm bg-white dark:bg-slate-800 focus:outline-none" />
+              <input {...candForm.register('firstName', { required: true })} className="input" />
             </div>
           </div>
           <div className="grid grid-cols-2 gap-4">
             <div>
               <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">Телефон</label>
-              <input {...candForm.register('phone')} className="w-full px-3 py-2 border border-slate-300 dark:border-slate-600 rounded-lg text-sm bg-white dark:bg-slate-800 focus:outline-none" />
+              <input {...candForm.register('phone')} className="input" />
             </div>
             <div>
               <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">Манба</label>
-              <select {...candForm.register('source')} className="w-full px-3 py-2 border border-slate-300 dark:border-slate-600 rounded-lg text-sm bg-white dark:bg-slate-800 focus:outline-none">
+              <select {...candForm.register('source')} className="input">
                 {Object.entries(SOURCE_LABELS).map(([v, l]) => <option key={v} value={v}>{l}</option>)}
               </select>
             </div>
@@ -310,12 +310,12 @@ export default function HrmRecruitment({ departments = [] }) {
               value={candWatch('expectedSalary') ?? ''}
               onChange={(raw) => candSetValue('expectedSalary', raw === '' ? '' : raw)}
               placeholder="0"
-              className="w-full px-3 py-2 border border-slate-300 dark:border-slate-600 rounded-lg text-sm bg-white dark:bg-slate-800 focus:outline-none"
+              className="input"
             />
           </div>
           <div>
             <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">Изоҳ</label>
-            <textarea {...candForm.register('notes')} rows={2} className="w-full px-3 py-2 border border-slate-300 dark:border-slate-600 rounded-lg text-sm bg-white dark:bg-slate-800 focus:outline-none resize-none" />
+            <textarea {...candForm.register('notes')} rows={2} className="input resize-none" />
           </div>
           <div className="flex justify-end gap-3 pt-2">
             <Button type="button" variant="secondary" onClick={() => setShowCandModal(false)}>Бекор</Button>

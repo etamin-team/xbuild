@@ -971,7 +971,7 @@ export default function Stages() {
                   setSelectedProject('');
                   setSelectedStageId(null);
                 }}
-                className="input pl-7 pr-8 text-xs min-w-40 appearance-none cursor-pointer"
+                className="input pl-7 pr-8 text-xs min-w-40 cursor-pointer"
               >
                 <option value="__all__">Барча Объектлар</option>
                 {complexes.map(c => (
@@ -989,11 +989,15 @@ export default function Stages() {
             <select
               value={selectedProject}
               onChange={(e) => { setSelectedProject(e.target.value); setSelectedStageId(null); }}
-              className="input pl-7 pr-8 text-xs min-w-50 appearance-none cursor-pointer"
+              className="input pl-7 pr-8 text-xs min-w-50 cursor-pointer"
             >
-              {visibleProjects.map(p => (
-                <option key={p._id} value={p._id}>{p.name}</option>
-              ))}
+              {visibleProjects.length === 0 ? (
+                <option value="">Лойиҳалар йўқ</option>
+              ) : (
+                visibleProjects.map(p => (
+                  <option key={p._id} value={p._id}>{p.name}</option>
+                ))
+              )}
             </select>
           </div>
         </div>

@@ -352,7 +352,7 @@ export default function HrmAttendancePage({ employees: propEmployees = [] }) {
         <select
           value={empFilter}
           onChange={e => setEmpFilter(e.target.value)}
-          className="px-3 py-2 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 shadow-sm"
+          className="input shadow-sm sm:w-48"
         >
           <option value="">Барча ходимлар</option>
           {employees.map(e => (
@@ -364,7 +364,7 @@ export default function HrmAttendancePage({ employees: propEmployees = [] }) {
           <select
             value={statusFilter}
             onChange={e => setStatusFilter(e.target.value)}
-            className="px-3 py-2 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 shadow-sm"
+            className="input shadow-sm sm:w-44"
           >
             <option value="">Барча ҳолатлар</option>
             {Object.entries(STATUS_LABELS).map(([v, l]) => (
@@ -512,7 +512,7 @@ export default function HrmAttendancePage({ employees: propEmployees = [] }) {
               </label>
               <select
                 {...register('employeeId', { required: true })}
-                className="w-full px-3 py-2 border border-slate-300 dark:border-slate-600 rounded-xl text-sm bg-white dark:bg-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                className="input"
               >
                 <option value="">Танланг...</option>
                 {employees.map(e => (
@@ -530,7 +530,7 @@ export default function HrmAttendancePage({ employees: propEmployees = [] }) {
               <input
                 {...register('date', { required: true })}
                 type="date"
-                className="w-full px-3 py-2 border border-slate-300 dark:border-slate-600 rounded-xl text-sm bg-white dark:bg-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                className="input"
               />
             </div>
             <div>
@@ -539,7 +539,7 @@ export default function HrmAttendancePage({ employees: propEmployees = [] }) {
               </label>
               <select
                 {...register('status')}
-                className="w-full px-3 py-2 border border-slate-300 dark:border-slate-600 rounded-xl text-sm bg-white dark:bg-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                className="input"
               >
                 {Object.entries(STATUS_LABELS).map(([v, l]) => (
                   <option key={v} value={v}>{l}</option>
@@ -556,7 +556,7 @@ export default function HrmAttendancePage({ employees: propEmployees = [] }) {
               <input
                 {...register('checkIn')}
                 type="time"
-                className="w-full px-3 py-2 border border-slate-300 dark:border-slate-600 rounded-xl text-sm bg-white dark:bg-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                className="input"
               />
             </div>
             <div>
@@ -566,7 +566,7 @@ export default function HrmAttendancePage({ employees: propEmployees = [] }) {
               <input
                 {...register('checkOut')}
                 type="time"
-                className="w-full px-3 py-2 border border-slate-300 dark:border-slate-600 rounded-xl text-sm bg-white dark:bg-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                className="input"
               />
             </div>
           </div>
@@ -579,7 +579,7 @@ export default function HrmAttendancePage({ employees: propEmployees = [] }) {
               <input
                 {...register('hoursWorked')}
                 type="number" min="0" max="24" step="0.5"
-                className="w-full px-3 py-2 border border-slate-300 dark:border-slate-600 rounded-xl text-sm bg-white dark:bg-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                className="input"
               />
             </div>
             <div>
@@ -589,7 +589,7 @@ export default function HrmAttendancePage({ employees: propEmployees = [] }) {
               <input
                 {...register('overtime')}
                 type="number" min="0" step="0.5"
-                className="w-full px-3 py-2 border border-slate-300 dark:border-slate-600 rounded-xl text-sm bg-white dark:bg-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                className="input"
               />
             </div>
           </div>
@@ -602,7 +602,7 @@ export default function HrmAttendancePage({ employees: propEmployees = [] }) {
               {...register('note')}
               type="text"
               placeholder="Ихтиёрий изоҳ..."
-              className="w-full px-3 py-2 border border-slate-300 dark:border-slate-600 rounded-xl text-sm bg-white dark:bg-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500"
+              className="input"
             />
           </div>
 

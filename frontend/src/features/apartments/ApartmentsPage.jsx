@@ -355,7 +355,7 @@ export default function ApartmentsPage({ apiConfig }) {
                   <select
                     value={selectedCategory}
                     onChange={(e) => setSelectedCategory(e.target.value)}
-                    className="input pl-7 pr-8 text-xs min-w-[160px] appearance-none cursor-pointer"
+                    className="input pl-7 pr-8 text-xs min-w-[160px] cursor-pointer"
                   >
                     <option value="__all__">Барча категория</option>
                     {complexes.map(c => (
@@ -370,7 +370,7 @@ export default function ApartmentsPage({ apiConfig }) {
                 <select
                   value={selectedProject}
                   onChange={(e) => setSelectedProject(e.target.value)}
-                  className="input pl-7 pr-8 text-xs min-w-[180px] appearance-none cursor-pointer"
+                  className="input pl-7 pr-8 text-xs min-w-[180px] cursor-pointer"
                 >
                   <option value="">— Объект танланг —</option>
                   {visibleProjects.map(p => (

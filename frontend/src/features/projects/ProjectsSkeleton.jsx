@@ -1,6 +1,6 @@
 
 function Sk({ className }) {
-  return <div className={`bg-slate-200 rounded-lg animate-pulse ${className}`} />;
+  return <div className={`skeleton-shimmer rounded-lg ${className}`} />;
 }
 
 function Divider() {

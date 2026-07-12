@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { ChevronDown, Info, X } from 'lucide-react';
+import { Info, X } from 'lucide-react';
 import { Modal } from '../../../components/common/Modal';
 import { Button } from '../../../components/common/Button';
 
@@ -63,10 +63,7 @@ function FieldLabel({ children, required }) {
 
 function SelectField({ children, ...props }) {
   return (
-    <div className="relative">
-      <select {...props} className="input appearance-none pr-9">{children}</select>
-      <ChevronDown size={15} className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-slate-400" />
-    </div>
+    <select {...props} className="input">{children}</select>
   );
 }
 

@@ -1,5 +1,6 @@
 import { Loader2 } from 'lucide-react';
 import { cn } from '../../utils/cn';
+import { TableCardSkeleton } from './Skeleton';
 
 export function Spinner({ size = 'md', className }) {
   const px = { sm: 14, md: 22, lg: 32 };
@@ -17,27 +18,19 @@ export function PageLoader() {
   );
 }
 
-export function LoadingOverlay({ text = 'Yuklanmoqda...' }) {
-  return (
-    <div className="flex flex-col items-center justify-center py-20 gap-3">
-      <Spinner size="lg" />
-      <p className="text-sm text-slate-400">{text}</p>
-    </div>
-  );
+/** Prefer table/list skeletons on pages; this falls back to a smooth table shimmer. */
+export function LoadingOverlay({ variant = 'table' }) {
+  if (variant === 'spinner') {
+    return (
+      <div className="flex flex-col items-center justify-center py-20 gap-3">
+        <Spinner size="lg" />
+        <p className="text-sm text-slate-400">Yuklanmoqda...</p>
+      </div>
+    );
+  }
+  return <TableCardSkeleton rows={6} cols={5} />;
 }
 
 export function TableSkeleton({ rows = 5, cols = 5 }) {
-  return (
-    <tbody>
-      {Array.from({ length: rows }).map((_, r) => (
-        <tr key={r}>
-          {Array.from({ length: cols }).map((_, c) => (
-            <td key={c} className="px-4 py-3">
-              <div className="h-4 bg-slate-100 rounded animate-pulse" style={{ width: `${60 + Math.random() * 40}%` }} />
-            </td>
-          ))}
-        </tr>
-      ))}
-    </tbody>
-  );
+  return <TableCardSkeleton rows={rows} cols={cols} />;
 }

@@ -148,7 +148,7 @@ export default function HrmSaleCategories() {
             <input
               {...register('name', { required: 'Номини киритинг' })}
               placeholder="Масалан: Квартира сотиш"
-              className="w-full px-3 py-2 border border-slate-300 dark:border-slate-600 rounded-lg text-sm bg-white dark:bg-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500"
+              className="input focus:ring-2 focus:ring-blue-500"
             />
             {errors.name && <p className="text-red-500 text-xs mt-1">{errors.name.message}</p>}
           </div>
@@ -159,14 +159,14 @@ export default function HrmSaleCategories() {
               <input
                 {...register('code')}
                 placeholder="APARTMENT"
-                className="w-full px-3 py-2 border border-slate-300 dark:border-slate-600 rounded-lg text-sm bg-white dark:bg-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500 uppercase"
+                className="input focus:ring-2 focus:ring-blue-500 uppercase"
               />
             </div>
             <div>
               <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">KPI ўлчов</label>
               <select
                 {...register('unit')}
-                className="w-full px-3 py-2 border border-slate-300 dark:border-slate-600 rounded-lg text-sm bg-white dark:bg-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                className="input focus:ring-2 focus:ring-blue-500"
               >
                 <option value="amount">Сумма (сўм)</option>
                 <option value="count">Сони (дона)</option>
@@ -195,7 +195,7 @@ export default function HrmSaleCategories() {
               {...register('description')}
               rows={2}
               placeholder="Иқтиёрий..."
-              className="w-full px-3 py-2 border border-slate-300 dark:border-slate-600 rounded-lg text-sm bg-white dark:bg-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500 resize-none"
+              className="input focus:ring-2 focus:ring-blue-500 resize-none"
             />
           </div>
 

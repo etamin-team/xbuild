@@ -244,7 +244,7 @@ export default function HrmEmployeesPage() {
         <select
           value={deptFilter}
           onChange={e => setDeptFilter(e.target.value)}
-          className="px-3 py-2 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-sm focus:outline-none"
+          className="input"
         >
           <option value="">Барча бўлимлар</option>
           {depts.map(d => <option key={d._id} value={d._id}>{d.name}</option>)}
@@ -374,24 +374,24 @@ export default function HrmEmployeesPage() {
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
             <div>
               <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">Familiya *</label>
-              <input {...register('lastName', { required: 'Majburiy' })} className="w-full px-3 py-2 border border-slate-300 dark:border-slate-600 rounded-lg text-sm bg-white dark:bg-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500" />
+              <input {...register('lastName', { required: 'Majburiy' })} className="input focus:ring-2 focus:ring-blue-500" />
               {errors.lastName && <p className="text-red-500 text-xs mt-1">{errors.lastName.message}</p>}
             </div>
             <div>
               <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">Ism *</label>
-              <input {...register('firstName', { required: 'Majburiy' })} className="w-full px-3 py-2 border border-slate-300 dark:border-slate-600 rounded-lg text-sm bg-white dark:bg-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500" />
+              <input {...register('firstName', { required: 'Majburiy' })} className="input focus:ring-2 focus:ring-blue-500" />
               {errors.firstName && <p className="text-red-500 text-xs mt-1">{errors.firstName.message}</p>}
             </div>
             <div>
               <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">Otasining ismi</label>
-              <input {...register('middleName')} className="w-full px-3 py-2 border border-slate-300 dark:border-slate-600 rounded-lg text-sm bg-white dark:bg-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500" />
+              <input {...register('middleName')} className="input focus:ring-2 focus:ring-blue-500" />
             </div>
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
               <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">Telefon</label>
-              <input {...register('phone')} className="w-full px-3 py-2 border border-slate-300 dark:border-slate-600 rounded-lg text-sm bg-white dark:bg-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500" />
+              <input {...register('phone')} className="input focus:ring-2 focus:ring-blue-500" />
               {!showSecondPhone && (
                 <button
                   type="button"
@@ -404,7 +404,7 @@ export default function HrmEmployeesPage() {
             </div>
             <div>
               <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">Email</label>
-              <input {...register('email')} type="email" className="w-full px-3 py-2 border border-slate-300 dark:border-slate-600 rounded-lg text-sm bg-white dark:bg-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500" />
+              <input {...register('email')} type="email" className="input focus:ring-2 focus:ring-blue-500" />
             </div>
           </div>
 
@@ -437,7 +437,7 @@ export default function HrmEmployeesPage() {
                 <input
                   {...register('position')}
                   placeholder="Масалан: HR Manager"
-                  className="w-full px-3 py-2 border border-slate-300 dark:border-slate-600 rounded-lg text-sm bg-white dark:bg-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                  className="input focus:ring-2 focus:ring-blue-500"
                 />
               </div>
               <div>
@@ -469,17 +469,17 @@ export default function HrmEmployeesPage() {
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
             <div>
               <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">Shartnoma turi</label>
-              <select {...register('contractType')} className="w-full px-3 py-2 border border-slate-300 dark:border-slate-600 rounded-lg text-sm bg-white dark:bg-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500">
+              <select {...register('contractType')} className="input focus:ring-2 focus:ring-blue-500">
                 {Object.entries(CONTRACT_LABELS).map(([v, l]) => <option key={v} value={v}>{l}</option>)}
               </select>
             </div>
             <div>
               <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">Ishga kirgan sana</label>
-              <input {...register('hireDate')} type="date" className="w-full px-3 py-2 border border-slate-300 dark:border-slate-600 rounded-lg text-sm bg-white dark:bg-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500" />
+              <input {...register('hireDate')} type="date" className="input focus:ring-2 focus:ring-blue-500" />
             </div>
             <div>
               <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">Maosh turi</label>
-              <select {...register('salaryType')} className="w-full px-3 py-2 border border-slate-300 dark:border-slate-600 rounded-lg text-sm bg-white dark:bg-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500">
+              <select {...register('salaryType')} className="input focus:ring-2 focus:ring-blue-500">
                 <option value="fixed">Фиксирлangan (оклад)</option>
                 <option value="percent">Фоиз (комиссия)</option>
                 <option value="mixed">Аралаш (оклад + фоиз)</option>
@@ -497,7 +497,7 @@ export default function HrmEmployeesPage() {
                     value={watch('baseSalary') ?? ''}
                     onChange={(raw) => setValue('baseSalary', raw === '' ? '' : raw)}
                     placeholder="0"
-                    className="w-full px-3 py-2 border border-slate-300 dark:border-slate-600 rounded-lg text-sm bg-white dark:bg-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                    className="input focus:ring-2 focus:ring-blue-500"
                   />
                 </div>
               )}
@@ -511,7 +511,7 @@ export default function HrmEmployeesPage() {
                     max="100"
                     step="0.1"
                     placeholder="Масалан: 1.5"
-                    className="w-full px-3 py-2 border border-slate-300 dark:border-slate-600 rounded-lg text-sm bg-white dark:bg-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                    className="input focus:ring-2 focus:ring-blue-500"
                   />
                   <p className="text-xs text-slate-400 mt-1">Сотиш суммасидан фоиз (CRM дан автоматик олинади)</p>
                 </div>
@@ -525,12 +525,12 @@ export default function HrmEmployeesPage() {
                   value={watch('kpiPlan') ?? ''}
                   onChange={(raw) => setValue('kpiPlan', raw === '' ? '' : raw)}
                   placeholder="Масалан: 100 000 000"
-                  className="w-full px-3 py-2 border border-slate-300 dark:border-slate-600 rounded-lg text-sm bg-white dark:bg-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                  className="input focus:ring-2 focus:ring-blue-500"
                 />
               </div>
               <div>
                 <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">KPI тури</label>
-                <select {...register('kpiType')} className="w-full px-3 py-2 border border-slate-300 dark:border-slate-600 rounded-lg text-sm bg-white dark:bg-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500">
+                <select {...register('kpiType')} className="input focus:ring-2 focus:ring-blue-500">
                   <option value="sales">Сотиш бўйича</option>
                   <option value="activity">Фаоллик бўйича</option>
                 </select>
@@ -544,7 +544,7 @@ export default function HrmEmployeesPage() {
                   value={watch('bonusAt70') ?? ''}
                   onChange={(raw) => setValue('bonusAt70', raw === '' ? '' : raw)}
                   placeholder="0"
-                  className="w-full px-3 py-2 border border-slate-300 dark:border-slate-600 rounded-lg text-sm bg-white dark:bg-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                  className="input focus:ring-2 focus:ring-blue-500"
                 />
               </div>
               <div>
@@ -553,7 +553,7 @@ export default function HrmEmployeesPage() {
                   value={watch('bonusAt100') ?? ''}
                   onChange={(raw) => setValue('bonusAt100', raw === '' ? '' : raw)}
                   placeholder="0"
-                  className="w-full px-3 py-2 border border-slate-300 dark:border-slate-600 rounded-lg text-sm bg-white dark:bg-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                  className="input focus:ring-2 focus:ring-blue-500"
                 />
               </div>
             </div>
@@ -621,7 +621,7 @@ export default function HrmEmployeesPage() {
           {editing && (
             <div>
               <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">Holat</label>
-              <select {...register('status')} className="w-full px-3 py-2 border border-slate-300 dark:border-slate-600 rounded-lg text-sm bg-white dark:bg-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500">
+              <select {...register('status')} className="input focus:ring-2 focus:ring-blue-500">
                 {Object.entries(STATUS_LABELS).map(([v, l]) => <option key={v} value={v}>{l}</option>)}
               </select>
             </div>
@@ -629,7 +629,7 @@ export default function HrmEmployeesPage() {
 
           <div>
             <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">Manzil</label>
-            <input {...register('address')} className="w-full px-3 py-2 border border-slate-300 dark:border-slate-600 rounded-lg text-sm bg-white dark:bg-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500" />
+            <input {...register('address')} className="input focus:ring-2 focus:ring-blue-500" />
           </div>
 
           <div className="rounded-xl border border-slate-200 dark:border-slate-700 p-3 bg-slate-50/70 dark:bg-slate-800/40">

@@ -234,7 +234,7 @@ export default function HrmPerformanceReview({ employees = [] }) {
 
       <div className="flex flex-wrap gap-3 items-center">
         <select value={empFilter} onChange={e => setEmpFilter(e.target.value)}
-          className="px-3 py-2 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-sm focus:outline-none">
+          className="input">
           <option value="">Барча ходимлар</option>
           {employees.map(e => <option key={e._id} value={e._id}>{e.lastName} {e.firstName}</option>)}
         </select>
@@ -243,10 +243,10 @@ export default function HrmPerformanceReview({ employees = [] }) {
           value={periodFilter}
           onChange={e => setPeriodFilter(e.target.value)}
           placeholder="Давр"
-          className="px-3 py-2 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-sm focus:outline-none"
+          className="input"
         />
         <select value={statusFilter} onChange={e => setStatusFilter(e.target.value)}
-          className="px-3 py-2 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-sm focus:outline-none">
+          className="input">
           <option value="">Барча ҳолатлар</option>
           {Object.entries(STATUS_LABELS).map(([v, l]) => <option key={v} value={v}>{l}</option>)}
         </select>
@@ -282,7 +282,7 @@ export default function HrmPerformanceReview({ employees = [] }) {
             <div>
               <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">Ходим *</label>
               <select {...register('employeeId', { required: true })}
-                className="w-full px-3 py-2 border border-slate-300 dark:border-slate-600 rounded-lg text-sm bg-white dark:bg-slate-800 focus:outline-none">
+                className="input">
                 <option value="">Танланг...</option>
                 {employees.map(e => <option key={e._id} value={e._id}>{e.lastName} {e.firstName}</option>)}
               </select>
@@ -290,12 +290,12 @@ export default function HrmPerformanceReview({ employees = [] }) {
             <div>
               <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">Давр *</label>
               <input {...register('period', { required: true })} type="month"
-                className="w-full px-3 py-2 border border-slate-300 dark:border-slate-600 rounded-lg text-sm bg-white dark:bg-slate-800 focus:outline-none" />
+                className="input" />
             </div>
             <div>
               <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">Давр тури</label>
               <select {...register('periodType')}
-                className="w-full px-3 py-2 border border-slate-300 dark:border-slate-600 rounded-lg text-sm bg-white dark:bg-slate-800 focus:outline-none">
+                className="input">
                 {Object.entries(PERIOD_TYPE).map(([v, l]) => <option key={v} value={v}>{l}</option>)}
               </select>
             </div>
@@ -346,7 +346,7 @@ export default function HrmPerformanceReview({ employees = [] }) {
             <div>
               <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">Умумий баҳо</label>
               <select {...register('rating')}
-                className="w-full px-3 py-2 border border-slate-300 dark:border-slate-600 rounded-lg text-sm bg-white dark:bg-slate-800 focus:outline-none">
+                className="input">
                 {Object.entries(RATING_LABELS).map(([v, l]) => <option key={v} value={v}>{l}</option>)}
               </select>
             </div>
@@ -354,12 +354,12 @@ export default function HrmPerformanceReview({ employees = [] }) {
           <div>
             <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">Раҳбар изоҳи</label>
             <textarea {...register('reviewerComment')} rows={2}
-              className="w-full px-3 py-2 border border-slate-300 dark:border-slate-600 rounded-lg text-sm bg-white dark:bg-slate-800 focus:outline-none resize-none" />
+              className="input resize-none" />
           </div>
           <div>
             <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">Ходим ўз-баҳоси</label>
             <textarea {...register('selfComment')} rows={2}
-              className="w-full px-3 py-2 border border-slate-300 dark:border-slate-600 rounded-lg text-sm bg-white dark:bg-slate-800 focus:outline-none resize-none" />
+              className="input resize-none" />
           </div>
           <div className="flex justify-end gap-3 pt-2">
             <Button type="button" variant="secondary" onClick={() => setShowModal(false)}>Бекор</Button>

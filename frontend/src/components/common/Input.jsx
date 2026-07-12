@@ -17,7 +17,26 @@ export function Input({ label, error, required, className, ...props }) {
   );
 }
 
-export function Select({ label, error, required, children, className, ...props }) {
+/**
+ * Native select with consistent chevron styling (via select.input CSS).
+ * Pass `options={[]}` to show a disabled empty state.
+ */
+export function Select({
+  label,
+  error,
+  required,
+  children,
+  className,
+  options,
+  placeholder = '— Танланг —',
+  emptyLabel = 'Рўйхат бўш',
+  valueKey = 'value',
+  labelKey = 'label',
+  ...props
+}) {
+  const hasOptionsArray = Array.isArray(options);
+  const isEmpty = hasOptionsArray && options.length === 0;
+
   return (
     <div>
       {label && (
@@ -26,11 +45,34 @@ export function Select({ label, error, required, children, className, ...props }
         </label>
       )}
       <select
-        className={cn('input cursor-pointer', error && 'input-error', className)}
+        className={cn('input', error && 'input-error', className)}
+        disabled={props.disabled || isEmpty}
         {...props}
       >
-        {children}
+        {isEmpty ? (
+          <option value="">{emptyLabel}</option>
+        ) : hasOptionsArray ? (
+          <>
+            {placeholder != null && (
+              <option value="">{placeholder}</option>
+            )}
+            {options.map((opt) => {
+              const val = typeof opt === 'object' ? opt[valueKey] : opt;
+              const lab = typeof opt === 'object' ? opt[labelKey] : String(opt);
+              return (
+                <option key={String(val)} value={val}>
+                  {lab}
+                </option>
+              );
+            })}
+          </>
+        ) : (
+          children
+        )}
       </select>
+      {isEmpty && (
+        <p className="mt-1.5 text-xs text-slate-400">Ҳозирча танлаш учун маълумот йўқ</p>
+      )}
       {error && <p className="form-error">{error}</p>}
     </div>
   );

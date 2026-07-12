@@ -172,7 +172,7 @@ export default function HrmSalesManagement() {
         <select
           value={empFilter}
           onChange={e => setEmpFilter(e.target.value)}
-          className="px-3 py-2 text-sm bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl focus:outline-none"
+          className="input"
         >
           <option value="">Барча ходимлар</option>
           {employees.map(e => (
@@ -183,7 +183,7 @@ export default function HrmSalesManagement() {
         <select
           value={catFilter}
           onChange={e => setCatFilter(e.target.value)}
-          className="px-3 py-2 text-sm bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl focus:outline-none"
+          className="input"
         >
           <option value="">Барча категориялар</option>
           {categories.map(c => (
@@ -329,7 +329,7 @@ export default function HrmSalesManagement() {
               <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">Ходим *</label>
               <select
                 {...register('employeeId', { required: 'Ходимни танланг' })}
-                className="w-full px-3 py-2 border border-slate-300 dark:border-slate-600 rounded-lg text-sm bg-white dark:bg-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                className="input focus:ring-2 focus:ring-blue-500"
               >
                 <option value="">Танланг...</option>
                 {employees.map(e => (
@@ -342,7 +342,7 @@ export default function HrmSalesManagement() {
               <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">Категория</label>
               <select
                 {...register('categoryId')}
-                className="w-full px-3 py-2 border border-slate-300 dark:border-slate-600 rounded-lg text-sm bg-white dark:bg-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                className="input focus:ring-2 focus:ring-blue-500"
               >
                 <option value="">Танланмаган</option>
                 {categories.map(c => <option key={c._id} value={c._id}>{c.name}</option>)}
@@ -357,7 +357,7 @@ export default function HrmSalesManagement() {
                 value={watch('amount') ?? ''}
                 onChange={v => setValue('amount', v)}
                 placeholder="0"
-                className="w-full px-3 py-2 border border-slate-300 dark:border-slate-600 rounded-lg text-sm bg-white dark:bg-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                className="input focus:ring-2 focus:ring-blue-500"
               />
             </div>
             <div>
@@ -366,7 +366,7 @@ export default function HrmSalesManagement() {
                 {...register('count')}
                 type="number"
                 min="1"
-                className="w-full px-3 py-2 border border-slate-300 dark:border-slate-600 rounded-lg text-sm bg-white dark:bg-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                className="input focus:ring-2 focus:ring-blue-500"
               />
             </div>
           </div>
@@ -377,14 +377,14 @@ export default function HrmSalesManagement() {
               <input
                 {...register('date', { required: 'Санани киритинг' })}
                 type="date"
-                className="w-full px-3 py-2 border border-slate-300 dark:border-slate-600 rounded-lg text-sm bg-white dark:bg-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                className="input focus:ring-2 focus:ring-blue-500"
               />
             </div>
             <div>
               <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">Ҳолат</label>
               <select
                 {...register('status')}
-                className="w-full px-3 py-2 border border-slate-300 dark:border-slate-600 rounded-lg text-sm bg-white dark:bg-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                className="input focus:ring-2 focus:ring-blue-500"
               >
                 <option value="confirmed">Тасдиқланган</option>
                 <option value="pending">Кутилмоқда</option>
@@ -397,7 +397,7 @@ export default function HrmSalesManagement() {
             <input
               {...register('clientName')}
               placeholder="Масалан: Алиев Алишер"
-              className="w-full px-3 py-2 border border-slate-300 dark:border-slate-600 rounded-lg text-sm bg-white dark:bg-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500"
+              className="input focus:ring-2 focus:ring-blue-500"
             />
           </div>
 
@@ -407,7 +407,7 @@ export default function HrmSalesManagement() {
               {...register('description')}
               rows={2}
               placeholder="Иқтиёрий..."
-              className="w-full px-3 py-2 border border-slate-300 dark:border-slate-600 rounded-lg text-sm bg-white dark:bg-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500 resize-none"
+              className="input focus:ring-2 focus:ring-blue-500 resize-none"
             />
           </div>
 
