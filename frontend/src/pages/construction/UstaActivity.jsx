@@ -10,7 +10,7 @@ import {
 } from 'lucide-react';
 import api from '../../api';
 import { PageWrapper } from '../../components/layout/PageWrapper';
-import { LoadingOverlay } from '../../components/common/Spinner';
+import { StatCardsSkeleton, ListSkeleton } from '../../components/common/Skeleton';
 import { EmptyState } from '../../components/common/EmptyState';
 import { Button } from '../../components/common/Button';
 import { getInitials, formatDate, formatDateTime } from '../../utils/format';
@@ -34,11 +34,16 @@ export default function UstaActivity() {
     select: (r) => r?.data?.data || r?.data || [],
   });
 
-  // Fetch BOTH active + closed in one call
+  // Fetch BOTH active + closed in one call.
+  // GET /custody returns a paginated envelope: { items, stats, blocks, pagination }.
   const { data: allCustody = [], isLoading: custodyLoading } = useQuery({
     queryKey: ['custody-all-for-activity'],
     queryFn: () => api.get('/custody?status=all&limit=2000'),
-    select: (r) => r?.data || [],
+    select: (r) => {
+      const d = r?.data;
+      if (Array.isArray(d)) return d;
+      return Array.isArray(d?.items) ? d.items : [];
+    },
   });
 
   // ── Filter state ──────────────────────────────────────────────
@@ -247,13 +252,17 @@ export default function UstaActivity() {
       }
     >
       {/* Global KPIs */}
-      <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 mb-5">
-        <KpiBox icon={HardHat}     label="Жами уста"             value={globalKpis.totalUstas}         tone="slate" />
-        <KpiBox icon={Package}     label="Фаол назорат"         value={globalKpis.totalActive}        tone="amber" />
-        <KpiBox icon={ScanLine}    label="Блокка 30 кун"        value={globalKpis.transferredThisMonth} tone="emerald" />
-        <KpiBox icon={Undo2}       label="Қайтарилган 30 кун"  value={globalKpis.returnedThisMonth}    tone="blue" />
-        <KpiBox icon={AlertCircle} label="3 кундан эски фаол"  value={globalKpis.stuck}               tone="red" />
-      </div>
+      {isLoading ? (
+        <StatCardsSkeleton count={5} cols={5} className="mb-5" />
+      ) : (
+        <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 mb-5">
+          <KpiBox icon={HardHat}     label="Жами уста"             value={globalKpis.totalUstas}         tone="slate" />
+          <KpiBox icon={Package}     label="Фаол назорат"         value={globalKpis.totalActive}        tone="amber" />
+          <KpiBox icon={ScanLine}    label="Блокка 30 кун"        value={globalKpis.transferredThisMonth} tone="emerald" />
+          <KpiBox icon={Undo2}       label="Қайтарилган 30 кун"  value={globalKpis.returnedThisMonth}    tone="blue" />
+          <KpiBox icon={AlertCircle} label="3 кундан эски фаол"  value={globalKpis.stuck}               tone="red" />
+        </div>
+      )}
 
       {/* Filters */}
       <div className="card p-3 mb-4 space-y-2.5">
@@ -304,7 +313,7 @@ export default function UstaActivity() {
         </div>
       </div>
 
-      {isLoading ? <LoadingOverlay /> : searchedSummaries.length === 0 ? (
+      {isLoading ? <ListSkeleton rows={5} /> : searchedSummaries.length === 0 ? (
         <EmptyState
           icon={Inbox}
           title="Ҳеч қандай фаолият топилмади"

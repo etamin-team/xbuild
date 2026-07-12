@@ -10,6 +10,7 @@ import { Button } from '../../components/common/Button';
 import { StatusBadge } from '../../components/common/Badge';
 import { EmptyState } from '../../components/common/EmptyState';
 import { LoadingOverlay } from '../../components/common/Spinner';
+import { TableCardSkeleton } from '../../components/common/Skeleton';
 import { formatCurrency } from '../../utils/format';
 import { useNotify } from '../../hooks/useNotify';
 import { useAuthStore } from '../../store/authStore';
@@ -425,7 +426,7 @@ export default function HrmPayroll() {
         </div>
       )}
 
-      {isLoading ? <LoadingOverlay /> : records.length === 0 ? (
+      {isLoading ? <TableCardSkeleton rows={6} cols={6} /> : records.length === 0 ? (
         <EmptyState
           icon={Wallet}
           title="Маош маълумотлари йўқ"

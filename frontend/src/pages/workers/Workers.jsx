@@ -10,6 +10,7 @@ import { Button } from '../../components/common/Button';
 import { Modal } from '../../components/common/Modal';
 import { StatusBadge } from '../../components/common/Badge';
 import { LoadingOverlay } from '../../components/common/Spinner';
+import { TableCardSkeleton } from '../../components/common/Skeleton';
 import { EmptyState } from '../../components/common/EmptyState';
 import { formatCurrency, formatDate, getInitials } from '../../utils/format';
 import { useNotify } from '../../hooks/useNotify';
@@ -110,7 +111,7 @@ export default function Workers() {
         <input value={search} onChange={e => setSearch(e.target.value)} placeholder="Исм бўйича қидириш..." className="input max-w-xs" />
       </div>
 
-      {isLoading ? <LoadingOverlay /> : !data?.length ? (
+      {isLoading ? <TableCardSkeleton rows={6} cols={6} /> : !data?.length ? (
         <EmptyState icon={Users} title="Ишчилар топилмади"
           action={canManage ? <Button size="sm" onClick={openCreate}>Қўшиш</Button> : null}
         />

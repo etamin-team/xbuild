@@ -28,6 +28,7 @@ import { Modal } from '../../components/common/Modal';
 import { Badge } from '../../components/common/Badge';
 import { EmptyState } from '../../components/common/EmptyState';
 import { LoadingOverlay } from '../../components/common/Spinner';
+import { TableCardSkeleton } from '../../components/common/Skeleton';
 import { PageWrapper } from '../../components/layout/PageWrapper';
 import { formatCurrency } from '../../utils/format';
 import { useNotify } from '../../hooks/useNotify';
@@ -251,7 +252,7 @@ export default function HrmEmployeesPage() {
         </select>
       </div>
 
-      {isLoading ? <LoadingOverlay /> : employees.length === 0 ? (
+      {isLoading ? <TableCardSkeleton rows={6} cols={6} /> : employees.length === 0 ? (
         <EmptyState icon={User} title="Ходимлар йўқ" description="Биринчи ходимни қўшинг" />
       ) : (
         <div className="overflow-x-auto rounded-xl border border-slate-200 dark:border-slate-700">

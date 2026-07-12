@@ -10,7 +10,7 @@ import { PageWrapper } from '../../components/layout/PageWrapper';
 import { Button } from '../../components/common/Button';
 import { Modal } from '../../components/common/Modal';
 import { StatusBadge } from '../../components/common/Badge';
-import { LoadingOverlay } from '../../components/common/Spinner';
+import { CardGridSkeleton } from '../../components/common/Skeleton';
 import { getInitials, formatDate } from '../../utils/format';
 import { useConfirm } from '../../hooks/useConfirm';
 import { useAuthStore } from '../../store/authStore';
@@ -199,7 +199,7 @@ export default function Ustas() {
         </div>
       )}
 
-      {isLoading ? <LoadingOverlay /> : (
+      {isLoading ? <CardGridSkeleton count={6} /> : (
         <div className="overflow-x-auto rounded-xl border border-slate-200 shadow-sm">
           <table className="table">
             <thead>

@@ -11,7 +11,7 @@ import { PageWrapper } from '../../components/layout/PageWrapper';
 import { Button } from '../../components/common/Button';
 import { Modal } from '../../components/common/Modal';
 import { StatusBadge } from '../../components/common/Badge';
-import { LoadingOverlay } from '../../components/common/Spinner';
+import { TableCardSkeleton } from '../../components/common/Skeleton';
 import { getInitials, roleConfig, formatDate } from '../../utils/format';
 import { useConfirm } from '../../hooks/useConfirm';
 
@@ -174,7 +174,7 @@ export default function Users() {
     <PageWrapper title="Фойдаланувчилар" subtitle="Тизим фойдаланувчилари ва рухсатлар"
       actions={isAdmin && <Button icon={<Plus size={15} />} onClick={() => setShowCreate(true)}>Фойдаланувчи Қўшиш</Button>}
     >
-      {isLoading ? <LoadingOverlay /> : (
+      {isLoading ? <TableCardSkeleton rows={6} cols={6} /> : (
         <div className="table-wrap">
           <table className="table">
             <thead>

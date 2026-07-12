@@ -8,6 +8,7 @@ import { Modal } from '../../components/common/Modal';
 import { StatusBadge } from '../../components/common/Badge';
 import { EmptyState } from '../../components/common/EmptyState';
 import { LoadingOverlay } from '../../components/common/Spinner';
+import { TableCardSkeleton } from '../../components/common/Skeleton';
 import { formatDate } from '../../utils/format';
 import { useNotify } from '../../hooks/useNotify';
 import { useConfirm } from '../../hooks/useConfirm';
@@ -75,7 +76,7 @@ export default function HrmDocuments({ employees = [] }) {
         <Button onClick={openCreate} size="sm" icon={Plus}>Ҳужжат қўшиш</Button>
       </div>
 
-      {isLoading ? <LoadingOverlay /> : docs.length === 0 ? (
+      {isLoading ? <TableCardSkeleton rows={6} cols={6} /> : docs.length === 0 ? (
         <EmptyState icon={FileText} title="Ҳужжатлар йўқ" description="Ходимларнинг шартномалари ва ҳужжатларини сақланг" />
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">

@@ -8,6 +8,7 @@ import { Modal } from '../../components/common/Modal';
 import { StatusBadge } from '../../components/common/Badge';
 import { EmptyState } from '../../components/common/EmptyState';
 import { LoadingOverlay } from '../../components/common/Spinner';
+import { TableCardSkeleton } from '../../components/common/Skeleton';
 import { formatDate } from '../../utils/format';
 import { useNotify } from '../../hooks/useNotify';
 import { useConfirm } from '../../hooks/useConfirm';
@@ -190,7 +191,7 @@ export default function HrmLeaves({ employees = [] }) {
           <Button onClick={openCreate} size="sm" icon={<Plus size={14} />}>Таътил сўрови</Button>
         </div>
 
-        {isLoading ? <LoadingOverlay /> : leaves.length === 0 ? (
+        {isLoading ? <TableCardSkeleton rows={6} cols={6} /> : leaves.length === 0 ? (
           <EmptyState icon={CalendarOff} title="Таътил сўровлари йўқ" description="Ходимларнинг таътил сўровлари бу ерда кўринади" />
         ) : (
           <div className="overflow-x-auto rounded-xl border border-slate-200 dark:border-slate-700">

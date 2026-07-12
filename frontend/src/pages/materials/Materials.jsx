@@ -10,6 +10,7 @@ import { PageWrapper } from '../../components/layout/PageWrapper';
 import { Button } from '../../components/common/Button';
 import { Modal } from '../../components/common/Modal';
 import { LoadingOverlay } from '../../components/common/Spinner';
+import { TableCardSkeleton } from '../../components/common/Skeleton';
 import { EmptyState } from '../../components/common/EmptyState';
 import { formatCurrency, formatNumber } from '../../utils/format';
 import { useAuthStore } from '../../store/authStore';
@@ -184,7 +185,7 @@ export default function Materials() {
       </div>
       {labelPrinterNode}
 
-      {isLoading ? <LoadingOverlay /> : !data?.length ? (
+      {isLoading ? <TableCardSkeleton rows={6} cols={6} /> : !data?.length ? (
         <EmptyState
           icon={Package}
           title="Материаллар топилмади"

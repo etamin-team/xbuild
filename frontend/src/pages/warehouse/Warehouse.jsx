@@ -11,6 +11,7 @@ import { Button } from '../../components/common/Button';
 import { Modal } from '../../components/common/Modal';
 import { Combobox } from '../../components/common/Combobox';
 import { LoadingOverlay } from '../../components/common/Spinner';
+import { TableCardSkeleton } from '../../components/common/Skeleton';
 import { EmptyState } from '../../components/common/EmptyState';
 import { formatCurrency, formatDateTime, formatNumber } from '../../utils/format';
 import { useNotify } from '../../hooks/useNotify';
@@ -346,7 +347,7 @@ export default function Warehouse() {
         </div>
       ) : null}
     >
-      {warehousesLoading ? <LoadingOverlay /> : (
+      {warehousesLoading ? <TableCardSkeleton rows={6} cols={6} /> : (
         <div className="grid grid-cols-1 xl:grid-cols-[320px_minmax(0,1fr)] gap-5">
           <div className="space-y-3">
             {!warehouses?.length ? (
@@ -435,7 +436,7 @@ export default function Warehouse() {
                         <p className="text-xs text-slate-400 mt-0.5">Ҳар бир омбор учун алоҳида марка, ишлаб чиқарувчи, қолдиқ ва қиймат</p>
                       </div>
                     </div>
-                    {stockLoading ? <LoadingOverlay text="Қолдиқлар юкланмоқда..." /> : (
+                    {stockLoading ? <TableCardSkeleton rows={6} cols={6} /> : (
                       <div className="overflow-x-auto">
                         <table className="table">
                           <thead>
@@ -494,7 +495,7 @@ export default function Warehouse() {
                       </div>
                     </div>
                     <div className="p-4 space-y-3">
-                      {movementsLoading ? <LoadingOverlay text="Ҳаракатлар юкланмоқда..." /> : (
+                      {movementsLoading ? <TableCardSkeleton rows={6} cols={6} /> : (
                         (movements || []).length ? movements.map((movement) => (
                           <div key={movement._id} className="rounded-xl border border-slate-200 p-3">
                             <div className="flex items-start justify-between gap-3">

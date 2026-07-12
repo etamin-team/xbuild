@@ -11,7 +11,7 @@ import api from '../../api';
 import { PageWrapper } from '../../components/layout/PageWrapper';
 import { Button } from '../../components/common/Button';
 import { Modal } from '../../components/common/Modal';
-import { LoadingOverlay } from '../../components/common/Spinner';
+import { TableCardSkeleton } from '../../components/common/Skeleton';
 import { EmptyState } from '../../components/common/EmptyState';
 import { Combobox } from '../../components/common/Combobox';
 import { useNotify } from '../../hooks/useNotify';
@@ -295,7 +295,7 @@ function CatalogTab({ equipment, isLoading, activeCustody, canManage }) {
       </div>
 
       {/* Table */}
-      {isLoading ? <LoadingOverlay text="Ускунalar yuklanmoqda..." /> : (
+      {isLoading ? <TableCardSkeleton rows={6} cols={6} /> : (
         filtered.length === 0 ? (
           <EmptyState
             icon={Wrench}

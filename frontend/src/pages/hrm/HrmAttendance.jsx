@@ -12,6 +12,7 @@ import { Modal } from '../../components/common/Modal';
 import { Badge } from '../../components/common/Badge';
 import { EmptyState } from '../../components/common/EmptyState';
 import { LoadingOverlay } from '../../components/common/Spinner';
+import { TableCardSkeleton } from '../../components/common/Skeleton';
 import { PageWrapper } from '../../components/layout/PageWrapper';
 import { useNotify } from '../../hooks/useNotify';
 import { useConfirm } from '../../hooks/useConfirm';
@@ -400,7 +401,7 @@ export default function HrmAttendancePage({ employees: propEmployees = [] }) {
       </div>
 
       {isLoading ? (
-        <LoadingOverlay />
+        <TableCardSkeleton rows={6} cols={6} />
       ) : view === 'calendar' ? (
         allRecords.length === 0 && !isLoading ? (
           <CalendarGrid

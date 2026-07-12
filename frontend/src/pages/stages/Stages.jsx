@@ -12,6 +12,7 @@ import {
 import api from '../../api';
 import { PageWrapper }    from '../../components/layout/PageWrapper';
 import { LoadingOverlay } from '../../components/common/Spinner';
+import { ListSkeleton } from '../../components/common/Skeleton';
 import { Button }         from '../../components/common/Button';
 import { Modal }          from '../../components/common/Modal';
 import { EmptyState }     from '../../components/common/EmptyState';
@@ -1005,7 +1006,7 @@ export default function Stages() {
         )}
       </div>
 
-      {isLoading ? <LoadingOverlay /> : !groupedStages.length ? (
+      {isLoading ? <ListSkeleton rows={6} /> : !groupedStages.length ? (
         <EmptyState
           icon={Layers}
           title="Босқичлар топилмади"

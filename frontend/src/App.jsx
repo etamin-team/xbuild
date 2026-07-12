@@ -3,6 +3,7 @@ import { Routes, Route, Navigate, useLocation } from 'react-router-dom';
 import { useAuthStore } from './store/authStore';
 import { Layout } from './components/layout/Layout';
 import { PageLoader } from './components/common/Spinner';
+import { ErrorState } from './components/common/ErrorState';
 import api from './api';
 import { useQueryClient } from '@tanstack/react-query';
 
@@ -75,7 +76,7 @@ const UstaActivity         = lazy(() => import('./pages/construction/UstaActivit
 const RELOAD_FLAG = 'chunk_reload_v1';
 
 class ChunkErrorBoundary extends Component {
-  state = { hasError: false, reloaded: false };
+  state = { hasError: false, reloaded: false, isChunk: false };
 
   static getDerivedStateFromError(error) {
     const isChunkError =
@@ -88,28 +89,36 @@ class ChunkErrorBoundary extends Component {
       if (!alreadyReloaded) {
         sessionStorage.setItem(RELOAD_FLAG, '1');
         window.location.reload();
-        return { hasError: true, reloaded: true };
+        return { hasError: true, reloaded: true, isChunk: true };
       }
       sessionStorage.removeItem(RELOAD_FLAG);
-      return { hasError: true, reloaded: false };
+      return { hasError: true, reloaded: false, isChunk: true };
     }
-    return { hasError: true, reloaded: false };
+    return { hasError: true, reloaded: false, isChunk: false };
+  }
+
+  componentDidCatch(error, info) {
+    // Keep a console trail for non-chunk runtime errors (visible in prod logs).
+    if (this.state.isChunk) return;
+    // eslint-disable-next-line no-console
+    console.error('[app] Uncaught render error:', error, info?.componentStack);
   }
 
   render() {
     if (this.state.hasError && !this.state.reloaded) {
       return (
-        <div className="min-h-screen flex items-center justify-center bg-slate-50">
-          <div className="text-center space-y-4 p-8">
-            <p className="text-slate-600 font-medium">Саҳифани юклашда хатолик юз берди</p>
-            <button
-              onClick={() => { sessionStorage.removeItem(RELOAD_FLAG); window.location.reload(); }}
-              className="px-4 py-2 bg-blue-600 text-white rounded-lg text-sm font-medium hover:bg-blue-700 transition-colors"
-            >
-              Қайта юклаш
-            </button>
-          </div>
-        </div>
+        <ErrorState
+          fullscreen
+          title={this.state.isChunk ? 'Янги версия юкланмоқда' : 'Саҳифани юклашда хатолик юз берди'}
+          description={
+            this.state.isChunk
+              ? 'Илова янгиланган. Саҳифани қайта юкланг.'
+              : 'Кутилмаган хатолик рўй берди. Саҳифани қайта юкланг ёки бош саҳифага қайтинг.'
+          }
+          onRetry={() => { sessionStorage.removeItem(RELOAD_FLAG); window.location.reload(); }}
+          retryLabel="Қайта юклаш"
+          onHome={this.state.isChunk ? undefined : () => { sessionStorage.removeItem(RELOAD_FLAG); window.location.href = '/dashboard'; }}
+        />
       );
     }
     return this.props.children;

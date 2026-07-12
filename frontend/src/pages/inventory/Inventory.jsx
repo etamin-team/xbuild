@@ -7,6 +7,7 @@ import { PageWrapper } from '../../components/layout/PageWrapper';
 import { Button } from '../../components/common/Button';
 import { Modal } from '../../components/common/Modal';
 import { LoadingOverlay } from '../../components/common/Spinner';
+import { TableCardSkeleton } from '../../components/common/Skeleton';
 import { EmptyState } from '../../components/common/EmptyState';
 import { formatDate, formatCurrency, formatNumber } from '../../utils/format';
 import { useNotify } from '../../hooks/useNotify';
@@ -140,7 +141,7 @@ export default function Inventory() {
       subtitle="Омбордаги фактик қолдиқларни текшириш"
       actions={canManage ? <Button icon={<Plus size={15} />} onClick={() => setShowCreateModal(true)}>Яратиш</Button> : null}
     >
-      {isLoading ? <LoadingOverlay /> : !data?.length ? (
+      {isLoading ? <TableCardSkeleton rows={6} cols={6} /> : !data?.length ? (
         <EmptyState
           icon={ClipboardCheck}
           title="Инвентаризациялар топилмади"
@@ -199,7 +200,7 @@ export default function Inventory() {
 
                 {isExpanded && (
                   <div className="border-t border-slate-100 p-4">
-                    {docLoading ? <LoadingOverlay /> : expandedDoc ? (
+                    {docLoading ? <TableCardSkeleton rows={6} cols={6} /> : expandedDoc ? (
                       <>
                         <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mb-4">
                           <div className="bg-slate-50 rounded-xl p-3">

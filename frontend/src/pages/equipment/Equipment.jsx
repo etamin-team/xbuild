@@ -9,6 +9,7 @@ import { PageWrapper } from '../../components/layout/PageWrapper';
 import { Button } from '../../components/common/Button';
 import { Modal } from '../../components/common/Modal';
 import { LoadingOverlay } from '../../components/common/Spinner';
+import { TableCardSkeleton } from '../../components/common/Skeleton';
 import { EmptyState } from '../../components/common/EmptyState';
 import { formatCurrency, formatDate } from '../../utils/format';
 import { useNotify } from '../../hooks/useNotify';
@@ -112,7 +113,7 @@ export default function Equipment() {
         <div className="card p-4"><p className="text-xs text-slate-500 mb-1">ТО/Таъмир</p><p className="text-2xl font-bold text-amber-600">{data?.filter(e => ['maintenance','broken'].includes(e.status))?.length || 0}</p></div>
       </div>
 
-      {isLoading ? <LoadingOverlay /> : !data?.length ? (
+      {isLoading ? <TableCardSkeleton rows={6} cols={6} /> : !data?.length ? (
         <EmptyState icon={Truck} title="Авто техника топилмади"
           action={canManage ? <Button size="sm" onClick={openCreate}>Қўшиш</Button> : null}
         />
