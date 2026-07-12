@@ -12,6 +12,7 @@ import { Combobox } from '../../components/common/Combobox';
 import { useLabelPrint } from '../../components/common/LabelPrint';
 import { cn } from '../../utils/cn';
 import { formatDateTime, formatNumber } from '../../utils/format';
+import { floorLabelFor, undergroundConfig } from '../../components/common/qrLabel';
 
 const TABS = [
   { id: 'issue-material',   label: 'Материал чиқариш', icon: Package },
@@ -73,6 +74,22 @@ const ustaSubLabel = (u) =>
 const blockLabel = (b) => b.name || b.blockName || b.code || 'Блок';
 const blockSubLabel = (b) => (b.blockName && b.blockName !== b.name ? b.blockName : (b.code || ''));
 
+/** Build selectable floor options for a block (optional destination). */
+function buildFloorOptions(block) {
+  if (!block) return [];
+  const above = Math.max(0, Number(block.floors) || 0);
+  const under = undergroundConfig(block).total;
+  const nums = [
+    ...Array.from({ length: above }, (_, i) => i + 1),
+    ...Array.from({ length: under }, (_, i) => -(i + 1)),
+  ];
+  return nums.map((n) => ({
+    _id: String(n),
+    value: n,
+    name: floorLabelFor(block, n),
+  }));
+}
+
 const equipmentLabel = (eq) => {
   const parts = [eq.name];
   if (eq.brand)  parts.push(eq.brand);
@@ -97,6 +114,7 @@ function IssueMaterialTab() {
 
   const [ustaId, setUstaId] = useState('');
   const [blockId, setBlockId] = useState('');
+  const [floor, setFloor] = useState(''); // string key of floor number, '' = none
   const [warehouseId, setWarehouseId] = useState('');
   const [notes, setNotes] = useState('');
   const [items, setItems] = useState([]); // [{ materialId, name, unit, quantity }]
@@ -105,6 +123,27 @@ function IssueMaterialTab() {
   const [scanValue, setScanValue] = useState('');
   const [errs, setErrs] = useState({});
   const [batch, setBatch] = useState(null); // { batchCode, count } after issue
+
+  const selectedBlock = useMemo(
+    () => (ref.blocks || []).find((b) => String(b._id) === String(blockId)) || null,
+    [ref.blocks, blockId],
+  );
+  const floorOptions = useMemo(() => buildFloorOptions(selectedBlock), [selectedBlock]);
+
+  const applyUstaDefaults = (nextUstaId) => {
+    setUstaId(nextUstaId);
+    const u = (ref.ustas || []).find((x) => String(x._id) === String(nextUstaId));
+    const firstBlock = u?.assignedBlocks?.[0];
+    const nextBlockId = firstBlock?._id ? String(firstBlock._id) : '';
+    setBlockId(nextBlockId);
+    setFloor(''); // floor stays optional; user picks after block is known
+  };
+
+  const onBlockChange = (nextBlockId) => {
+    setBlockId(nextBlockId);
+    // Reset floor when block changes — previous floor may not exist on the new block.
+    setFloor('');
+  };
 
   const { data: stock = [], isFetching: stockLoading } = useQuery({
     queryKey: ['wh-stock', warehouseId],
@@ -170,6 +209,7 @@ function IssueMaterialTab() {
       ustaId,
       warehouseId,
       blockId: blockId || undefined,
+      floor: floor !== '' && floor !== null && floor !== undefined ? Number(floor) : undefined,
       items: items.map((it) => ({ materialId: it.materialId, quantity: Number(it.quantity) })),
       notes: notes || undefined,
     }),
@@ -227,13 +267,7 @@ function IssueMaterialTab() {
         <label className="label">Уста *</label>
         <Combobox
           value={ustaId}
-          onChange={(v) => {
-            setUstaId(v);
-            // Default the destination to the usta's assigned block (changeable below).
-            const u = (ref.ustas || []).find((x) => String(x._id) === String(v));
-            const firstBlock = u?.assignedBlocks?.[0]?._id;
-            setBlockId(firstBlock ? String(firstBlock) : '');
-          }}
+          onChange={applyUstaDefaults}
           options={ref.ustas || []}
           optionLabel={ustaLabel}
           optionSubLabel={ustaSubLabel}
@@ -245,19 +279,41 @@ function IssueMaterialTab() {
         />
       </div>
 
-      <div>
-        <label className="label">Манзил (блок)</label>
-        <Combobox
-          value={blockId}
-          onChange={setBlockId}
-          options={ref.blocks || []}
-          optionLabel={blockLabel}
-          optionSubLabel={blockSubLabel}
-          placeholder="— Манзилни танланг —"
-          searchPlaceholder="Блок номи бўйича..."
-          emptyMessage="Блок топилмади"
-        />
-        <p className="text-[11px] text-slate-400 mt-1">Уста блоки автоматик танланади — керак бўлса ўзгартиринг</p>
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <div>
+          <label className="label">Манзил (блок)</label>
+          <Combobox
+            value={blockId}
+            onChange={onBlockChange}
+            options={ref.blocks || []}
+            optionLabel={blockLabel}
+            optionSubLabel={blockSubLabel}
+            placeholder="— Ихтиёрий —"
+            searchPlaceholder="Блок номи бўйича..."
+            emptyMessage="Блок топилмади"
+          />
+          <p className="text-[11px] text-slate-400 mt-1">Уста блоки автоматик танланади — керак бўлса ўзгартиринг</p>
+        </div>
+        <div>
+          <label className="label">Қават</label>
+          <Combobox
+            value={floor}
+            onChange={setFloor}
+            options={floorOptions}
+            optionLabel={(f) => f.name}
+            placeholder={
+              !blockId
+                ? '— Аввал блокни танланг —'
+                : floorOptions.length === 0
+                  ? '— Қават маълумоти йўқ —'
+                  : '— Ихтиёрий —'
+            }
+            searchPlaceholder="Қават бўйича..."
+            emptyMessage="Қават топилмади"
+            disabled={!blockId || floorOptions.length === 0}
+          />
+          <p className="text-[11px] text-slate-400 mt-1">Ихтиёрий — блок танлангандан кейин</p>
+        </div>
       </div>
 
       <div>

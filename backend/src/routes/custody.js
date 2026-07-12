@@ -642,7 +642,7 @@ router.get('/reference', async (req, res, next) => {
     const [ustas, equipment, warehouses, activeEquipmentCustody, blocks] = await Promise.all([
       User.find({ tenantId: req.tenantId, role: 'usta', isActive: true })
         .select('firstName lastName email assignedBlocks')
-        .populate('assignedBlocks', 'name code blockName qrCode')
+        .populate('assignedBlocks', 'name code blockName qrCode floors basementFloors podvalFloors parkingFloors')
         .sort({ firstName: 1 })
         .lean(),
       Equipment.find({
@@ -664,7 +664,7 @@ router.get('/reference', async (req, res, next) => {
         .lean(),
       // All blocks/objects — destination options for the issue form.
       Project.find({ tenantId: req.tenantId, isComplex: { $ne: true } })
-        .select('name code blockName parentId floors qrCode')
+        .select('name code blockName parentId floors basementFloors podvalFloors parkingFloors qrCode')
         .sort({ name: 1 })
         .lean(),
     ]);
