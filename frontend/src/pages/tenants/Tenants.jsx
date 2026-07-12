@@ -9,6 +9,7 @@ import { Modal } from '../../components/common/Modal';
 import { StatusBadge } from '../../components/common/Badge';
 import { LoadingOverlay } from '../../components/common/Spinner';
 import { EmptyState } from '../../components/common/EmptyState';
+import { ModuleBadges } from '../../components/common/ModuleBadges';
 import { formatDate } from '../../utils/format';
 import { useNotify } from '../../hooks/useNotify';
 import { useAuthStore } from '../../store/authStore';
@@ -247,11 +248,12 @@ export default function Tenants() {
                     <td className="text-sm text-slate-500">{t.email}</td>
                     <td><span className="badge badge-purple capitalize">{t.subscription?.plan}</span></td>
                     <td>
-                      <div className="flex flex-wrap gap-1 max-w-[160px]">
-                        {(t.subscription?.modules || []).map(m => (
-                          <span key={m} className="badge badge-blue text-[10px] py-0">{m}</span>
-                        ))}
-                      </div>
+                      <ModuleBadges
+                        modules={t.subscription?.modules}
+                        max={3}
+                        chipClassName="text-[10px] py-0"
+                        className="max-w-[200px]"
+                      />
                     </td>
                     <td>
                       <div className="flex items-center gap-1.5 text-slate-600">
@@ -515,7 +517,7 @@ export default function Tenants() {
                       : 'bg-slate-50 text-slate-600 border-slate-200 hover:border-blue-300'
                   }`}
                 >
-                  {mod}
+                  {MODULE_LABELS[mod]}
                 </button>
               ))}
             </div>

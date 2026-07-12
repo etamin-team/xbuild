@@ -8,7 +8,7 @@ import { Building2, Bell, Lock, MessageSquare, CheckCircle2, FileText, Upload, T
 import { useAuthStore } from '../../store/authStore';
 import { PageWrapper } from '../../components/layout/PageWrapper';
 import { Button } from '../../components/common/Button';
-import { MODULE_LABELS } from '../../constants/plans';
+import { ModuleBadges } from '../../components/common/ModuleBadges';
 import api from '../../api';
 
 const TABS = [
@@ -172,14 +172,7 @@ export default function Settings() {
               </div>
               <div className="pt-2 border-t border-slate-100">
                 <h4 className="text-sm font-semibold text-slate-700 mb-3">Фаол модуллар</h4>
-                <div className="flex flex-wrap gap-2">
-                  {(tenant?.subscription?.modules || []).map(m => (
-                    <span key={m} className="badge badge-blue">{MODULE_LABELS[m] || m}</span>
-                  ))}
-                  {!(tenant?.subscription?.modules || []).length && (
-                    <span className="text-sm text-slate-400">Модуллар белгиланмаган</span>
-                  )}
-                </div>
+                <ModuleBadges modules={tenant?.subscription?.modules} />
               </div>
             </div>
           )}
