@@ -9,7 +9,6 @@
     "dev": "nodemon server.js",
     "seed": "node scripts/seed.js",
     "seed:enterprise": "node scripts/seed-enterprise.js",
-    "seed:demo-accounts": "node scripts/seed-demo-accounts.js",
     "clear:sales-dept": "node scripts/clear-sales-department-sales.js",
     "pull:production": "node scripts/pull-from-production.js"
   },
