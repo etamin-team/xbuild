@@ -41,13 +41,12 @@ const equipmentSchema = new mongoose.Schema({
   createdBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' }
 }, { timestamps: true });
 
-equipmentSchema.pre('validate', function syncCategory(next) {
+equipmentSchema.pre('validate', function syncCategory() {
   if (this.type && !this.isModified('category')) {
     this.category = categoryForType(this.type);
   } else if (this.type && this.isModified('type')) {
     this.category = categoryForType(this.type);
   }
-  next();
 });
 
 module.exports = mongoose.model('Equipment', equipmentSchema);
