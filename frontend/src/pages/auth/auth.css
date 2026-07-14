@@ -72,13 +72,13 @@
 /* Layout ---------------------------------------------------------- */
 
 .auth-theme .auth-page {
-  min-height: 100vh;
+  min-height: 100svh;
   display: block;
   position: relative;
 }
 
 .auth-theme .auth-main {
-  min-height: 100vh;
+  min-height: 100svh;
   padding: clamp(2rem, 5vw, 4rem) var(--auth-page-gutter);
 }
 
@@ -110,7 +110,7 @@
     left: 0;
     top: 0;
     width: 50%;
-    height: 100vh;
+    height: 100svh;
     z-index: 0;
   }
 }
