@@ -115,7 +115,6 @@ function PasswordStep({ onSuccess }) {
             type="email"
             placeholder="admin@company.uz"
             autoComplete="email"
-            autoFocus
             aria-invalid={Boolean(errors.email)}
             {...register('email', {
               required: "Email kiriting",
@@ -288,7 +287,6 @@ function PhoneStep({ onSent }) {
             onBlur={field.onBlur}
             name={field.name}
             ref={field.ref}
-            autoFocus
             aria-invalid={Boolean(errors.phoneDigits)}
           />
         </div>

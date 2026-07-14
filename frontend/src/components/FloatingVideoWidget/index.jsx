@@ -1,15 +1,13 @@
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 
 export default function FloatingVideoWidget() {
     const [open, setOpen] = useState(false);
-    const [isMobile, setIsMobile] = useState(() => window.innerWidth < 1280);
+    // Keep the widget's mode stable for the lifetime of the page. POS browsers
+    // resize their visual viewport when the on-screen keyboard/browser chrome
+    // appears; switching the widget between two geometries during that resize
+    // makes it visibly jump.
+    const [isMobile] = useState(() => window.innerWidth < 1280);
     const videoRef = useRef(null);
-
-    useEffect(() => {
-        const handler = () => setIsMobile(window.innerWidth < 1280);
-        window.addEventListener("resize", handler);
-        return () => window.removeEventListener("resize", handler);
-    }, []);
 
     const openVideo = () => {
         setOpen(true);
