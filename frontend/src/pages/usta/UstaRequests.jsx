@@ -42,6 +42,7 @@ export default function UstaRequests() {
   const user = useAuthStore((s) => s.user);
   const [showCreate, setShowCreate] = useState(false);
   const [blockId, setBlockId] = useState('');
+  const [stageId, setStageId] = useState('');
   const [floor, setFloor] = useState('');
   const [requestedFor, setRequestedFor] = useState(null);
   const [notes, setNotes] = useState('');
@@ -80,6 +81,13 @@ export default function UstaRequests() {
   const selectedBlock = blocks.find((b) => String(b._id) === String(blockId));
   const floorOptions = useMemo(() => buildFloorOptions(selectedBlock), [selectedBlock]);
 
+  const { data: stages = [] } = useQuery({
+    queryKey: ['material-request-stages', blockId],
+    queryFn: () => api.get(`/stages?projectId=${encodeURIComponent(blockId)}&limit=200`),
+    select: (r) => r?.data || [],
+    enabled: Boolean(blockId),
+  });
+
   const createMut = useMutation({
     mutationFn: (payload) => api.post('/material-requests', payload),
     onSuccess: (res) => {
@@ -88,6 +96,7 @@ export default function UstaRequests() {
       setShowCreate(false);
       setLines([]);
       setNotes('');
+      setStageId('');
       setFloor('');
       setRequestedFor(null);
       setPickMaterialId('');
@@ -131,10 +140,12 @@ export default function UstaRequests() {
 
   const submit = () => {
     if (!blockId) return toast.error('Блокни танланг');
+    if (!stageId) return toast.error('Босқични танланг');
     if (floor === '' || floor == null) return toast.error('Қаватни танланг');
     if (!lines.length) return toast.error('Материал қўшинг');
     createMut.mutate({
       blockId,
+      stageId,
       floor: Number(floor),
       requestedFor: requestedFor?.toISOString() || undefined,
       notes,
@@ -186,6 +197,7 @@ export default function UstaRequests() {
                       {' · '}
                       {r.floorLabel || `${r.floor}-қават`}
                     </p>
+                    {r.stageId?.name && <p className="text-xs text-slate-500 mt-1">Босқич: {r.stageId.name}</p>}
                     <ul className="mt-2 space-y-1">
                       {(r.items || []).map((it, i) => (
                         <li key={i} className="text-sm text-slate-700 flex items-center gap-2">
@@ -245,10 +257,22 @@ export default function UstaRequests() {
             <label className="label">Блок *</label>
             <Combobox
               value={blockId}
-              onChange={(id) => { setBlockId(id); setFloor(''); }}
+              onChange={(id) => { setBlockId(id); setStageId(''); setFloor(''); }}
               options={blocks}
               optionLabel={(b) => b.name || b.blockName || 'Блок'}
               placeholder="Блокни танланг"
+            />
+          </div>
+          <div>
+            <label className="label">Босқич *</label>
+            <Combobox
+              value={stageId}
+              onChange={setStageId}
+              options={stages}
+              optionLabel={(stage) => stage.name}
+              optionSubLabel={(stage) => stage.type || ''}
+              placeholder={!blockId ? 'Аввал блок' : 'Босқични танланг'}
+              disabled={!blockId}
             />
           </div>
           <div>

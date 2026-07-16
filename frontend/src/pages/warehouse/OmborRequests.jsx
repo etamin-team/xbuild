@@ -141,6 +141,7 @@ export default function OmborRequests() {
                         {' · '}
                         {r.floorLabel || r.floor}
                       </span>
+                      {r.stageId?.name && <span>Босқич: {r.stageId.name}</span>}
                       <span>{formatDateTime(r.createdAt)}</span>
                     </div>
                     <ul className="mt-2 space-y-1">

@@ -5,6 +5,7 @@ const { authenticate } = require('../middleware/auth');
 const MaterialRequest = require('../models/MaterialRequest');
 const Material = require('../models/Material');
 const Project = require('../models/Project');
+const Stage = require('../models/Stage');
 const Warehouse = require('../models/Warehouse');
 const User = require('../models/User');
 const { success, created, notFound, error } = require('../utils/response');
@@ -27,6 +28,7 @@ function populateRequest(q) {
   return q
     .populate('requestedBy', 'firstName lastName role')
     .populate('blockId', 'name code blockName floors podvalFloors parkingFloors basementFloors')
+    .populate('stageId', 'name type status')
     .populate('warehouseId', 'name')
     .populate('fulfilledBy', 'firstName lastName')
     .populate('rejectedBy', 'firstName lastName');
@@ -42,8 +44,12 @@ router.post('/', async (req, res, next) => {
       return error(res, 'Фақат уста заявка юбора олади', 403);
     }
 
-    const { items, blockId, floor, requestedFor, notes } = req.body;
+    const { items, blockId, stageId, floor, requestedFor, notes } = req.body;
     if (!isObjectId(blockId)) return error(res, 'Блокни танланг', 400);
+    if (req.user.role === 'usta' && !isObjectId(stageId)) {
+      return error(res, 'Босқични танланг', 400);
+    }
+    if (stageId && !isObjectId(stageId)) return error(res, 'Нотўғри босқич', 400);
     const floorNum = Number(floor);
     if (!Number.isInteger(floorNum)) return error(res, 'Қаватни танланг', 400);
     const requestedForDate = requestedFor ? new Date(requestedFor) : null;
@@ -68,6 +74,11 @@ router.post('/', async (req, res, next) => {
         return error(res, 'Бу блок сизга бириктирилмаган', 403);
       }
     }
+
+    const stage = stageId
+      ? await Stage.findOne({ _id: stageId, tenantId: req.tenantId, projectId: block._id }).select('_id').lean()
+      : null;
+    if (stageId && !stage) return error(res, 'Босқич ушбу блокка тегишли эмас', 400);
 
     const underCount = await computeUndergroundCount({
       tenantId: req.tenantId,
@@ -104,6 +115,7 @@ router.post('/', async (req, res, next) => {
       requestedBy: req.user.role === 'usta' ? req.user._id : (req.body.ustaId || req.user._id),
       items: normalized,
       blockId: block._id,
+      stageId: stage?._id || null,
       floor: floorNum,
       floorLabel: floorLabelFor(block, floorNum),
       requestedFor: requestedForDate,
