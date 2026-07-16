@@ -391,7 +391,8 @@ router.post('/:id/receipt', checkPermission('warehouse', 'edit'), async (req, re
       return error(res, 'Бу материал танланган етказиб берувчига бириктирилмаган', 400);
     }
 
-    // Omborchi never sets price — Нарх always from Материаллар (then supplier catalog).
+    // Omborchi never sets price — Нарх from Материаллар catalog (next-receipt price),
+    // not inventory weighted average. Old FIFO lots keep their own StockLayer prices.
     // Only admin / super_admin / accountant may honor body unitCost.
     const honorBodyCost = canSetUnitCost(req.user);
     const costFromBody = honorBodyCost && unitCost !== '' && unitCost != null
@@ -501,8 +502,25 @@ router.post('/:id/receipt', checkPermission('warehouse', 'edit'), async (req, re
       batchNumber,
       userId: req.user._id,
     });
-    // Display cost = weighted average of remaining layers.
+    // Display cost = weighted average of remaining layers (WH only).
     await costing.recalcStockCost({ tenantId: req.tenantId, warehouseId: warehouse._id, materialId });
+
+    // Catalog Нарх follows this receipt so the *next* кирим uses the new price;
+    // leftover stock stays on older StockLayer prices (FIFO).
+    await Material.findOneAndUpdate(
+      { _id: materialId, tenantId: req.tenantId },
+      {
+        currentCost: cost,
+        lastPurchasePrice: cost,
+        $push: {
+          priceHistory: {
+            price: cost,
+            date: new Date(),
+            ...(isObjectId(supplierId) ? { supplierId } : {}),
+          },
+        },
+      },
+    );
 
     await syncMaterialAggregate(req.tenantId, materialId);
     await createWarehouseNotifications({

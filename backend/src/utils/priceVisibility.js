@@ -17,6 +17,8 @@ const MATERIAL_PRICE_KEYS = [
   'previousPrice',
   'stockValue',
   'totalValue',
+  'inventoryAvgCost',
+  'inventoryValue',
   'unitCost',
   'totalCost',
   'price',

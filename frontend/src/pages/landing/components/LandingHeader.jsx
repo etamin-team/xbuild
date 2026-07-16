@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Menu, X } from 'lucide-react';
 import { Link } from 'react-router-dom';
+import { XBuildLogo } from '../../../components/brand/XBuildLogo';
 
 const navigation = [
   { label: 'Mahsulot', href: '#product' },
@@ -19,12 +20,12 @@ export function LandingHeader() {
 
       <div className="landing-nav-shell">
         <Link to="/" className="landing-brand" aria-label="XBuild bosh sahifa">
-          <span className="landing-brand-mark" aria-hidden="true">
-            <svg viewBox="0 0 32 32" focusable="false">
-              <path d="M5 5h6.5l4.5 6.5L20.5 5H27l-7.75 11L27 27h-6.5L16 20.5 11.5 27H5l7.75-11L5 5Z" />
-            </svg>
-          </span>
-          <span className="landing-brand-name">XBuild</span>
+          <XBuildLogo
+            size={32}
+            className="landing-brand-lockup"
+            markClassName="landing-brand-mark-img"
+            wordmarkClassName="landing-brand-name"
+          />
         </Link>
 
         <nav className="landing-desktop-nav" aria-label="Asosiy navigatsiya">

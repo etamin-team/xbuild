@@ -1,5 +1,5 @@
-import { Building2 } from 'lucide-react';
 import { Link } from 'react-router-dom';
+import { XBuildLogo } from '../../../components/brand/XBuildLogo';
 import { LandingFooterCta } from './LandingFooterCta';
 
 const footerColumns = [
@@ -47,10 +47,11 @@ export function LandingFooter() {
         <div className="landing-footer-grid">
           <div className="landing-footer-brand-column">
             <Link to="/" className="landing-footer-brand" aria-label="XBuild bosh sahifa">
-              <span className="landing-brand-mark" aria-hidden="true">
-                <Building2 size={18} strokeWidth={2.2} />
-              </span>
-              <span>XBuild</span>
+              <XBuildLogo
+                size={28}
+                className="landing-brand-lockup"
+                markClassName="landing-brand-mark-img"
+              />
             </Link>
             <p>
               Qurilish kompaniyalari uchun loyihalar, ombor, savdo va moliyani

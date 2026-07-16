@@ -57,19 +57,27 @@
   text-decoration: none;
 }
 
-.landing-brand-mark {
+.landing-brand-lockup {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--landing-space-2);
+}
+
+.landing-brand-mark,
+.landing-brand-mark-img {
   display: grid;
   width: 2rem;
   height: 2rem;
   place-items: center;
-  color: var(--landing-action-primary);
+  flex-shrink: 0;
+  border-radius: 0.5rem;
+  overflow: hidden;
+  box-shadow: 0 1px 2px rgb(29 78 216 / 18%);
 }
 
-.landing-brand-mark svg {
+.landing-brand-mark-img {
   width: 2rem;
   height: 2rem;
-  overflow: visible;
-  fill: currentColor;
 }
 
 .landing-brand-name {
@@ -77,6 +85,36 @@
   font-size: 1.125rem;
   font-weight: 700;
   letter-spacing: -0.045em;
+}
+
+.landing-hero-brand {
+  display: flex;
+  justify-content: center;
+  margin-bottom: var(--landing-space-6);
+}
+
+.landing-hero-brand-lockup {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--landing-space-3);
+}
+
+.landing-hero-brand-mark {
+  width: 3.5rem;
+  height: 3.5rem;
+  border-radius: 0.85rem;
+  box-shadow:
+    0 10px 28px rgb(29 78 216 / 22%),
+    0 2px 6px rgb(15 23 42 / 8%);
+}
+
+.landing-hero-brand-name {
+  font-family: "Trebuchet MS", "Arial Rounded MT Bold", sans-serif;
+  font-size: clamp(1.85rem, 3.4vw, 2.35rem);
+  font-weight: 800;
+  letter-spacing: -0.055em;
+  color: var(--landing-text-primary);
+  line-height: 1;
 }
 
 .landing-desktop-nav {
@@ -268,7 +306,7 @@
 
 .landing-hero h1 {
   max-width: 16ch;
-  margin: var(--landing-space-8) auto 0;
+  margin: var(--landing-space-6) auto 0;
   font-family: var(--landing-font-display);
   font-size: clamp(2.75rem, 5.5vw, var(--landing-font-size-display-xl));
   font-weight: 600;

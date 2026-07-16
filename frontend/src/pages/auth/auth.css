@@ -127,15 +127,18 @@
   text-decoration: none;
 }
 
-.auth-theme .auth-aside-brand-mark {
+.auth-theme .auth-aside-brand-lockup {
   display: inline-flex;
   align-items: center;
-  justify-content: center;
+  gap: var(--auth-space-3);
+}
+
+.auth-theme .auth-aside-brand-mark {
+  display: block;
   width: 1.75rem;
   height: 1.75rem;
-  border-radius: var(--auth-radius-sm);
-  background: var(--auth-neutral-0);
-  color: var(--auth-neutral-900);
+  border-radius: 0.45rem;
+  box-shadow: 0 2px 8px rgb(0 0 0 / 18%);
 }
 
 .auth-theme .auth-aside-body {

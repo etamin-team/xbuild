@@ -5,7 +5,6 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import {
   AlertCircle,
-  Building2,
   Loader2,
   LockKeyhole,
   Mail,
@@ -15,6 +14,7 @@ import {
 import api from '../../api';
 import { useAuthStore } from '../../store/authStore';
 import { connectSocket } from '../../socket';
+import { XBuildLogo } from '../../components/brand/XBuildLogo';
 import authHero from '../../assets/auth/auth-hero.jpg';
 import './auth.css';
 
@@ -64,10 +64,7 @@ export default function Register() {
       <div className="auth-page">
         <aside className="auth-aside" style={{ '--auth-aside-bg': `url(${authHero})` }} aria-hidden="false">
           <Link to="/" className="auth-aside-brand" aria-label="XBuild bosh sahifa">
-            <span className="auth-aside-brand-mark" aria-hidden="true">
-              <Building2 size={18} strokeWidth={2.2} />
-            </span>
-            <span>XBuild</span>
+            <XBuildLogo size={28} className="auth-aside-brand-lockup" markClassName="auth-aside-brand-mark" />
           </Link>
           <div className="auth-aside-body">
             <span className="auth-aside-eyebrow">Bepul sinov · 14 kun</span>

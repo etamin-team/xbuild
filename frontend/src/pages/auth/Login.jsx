@@ -4,7 +4,6 @@ import { useController, useForm } from 'react-hook-form';
 import {
   AlertCircle,
   ArrowLeft,
-  Building2,
   Loader2,
   LockKeyhole,
   Mail,
@@ -18,6 +17,7 @@ import api, { getAuthErrorMessage } from '../../api';
 import { useAuthStore } from '../../store/authStore';
 import { connectSocket } from '../../socket';
 import FloatingVideoWidget from '../../components/FloatingVideoWidget';
+import { XBuildLogo } from '../../components/brand/XBuildLogo';
 import authHero from '../../assets/auth/auth-hero.jpg';
 import './auth.css';
 
@@ -653,10 +653,7 @@ export default function Login() {
         <div className="auth-page">
           <aside className="auth-aside" style={{ '--auth-aside-bg': `url(${authHero})` }}>
             <Link to="/" className="auth-aside-brand" aria-label="XBuild bosh sahifa">
-              <span className="auth-aside-brand-mark" aria-hidden="true">
-                <Building2 size={18} strokeWidth={2.2} />
-              </span>
-              <span>XBuild</span>
+              <XBuildLogo size={28} className="auth-aside-brand-lockup" markClassName="auth-aside-brand-mark" />
             </Link>
             <div className="auth-aside-body">
               <span className="auth-aside-eyebrow">XBuild ERP</span>

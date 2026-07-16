@@ -331,15 +331,22 @@ export default function Materials() {
                             Каталог: {formatCurrency(priceChange.from)} → {formatCurrency(priceChange.to)}
                           </div>
                         )}
-                        {!priceChange && item.lastPurchasePrice > 0 && Number(item.lastPurchasePrice) !== Number(item.currentCost) && (
-                          <div className="text-[10px] text-slate-400 mt-0.5">
-                            Каталог: {formatCurrency(item.lastPurchasePrice)}
+                        {!priceChange && item.inventoryAvgCost > 0
+                          && Math.abs(Number(item.inventoryAvgCost) - Number(item.currentCost || 0)) > 0.0001 && (
+                          <div className="text-[10px] text-slate-400 mt-0.5" title="Қолдиқдаги эски + янги кирим нархларининг ўртачаси (FIFO)">
+                            Қолдиқ ўртача: {formatCurrency(item.inventoryAvgCost)}
                           </div>
                         )}
                       </td>
                     )}
                     {canSeePrice && (
-                      <td className="text-xs font-medium">{formatCurrency(item.currentStock * item.currentCost)}</td>
+                      <td className="text-xs font-medium">
+                        {formatCurrency(
+                          item.inventoryValue != null
+                            ? item.inventoryValue
+                            : (item.currentStock * (item.inventoryAvgCost ?? item.currentCost)),
+                        )}
+                      </td>
                     )}
                     {canManageMaterials && (
                       <td>

@@ -423,6 +423,7 @@ router.post('/:id/receive', checkPermission('warehouse', 'edit'), async (req, re
         await Material.findOneAndUpdate(
           { _id: material._id, tenantId: req.tenantId },
           {
+            currentCost: cost,
             lastPurchasePrice: cost,
             $push: { priceHistory: { price: cost, date: new Date(), supplierId: doc.supplierId } },
           },

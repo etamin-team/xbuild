@@ -1,3 +1,4 @@
+import QRCode from 'qrcode';
 import { formatDateTime, formatNumber } from './format';
 import { printHtmlViaIframe } from '../components/common/qrLabel';
 
@@ -13,8 +14,9 @@ function escapeHtml(value) {
 /**
  * Thermal / check-style print for material issue batches (80mm roll, not A4).
  * Doc shape: { batchCode, issuedAt, items[{name,quantity,unit,floorLabel}], usta, warehouse, block, issuedBy }
+ * QR is baked in as a data URL so print never depends on CDN / race with iframe print.
  */
-export function printIssueThermalReceipt(doc, { companyName } = {}) {
+export async function printIssueThermalReceipt(doc, { companyName } = {}) {
   if (!doc?.batchCode) return false;
 
   const company = companyName || 'XBuild';
@@ -42,6 +44,22 @@ export function printIssueThermalReceipt(doc, { companyName } = {}) {
       </div>
     </div>
   `).join('');
+
+  let qrSrc = '';
+  try {
+    qrSrc = await QRCode.toDataURL(url, {
+      width: 264,
+      margin: 1,
+      errorCorrectionLevel: 'M',
+      color: { dark: '#000000', light: '#ffffff' },
+    });
+  } catch {
+    qrSrc = '';
+  }
+
+  const qrBlock = qrSrc
+    ? `<img class="qr" src="${qrSrc}" alt="QR" width="132" height="132" />`
+    : `<div class="qr-fallback">${escapeHtml(doc.batchCode)}</div>`;
 
   const html = `<!DOCTYPE html>
 <html><head><meta charset="utf-8" />
@@ -117,6 +135,15 @@ export function printIssueThermalReceipt(doc, { companyName } = {}) {
     width: 132px;
     height: 132px;
   }
+  .qr-fallback {
+    margin: 8px auto;
+    padding: 8px;
+    border: 2px solid #000;
+    font-size: 11px;
+    font-weight: 900;
+    word-break: break-all;
+    max-width: 60mm;
+  }
   .code {
     font-size: 11px;
     font-weight: 900;
@@ -177,7 +204,7 @@ export function printIssueThermalReceipt(doc, { companyName } = {}) {
   <hr class="dbl" />
 
   <div class="center">
-    <img class="qr" id="receipt-qr" alt="QR" width="132" height="132" />
+    ${qrBlock}
     <div class="code">${escapeHtml(doc.batchCode)}</div>
     <p class="hint">QR сканерланг — партия таркиби.<br/>Узун лента квитанция (80мм).</p>
   </div>
@@ -189,28 +216,6 @@ export function printIssueThermalReceipt(doc, { companyName } = {}) {
 
   <div class="center thanks">*** РАҲМАТ ***</div>
 </div>
-<script src="https://cdn.jsdelivr.net/npm/qrcode@1.5.3/build/qrcode.min.js"><\/script>
-<script>
-  (function(){
-    var url = ${JSON.stringify(url)};
-    function goPrint(){ setTimeout(function(){ window.print(); }, 280); }
-    function draw(){
-      if (window.QRCode && QRCode.toDataURL) {
-        QRCode.toDataURL(url, { width: 132, margin: 1, errorCorrectionLevel: 'M' }, function(err, dataUrl) {
-          if (!err) {
-            var el = document.getElementById('receipt-qr');
-            if (el) el.src = dataUrl;
-          }
-          goPrint();
-        });
-      } else {
-        goPrint();
-      }
-    }
-    if (document.readyState === 'complete') draw();
-    else window.addEventListener('load', draw);
-  })();
-<\/script>
 </body></html>`;
 
   return printHtmlViaIframe(html);
