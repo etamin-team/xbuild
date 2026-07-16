@@ -13,6 +13,21 @@ const custodySchema = new mongoose.Schema({
   issuedTo:     { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true, index: true },
   issuedBy:     { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
   issuedAt:     { type: Date, default: Date.now },
+  /** Equipment return deadline (end of day). Null = no deadline. */
+  dueAt:        { type: Date, default: null },
+
+  /**
+   * Usta must confirm receipt from their profile.
+   * Legacy rows without this field are treated as confirmed.
+   */
+  confirmationStatus: {
+    type: String,
+    enum: ['pending', 'confirmed'],
+    default: 'confirmed',
+    index: true,
+  },
+  confirmedAt: { type: Date, default: null },
+  confirmedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
 
   status:       { type: String, enum: ['active', 'closed'], default: 'active', index: true },
   closedAt:     { type: Date },
@@ -35,6 +50,7 @@ const custodySchema = new mongoose.Schema({
   },
   equipmentSnapshot: {
     name: String,
+    category: String,
     type: { type: String },
     brand: String,
     model: String,

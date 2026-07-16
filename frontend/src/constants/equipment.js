@@ -10,7 +10,8 @@ export const VEHICLE_TYPES = [
 
 export const TOOL_TYPES = [
   'drill', 'angle_grinder', 'hammer', 'circular_saw',
-  'welding', 'ladder', 'measuring', 'vacuum', 'other_tool',
+  'welding', 'ladder', 'measuring', 'vacuum',
+  'scaffolding', 'formwork', 'other_tool',
 ];
 
 export const VEHICLE_TYPE_LABELS = {
@@ -32,10 +33,12 @@ export const TOOL_TYPE_LABELS = {
   hammer: 'Болғич',
   circular_saw: 'Варонка',
   welding: 'Сварка аппарати',
-  ladder: 'Нарxi',
-  measuring: 'Ўlchov asbobi',
-  vacuum: 'Changyutgich',
-  other_tool: 'Boshqa uskuna',
+  ladder: 'Нарвон',
+  measuring: 'Ўлчов асбоби',
+  vacuum: 'Чангютгич',
+  scaffolding: 'Леса',
+  formwork: 'Опалубка',
+  other_tool: 'Бошқа ускуна',
 };
 
 export const TYPE_LABELS = { ...VEHICLE_TYPE_LABELS, ...TOOL_TYPE_LABELS };

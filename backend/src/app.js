@@ -67,6 +67,7 @@ app.use('/api/v1/sales-department/promo-codes', ...salesDept, require('./routes/
 app.use('/api/v1/workers', require('./routes/workers'));
 app.use('/api/v1/equipment', require('./routes/equipment'));
 app.use('/api/v1/custody', require('./routes/custody'));
+app.use('/api/v1/material-requests', require('./routes/material-requests'));
 app.use('/api/v1/finance', require('./routes/finance'));
 app.use('/api/v1/notifications', require('./routes/notifications'));
 app.use('/api/v1/reports', require('./routes/reports'));

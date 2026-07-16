@@ -16,6 +16,8 @@ import { Button } from '../../components/common/Button';
 import { getInitials, formatDate, formatDateTime } from '../../utils/format';
 import { floorLabel } from '../../components/common/qrLabel';
 import { cn } from '../../utils/cn';
+import { useAuthStore } from '../../store/authStore';
+import { canViewProductPrices } from '../../utils/priceVisibility';
 
 const STATUS_CONFIG = {
   active:     { label: 'Фаол',         color: 'bg-amber-50 text-amber-700 border-amber-200',   icon: Clock },
@@ -27,6 +29,9 @@ const REASON_CONFIG = {
 };
 
 export default function UstaActivity() {
+  const hasRole = useAuthStore((s) => s.hasRole);
+  const canSeePrice = canViewProductPrices(hasRole);
+
   // ── Fetch all the data we need in parallel ─────────────────────
   const { data: ustases = [], isLoading: ustasLoading } = useQuery({
     queryKey: ['ustas-list'],
@@ -197,15 +202,13 @@ export default function UstaActivity() {
       const snap = r.materialSnapshot || r.equipmentSnapshot || {};
       const unitCost = snap.unitCost || 0;
       const totalCost = snap.totalCost || (r.quantity * unitCost);
-      return {
+      const row = {
         'Тур':               isMat ? 'Материал' : 'Ускуна',
         'Ном':               snap.name || '',
         'Бренд':             snap.brand || '',
         'Модель':            snap.model || '',
         'Миқдор':            r.quantity,
         'Бирлик':            snap.unit || '',
-        'Бирлик нархи':      unitCost,
-        'Жами нарх':         totalCost,
         'Уста':              r.issuedTo ? `${r.issuedTo.firstName} ${r.issuedTo.lastName}` : '',
         'Омборчи':           r.issuedBy ? `${r.issuedBy.firstName} ${r.issuedBy.lastName}` : '',
         'Берилган сана':     r.issuedAt ? formatDateTime(r.issuedAt) : '',
@@ -216,6 +219,11 @@ export default function UstaActivity() {
         'Қават':             r.transferredToFloorLabel || ((r.transferredToFloor !== null && r.transferredToFloor !== undefined) ? floorLabel(r.transferredToFloor) : ''),
         'Изоҳ':              r.notes || '',
       };
+      if (canSeePrice) {
+        row['Бирлик нархи'] = unitCost;
+        row['Жами нарх'] = totalCost;
+      }
+      return row;
     });
 
     const ws2 = details.length > 0 ? XLSX.utils.json_to_sheet(details) : XLSX.utils.aoa_to_sheet([['Ҳеч қандай ёзув топилмади']]);

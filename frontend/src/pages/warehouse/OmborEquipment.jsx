@@ -3,9 +3,10 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
+import { QRCodeSVG } from 'qrcode.react';
 import {
   Plus, Pencil, Trash2, Search, User, Wrench, Boxes,
-  CheckCircle2,
+  CheckCircle2, QrCode,
 } from 'lucide-react';
 import api from '../../api';
 import { PageWrapper } from '../../components/layout/PageWrapper';
@@ -14,10 +15,12 @@ import { Modal } from '../../components/common/Modal';
 import { PageSkeleton } from '../../components/common/Skeleton';
 import { EmptyState } from '../../components/common/EmptyState';
 import { Combobox } from '../../components/common/Combobox';
+import { SumInput } from '../../components/common/SumInput';
+import { useLabelPrint } from '../../components/common/LabelPrint';
 import { useNotify } from '../../hooks/useNotify';
 import { useConfirm } from '../../hooks/useConfirm';
 import { useAuthStore } from '../../store/authStore';
-import { formatDateTime } from '../../utils/format';
+import { formatCurrency, formatDate, formatDateTime, dueLabel, daysUntilDue } from '../../utils/format';
 import { cn } from '../../utils/cn';
 import {
   EQUIPMENT_CATEGORIES,
@@ -52,6 +55,8 @@ const schema = z.object({
   model:       z.string().optional(),
   plateNumber: z.string().optional(),
   year:        optionalNumber(1990, 2030),
+  price:       optionalNumber(0),
+  quantity:    optionalNumber(1),
   status:      z.string().optional(),
 });
 
@@ -172,18 +177,23 @@ function CatalogTab({ equipment, isLoading, activeCustody, canManage }) {
   const qc = useQueryClient();
   const notify = useNotify();
   const confirm = useConfirm();
+  const { printLabels, labelPrinterNode } = useLabelPrint();
 
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
   const [typeFilter, setTypeFilter] = useState('');
   const [showModal, setShowModal] = useState(false);
   const [editing, setEditing] = useState(null);
+  const [qrPreview, setQrPreview] = useState(null);
 
-  // equipmentId -> active custody (for "Кимда" column)
+  // equipmentId -> active custody list (bulk tools may have several)
   const activeById = useMemo(() => {
     const map = new Map();
     for (const c of activeCustody) {
-      if (c.itemId) map.set(String(c.itemId), c);
+      if (!c.itemId) continue;
+      const id = String(c.itemId);
+      if (!map.has(id)) map.set(id, []);
+      map.get(id).push(c);
     }
     return map;
   }, [activeCustody]);
@@ -233,7 +243,7 @@ function CatalogTab({ equipment, isLoading, activeCustody, canManage }) {
 
   const openCreate = () => {
     setEditing(null);
-    reset({ name: '', type: '', brand: '', model: '', plateNumber: '', year: '', status: 'available' });
+    reset({ name: '', type: '', brand: '', model: '', plateNumber: '', year: '', price: '', quantity: 1, status: 'available' });
     setShowModal(true);
   };
   const openEdit = (eq) => {
@@ -245,15 +255,44 @@ function CatalogTab({ equipment, isLoading, activeCustody, canManage }) {
       model: eq.model || '',
       plateNumber: eq.plateNumber || '',
       year: eq.year ?? '',
+      price: eq.price ?? '',
+      quantity: eq.quantity ?? 1,
       status: eq.status || 'available',
     });
     setShowModal(true);
   };
   const closeModal = () => { setShowModal(false); setEditing(null); reset(); };
-  const onSubmit = handleSubmit((data) => saveMut.mutate(data));
+  const onSubmit = handleSubmit((data) => {
+    const payload = {
+      ...data,
+      price: data.price === undefined || data.price === '' ? 0 : Number(data.price),
+      quantity: data.quantity === undefined || data.quantity === '' ? 1 : Math.max(1, Number(data.quantity)),
+    };
+    saveMut.mutate(payload);
+  });
+
+  const equipmentQrValue = (eq) => {
+    const code = eq.qrCode || eq._id;
+    return `${window.location.origin}/ombor/equipment?scan=${encodeURIComponent(code)}`;
+  };
+
+  const printEquipmentQr = (eq) => {
+    const code = eq.qrCode || eq.plateNumber || String(eq._id).slice(-8).toUpperCase();
+    printLabels([{
+      qrValue: equipmentQrValue(eq),
+      title: eq.name || 'Ускуна',
+      code,
+      lines: [
+        [eq.brand, eq.model].filter(Boolean).join(' · ') || null,
+        eq.plateNumber ? `Инв: ${eq.plateNumber}` : null,
+        eq.price ? formatCurrency(eq.price) : null,
+      ].filter(Boolean),
+    }]);
+  };
 
   return (
     <>
+      {labelPrinterNode}
       {/* Toolbar */}
       <div className="card p-3 mb-4 flex flex-col sm:flex-row gap-2.5 sm:items-center">
         <div className="relative flex-1">
@@ -311,12 +350,15 @@ function CatalogTab({ equipment, isLoading, activeCustody, canManage }) {
             <table className="table">
               <thead>
                 <tr>
-                  {['Ускуна', 'Тури', 'Инвентар №', 'Йили', 'Ҳолати', 'Кимда', canManage ? 'Амал' : ''].filter(Boolean).map((h) => <th key={h}>{h}</th>)}
+                  {['Ускуна', 'Тури', 'Инвентар №', 'Сони', 'Нарх', 'Йили', 'Ҳолати', 'Кимда', canManage ? 'Амал' : ''].filter(Boolean).map((h) => <th key={h}>{h}</th>)}
                 </tr>
               </thead>
               <tbody>
                 {filtered.map((eq) => {
-                  const custody = activeById.get(String(eq._id));
+                  const custodies = activeById.get(String(eq._id)) || [];
+                  const custody = custodies[0];
+                  const due = custody ? dueLabel(custody.dueAt) : null;
+                  const days = custody ? daysUntilDue(custody.dueAt) : null;
                   return (
                     <tr key={eq._id}>
                       <td>
@@ -326,7 +368,9 @@ function CatalogTab({ equipment, isLoading, activeCustody, canManage }) {
                         )}
                       </td>
                       <td><span className="badge badge-purple">{formatEquipmentType(eq.type, EQUIPMENT_CATEGORIES.TOOL)}</span></td>
-                      <td className="font-mono text-sm text-slate-600">{eq.plateNumber || '—'}</td>
+                      <td className="font-mono text-sm text-slate-600">{eq.plateNumber || eq.qrCode || '—'}</td>
+                      <td className="text-sm font-semibold text-slate-800">{eq.quantity ?? 1}</td>
+                      <td className="text-sm font-medium text-slate-800">{eq.price ? formatCurrency(eq.price) : '—'}</td>
                       <td className="text-slate-500 text-sm">{eq.year || '—'}</td>
                       <td>
                         <span className={cn('badge', STATUS_COLORS[eq.status] || 'badge-gray')}>
@@ -338,8 +382,20 @@ function CatalogTab({ equipment, isLoading, activeCustody, canManage }) {
                           <div className="text-xs">
                             <p className="font-semibold text-slate-800">
                               {custody.issuedTo?.firstName} {custody.issuedTo?.lastName}
+                              {(custody.quantity || 1) > 1 ? ` ×${custody.quantity}` : ''}
+                              {custodies.length > 1 ? ` +${custodies.length - 1}` : ''}
                             </p>
                             <p className="text-slate-400">берилган: {formatDateTime(custody.issuedAt)}</p>
+                            {due && (
+                              <p className={cn(
+                                'font-medium mt-0.5',
+                                days != null && days < 0 && 'text-red-600',
+                                days != null && days >= 0 && days <= 2 && 'text-amber-700',
+                                days != null && days > 2 && 'text-emerald-700',
+                              )}>
+                                {due}
+                              </p>
+                            )}
                           </div>
                         ) : (
                           <span className="text-slate-300 text-xs">—</span>
@@ -348,6 +404,13 @@ function CatalogTab({ equipment, isLoading, activeCustody, canManage }) {
                       {canManage && (
                         <td>
                           <div className="flex items-center gap-0.5">
+                            <button
+                              title="QR"
+                              onClick={() => setQrPreview(eq)}
+                              className="p-2 rounded-lg text-slate-400 hover:text-violet-600 hover:bg-violet-50 transition-colors"
+                            >
+                              <QrCode size={15} />
+                            </button>
                             <button
                               title="Таҳрирлаш"
                               onClick={() => openEdit(eq)}
@@ -445,7 +508,68 @@ function CatalogTab({ equipment, isLoading, activeCustody, canManage }) {
             />
             {errors.year && <p className="form-error">{errors.year.message}</p>}
           </div>
+
+          <div className="col-span-2">
+            <label className="label">Нарх</label>
+            <SumInput
+              value={watch('price') ?? ''}
+              onChange={(raw) => setValue('price', raw === '' ? '' : raw, { shouldValidate: true })}
+              placeholder="0"
+              className={cn('input', errors.price && 'border-red-400')}
+            />
+            {errors.price && <p className="form-error">{errors.price.message}</p>}
+          </div>
+          <div className="col-span-2">
+            <label className="label">Сони (жами)</label>
+            <input
+              {...register('quantity', { valueAsNumber: true })}
+              type="number"
+              min="1"
+              className={cn('input', errors.quantity && 'border-red-400')}
+              placeholder="1"
+            />
+            <p className="text-[11px] text-slate-400 mt-1">Леса / опалубка каби кўп донали ускуналар учун</p>
+            {errors.quantity && <p className="form-error">{errors.quantity.message}</p>}
+          </div>
         </div>
+      </Modal>
+
+      <Modal
+        isOpen={!!qrPreview}
+        onClose={() => setQrPreview(null)}
+        title="Ускуна QR"
+        size="sm"
+        footer={(
+          <>
+            <Button variant="secondary" onClick={() => setQrPreview(null)}>Ёпиш</Button>
+            <Button icon={<QrCode size={14} />} onClick={() => { printEquipmentQr(qrPreview); }}>
+              Чоп этиш
+            </Button>
+          </>
+        )}
+      >
+        {qrPreview && (
+          <div className="text-center space-y-3">
+            <p className="font-semibold text-slate-900">{qrPreview.name}</p>
+            <p className="text-xs text-slate-500">
+              {[qrPreview.brand, qrPreview.model].filter(Boolean).join(' · ') || '—'}
+            </p>
+            <div className="inline-block p-3 bg-white border-2 border-slate-900 rounded-2xl">
+              <QRCodeSVG value={equipmentQrValue(qrPreview)} size={168} level="M" />
+            </div>
+            <div>
+              <code className="px-3 py-1.5 rounded-lg bg-slate-100 font-mono font-bold text-slate-800 text-sm">
+                {qrPreview.qrCode || qrPreview.plateNumber || String(qrPreview._id).slice(-8).toUpperCase()}
+              </code>
+            </div>
+            {qrPreview.price ? (
+              <p className="text-sm font-medium text-slate-700">{formatCurrency(qrPreview.price)}</p>
+            ) : null}
+            <p className="text-xs text-slate-500">
+              Этикеткани ускунага ёпиштиринг — сканерлаб чиқаришда танлаш мумкин.
+            </p>
+          </div>
+        )}
       </Modal>
     </>
   );
@@ -554,28 +678,48 @@ function CustodyTab({ ustases, activeCustody }) {
                   </div>
                 </div>
                 <ul className="divide-y divide-slate-100">
-                  {items.map((c) => (
-                    <li key={c._id} className="px-4 py-3 flex items-start gap-3">
-                      <div className="w-9 h-9 rounded-lg bg-amber-50 text-amber-700 flex items-center justify-center shrink-0">
-                        <Wrench size={15} />
-                      </div>
-                      <div className="min-w-0 flex-1">
-                        <p className="font-medium text-slate-900 text-sm">
-                          {c.equipmentSnapshot?.name || '—'}
-                        </p>
-                        <p className="text-xs text-slate-500 truncate">
-                          {[
-                            c.equipmentSnapshot?.brand,
-                            c.equipmentSnapshot?.model,
-                            c.equipmentSnapshot?.plateNumber ? `(${c.equipmentSnapshot.plateNumber})` : null,
-                          ].filter(Boolean).join(' · ')}
-                        </p>
-                        <p className="text-[11px] text-slate-400 mt-0.5">
-                          берилган: {formatDateTime(c.issuedAt)}
-                        </p>
-                      </div>
-                    </li>
-                  ))}
+                  {items.map((c) => {
+                    const label = dueLabel(c.dueAt);
+                    const days = daysUntilDue(c.dueAt);
+                    return (
+                      <li key={c._id} className="px-4 py-3 flex items-start gap-3">
+                        <div className="w-9 h-9 rounded-lg bg-amber-50 text-amber-700 flex items-center justify-center shrink-0">
+                          <Wrench size={15} />
+                        </div>
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-start justify-between gap-2">
+                            <p className="font-medium text-slate-900 text-sm">
+                              {c.equipmentSnapshot?.name || '—'}
+                              {(c.quantity || 1) > 1 ? (
+                                <span className="ml-1 text-blue-700 font-bold">×{c.quantity}</span>
+                              ) : null}
+                            </p>
+                            {label && (
+                              <span className={cn(
+                                'text-[10px] font-semibold px-1.5 py-0.5 rounded-full shrink-0',
+                                days != null && days < 0 && 'bg-red-100 text-red-700',
+                                days != null && days >= 0 && days <= 2 && 'bg-amber-100 text-amber-800',
+                                days != null && days > 2 && 'bg-emerald-100 text-emerald-700',
+                              )}>
+                                {label}
+                              </span>
+                            )}
+                          </div>
+                          <p className="text-xs text-slate-500 truncate">
+                            {[
+                              c.equipmentSnapshot?.brand,
+                              c.equipmentSnapshot?.model,
+                              c.equipmentSnapshot?.plateNumber ? `(${c.equipmentSnapshot.plateNumber})` : null,
+                            ].filter(Boolean).join(' · ')}
+                          </p>
+                          <p className="text-[11px] text-slate-400 mt-0.5">
+                            берилган: {formatDateTime(c.issuedAt)}
+                            {c.dueAt ? ` · қайтариш: ${formatDate(c.dueAt)}` : ''}
+                          </p>
+                        </div>
+                      </li>
+                    );
+                  })}
                 </ul>
               </div>
             );

@@ -2,14 +2,17 @@ import { Suspense } from 'react';
 import { Outlet } from 'react-router-dom';
 import { Menu } from 'lucide-react';
 import { Sidebar } from './Sidebar';
+import { UstaBottomNav } from './UstaBottomNav';
 import { TrialBanner } from '../common/TrialBanner';
 import { RouteAccess } from '../auth/RouteAccess';
 import { PageContentSkeleton } from '../common/Skeleton';
+import { useAuthStore } from '../../store/authStore';
 import { useUIStore } from '../../store/uiStore';
 import { cn } from '../../utils/cn';
 
 export function Layout() {
   const { sidebarCollapsed, toggleMobileSidebar } = useUIStore();
+  const isUsta = useAuthStore((s) => s.user?.role === 'usta');
 
   return (
     <div className="flex min-h-screen overflow-hidden bg-slate-50">
@@ -33,13 +36,19 @@ export function Layout() {
         </div>
 
         <TrialBanner />
-        <main className="flex-1 overflow-y-auto">
+        <main
+          className={cn(
+            'flex-1 overflow-y-auto',
+            isUsta && 'pb-[calc(4.25rem+env(safe-area-inset-bottom,0px))] lg:pb-0',
+          )}
+        >
           <Suspense fallback={<div className="p-5"><PageContentSkeleton /></div>}>
             <RouteAccess>
               <Outlet />
             </RouteAccess>
           </Suspense>
         </main>
+        {isUsta && <UstaBottomNav />}
       </div>
     </div>
   );

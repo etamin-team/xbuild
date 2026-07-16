@@ -77,16 +77,23 @@ const checkPermission = (resource, action) => (req, res, next) => {
 
   const defaultPermissions = {
     supervisor: {
-      projects: ['view'], stages: ['view', 'edit'], materials: ['view'], workers: ['view', 'edit'],
-      equipment: ['view'], finance: ['view'], reports: ['view', 'export'], notifications: ['view']
+      projects: ['view'], stages: ['view', 'edit'], materials: ['view'], workers: ['view', 'create', 'edit', 'delete'],
+      equipment: ['view', 'create', 'edit', 'delete'], finance: ['view'], reports: ['view', 'export'], notifications: ['view'],
+      warehouse: ['view'],
     },
     foreman: {
       projects: ['view'], stages: ['view', 'edit', 'create'], materials: ['view'],
-      workers: ['view', 'create', 'edit'], equipment: ['view'], reports: ['view', 'export'],
+      workers: ['view', 'create', 'edit', 'delete'], equipment: ['view', 'create', 'edit', 'delete'], reports: ['view', 'export'],
       warehouse: ['view', 'create', 'edit']
     },
     storekeeper: {
       materials: ['view', 'create', 'edit'], warehouse: ['view', 'create', 'edit'],
+      equipment: ['view', 'create', 'edit', 'delete'],
+      projects: ['view'], reports: ['view', 'export']
+    },
+    // Can manage suppliers; warehouse materials view for related history
+    supplier_head: {
+      materials: ['view', 'create', 'edit', 'delete'], warehouse: ['view'],
       projects: ['view'], reports: ['view', 'export']
     },
     sales_manager: {
@@ -95,10 +102,12 @@ const checkPermission = (resource, action) => (req, res, next) => {
     },
     accountant: {
       finance: ['view', 'create', 'edit'], reports: ['view', 'export'],
-      sales: ['view'], projects: ['view']
+      sales: ['view', 'create', 'edit'], clients: ['view'], apartments: ['view'], projects: ['view']
     },
+    // Кузатувчи — read-only: projects / materials / warehouse / reports
     viewer: {
-      projects: ['view'], stages: ['view'], materials: ['view'], reports: ['view']
+      projects: ['view'], stages: ['view'], materials: ['view'],
+      warehouse: ['view'], reports: ['view'], notifications: ['view'],
     }
   };
 

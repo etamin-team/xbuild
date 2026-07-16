@@ -24,8 +24,8 @@ const ROUTE_META = {
   departments: { title: '', wrapped: false },
   attendance: { title: '', wrapped: false },
   leaves: { title: 'Таътиллар', wrapped: false },
-  payroll: { title: 'Маош', wrapped: false },
-  recruitment: { title: 'Рекрутинг', wrapped: true },
+  payroll: { title: 'HRM Маош', wrapped: false },
+  recruitment: { title: 'Вакансиялар', wrapped: true },
   performance: { title: 'KPI / OKR', wrapped: true },
   documents: { title: 'Ҳужжатлар', wrapped: true },
   sales:           { title: '', wrapped: false },
@@ -36,7 +36,9 @@ const ROUTE_META = {
 export default function HRM() {
   const location = useLocation();
   const hasModule = useAuthStore(s => s.hasModule);
+  const isAdmin = useAuthStore(s => s.isAdmin);
   const section = location.pathname.split('/')[2] || '';
+  const hrmHome = isAdmin() ? '/hrm/dashboard' : '/hrm/employees';
 
   if (!hasModule('hrm')) {
     return <Navigate to="/upgrade" replace />;
@@ -55,7 +57,11 @@ export default function HRM() {
   });
 
   if (!section || section === 'hrm') {
-    return <Navigate to="/hrm/dashboard" replace />;
+    return <Navigate to={hrmHome} replace />;
+  }
+
+  if (section === 'dashboard' && !isAdmin()) {
+    return <Navigate to={hrmHome} replace />;
   }
 
   const renderSection = () => {
@@ -92,7 +98,7 @@ export default function HRM() {
   };
 
   const content = renderSection();
-  if (!content) return <Navigate to="/hrm/dashboard" replace />;
+  if (!content) return <Navigate to={hrmHome} replace />;
 
   const meta = ROUTE_META[section];
   if (!meta || !meta.wrapped) return content;

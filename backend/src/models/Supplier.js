@@ -1,5 +1,13 @@
 const mongoose = require('mongoose');
 
+const supplierMaterialSchema = new mongoose.Schema({
+  materialId: { type: mongoose.Schema.Types.ObjectId, ref: 'Material', required: true },
+  /** Set by supplier_head — used as default unit cost on warehouse kirim */
+  unitPrice: { type: Number, default: 0, min: 0 },
+  /** Set by supplier_head — synced to Material.minStock when saved */
+  minStock: { type: Number, default: 0, min: 0 },
+}, { _id: false });
+
 const supplierSchema = new mongoose.Schema({
   tenantId: { type: mongoose.Schema.Types.ObjectId, ref: 'Tenant', required: true, index: true },
   name: { type: String, required: true, trim: true },
@@ -10,10 +18,13 @@ const supplierSchema = new mongoose.Schema({
   inn: { type: String, trim: true },
   bankAccount: { type: String, trim: true },
   notes: { type: String },
+  /** Materials this supplier can deliver; omborchi assigns, supplier_head prices */
+  materials: { type: [supplierMaterialSchema], default: [] },
   isActive: { type: Boolean, default: true },
   createdBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
 }, { timestamps: true });
 
 supplierSchema.index({ tenantId: 1, name: 1 });
+supplierSchema.index({ tenantId: 1, 'materials.materialId': 1 });
 
 module.exports = mongoose.model('Supplier', supplierSchema);

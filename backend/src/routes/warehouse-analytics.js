@@ -6,6 +6,7 @@ const WarehouseStock = require('../models/WarehouseStock');
 const StockMovement = require('../models/StockMovement');
 const Warehouse = require('../models/Warehouse');
 const { success, error } = require('../utils/response');
+const { stripPricesForUser } = require('../utils/priceVisibility');
 
 router.use(authenticate);
 
@@ -97,7 +98,7 @@ router.get('/dashboard', checkPermission('warehouse', 'view'), async (req, res, 
     }
     const movementChart = Object.values(movementMap).sort((a, b) => a.date.localeCompare(b.date));
 
-    return success(res, {
+    return success(res, stripPricesForUser(req.user, {
       summary: {
         totalValue: totalStockValue[0]?.total || 0,
         totalItems,
@@ -108,7 +109,7 @@ router.get('/dashboard', checkPermission('warehouse', 'view'), async (req, res, 
       byCategory,
       movementChart,
       recentMovements,
-    });
+    }, 'analytics'));
   } catch (err) { next(err); }
 });
 
@@ -133,35 +134,49 @@ router.get('/price-history/:materialId', checkPermission('warehouse', 'view'), a
       .limit(parseInt(limit))
       .lean();
 
-    const history = receipts.reverse().map(r => ({
+    const historyFromReceipts = receipts.reverse().map(r => ({
       date: r.createdAt,
       price: r.unitCost,
       supplierName: r.supplierName || r.supplierId?.name || 'Неизвестно',
       warehouse: r.warehouseId?.name,
       batchNumber: r.batchNumber,
+      source: 'receipt',
     }));
+
+    const historyFromCatalog = (material.priceHistory || []).map((h) => ({
+      date: h.date,
+      price: h.price,
+      supplierName: 'Каталог',
+      warehouse: null,
+      batchNumber: null,
+      source: 'catalog',
+    }));
+
+    const history = [...historyFromCatalog, ...historyFromReceipts]
+      .filter((h) => Number(h.price) > 0 && h.date)
+      .sort((a, b) => new Date(a.date) - new Date(b.date));
 
     let priceAlert = null;
     if (history.length >= 2) {
       const latest = history[history.length - 1].price;
       const previous = history[history.length - 2].price;
       const change = previous > 0 ? ((latest - previous) / previous) * 100 : 0;
-      if (change >= 10) {
+      if (Math.abs(change) >= 10) {
         priceAlert = {
-          type: 'increase',
-          percent: change.toFixed(1),
+          type: change >= 0 ? 'increase' : 'decrease',
+          percent: Math.abs(change).toFixed(1),
           from: previous,
           to: latest,
         };
       }
     }
 
-    return success(res, {
+    return success(res, stripPricesForUser(req.user, {
       material: { _id: material._id, name: material.name, unit: material.unit, category: material.category },
       history,
       priceAlert,
       currentPrice: material.lastPurchasePrice || 0,
-    });
+    }, 'priceHistory'));
   } catch (err) { next(err); }
 });
 
@@ -218,7 +233,10 @@ router.get('/consumption', checkPermission('warehouse', 'view'), async (req, res
       return { ...item, daysLeft, willRunOutSoon: daysLeft !== null && daysLeft <= 14 };
     });
 
-    return success(res, { period: parseInt(days), items: forecast });
+    return success(res, {
+      period: parseInt(days),
+      items: stripPricesForUser(req.user, forecast, 'material'),
+    });
   } catch (err) { next(err); }
 });
 
@@ -239,7 +257,7 @@ router.get('/low-stock', checkPermission('warehouse', 'view'), async (req, res, 
       deficit: Math.max(0, i.minStock - i.currentStock),
     }));
 
-    return success(res, result);
+    return success(res, stripPricesForUser(req.user, result, 'material'));
   } catch (err) { next(err); }
 });
 

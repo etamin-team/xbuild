@@ -1,13 +1,13 @@
 const express = require('express');
 const router = express.Router();
-const { authenticate } = require('../middleware/auth');
+const { authenticate, checkPermission } = require('../middleware/auth');
 const Apartment = require('../models/Apartment');
 const Sale = require('../models/Sale');
 const { success, created, paginated, notFound } = require('../utils/response');
 
 router.use(authenticate);
 
-router.get('/', async (req, res, next) => {
+router.get('/', checkPermission('apartments', 'view'), async (req, res, next) => {
   try {
     const { projectId, status, floor, page = 1, limit = 100 } = req.query;
     const filter = { tenantId: req.tenantId };
@@ -22,7 +22,7 @@ router.get('/', async (req, res, next) => {
   } catch (err) { next(err); }
 });
 
-router.post('/', async (req, res, next) => {
+router.post('/', checkPermission('apartments', 'create'), async (req, res, next) => {
   try {
     const apt = new Apartment({ ...req.body, tenantId: req.tenantId, createdBy: req.user._id });
     await apt.save();
@@ -30,7 +30,7 @@ router.post('/', async (req, res, next) => {
   } catch (err) { next(err); }
 });
 
-router.get('/stats', async (req, res, next) => {
+router.get('/stats', checkPermission('apartments', 'view'), async (req, res, next) => {
   try {
     const { projectId, type } = req.query;
     const filter = { tenantId: req.tenantId };
@@ -67,7 +67,7 @@ router.get('/stats', async (req, res, next) => {
   } catch (err) { next(err); }
 });
 
-router.get('/:id', async (req, res, next) => {
+router.get('/:id', checkPermission('apartments', 'view'), async (req, res, next) => {
   try {
     const apt = await Apartment.findOne({ _id: req.params.id, tenantId: req.tenantId }).populate('clientId').populate('saleId').populate('linkedUnitId', 'number floor unitType status area totalPrice rooms entrance').populate('linkedBasementId', 'number floor unitType status area totalPrice rooms entrance');
     if (!apt) return notFound(res);
@@ -75,7 +75,7 @@ router.get('/:id', async (req, res, next) => {
   } catch (err) { next(err); }
 });
 
-router.get('/:id/history', async (req, res, next) => {
+router.get('/:id/history', checkPermission('apartments', 'view'), async (req, res, next) => {
   try {
     const apt = await Apartment.findOne({ _id: req.params.id, tenantId: req.tenantId });
     if (!apt) return notFound(res);
@@ -111,7 +111,7 @@ router.get('/:id/history', async (req, res, next) => {
   } catch (err) { next(err); }
 });
 
-router.put('/:id', async (req, res, next) => {
+router.put('/:id', checkPermission('apartments', 'edit'), async (req, res, next) => {
   try {
     const apt = await Apartment.findOneAndUpdate({ _id: req.params.id, tenantId: req.tenantId }, req.body, { new: true });
     if (!apt) return notFound(res);
@@ -119,7 +119,7 @@ router.put('/:id', async (req, res, next) => {
   } catch (err) { next(err); }
 });
 
-router.post('/swap', async (req, res, next) => {
+router.post('/swap', checkPermission('apartments', 'edit'), async (req, res, next) => {
   try {
     const { id1, id2 } = req.body;
     let [apt1, apt2] = await Promise.all([
@@ -163,7 +163,7 @@ router.post('/swap', async (req, res, next) => {
   } catch (err) { next(err); }
 });
 
-router.put('/:id/link', async (req, res, next) => {
+router.put('/:id/link', checkPermission('apartments', 'edit'), async (req, res, next) => {
   try {
     const { linkId } = req.body;
     const apt = await Apartment.findOne({ _id: req.params.id, tenantId: req.tenantId });
@@ -196,7 +196,7 @@ router.put('/:id/link', async (req, res, next) => {
   } catch (err) { next(err); }
 });
 
-router.put('/:id/link-basement', async (req, res, next) => {
+router.put('/:id/link-basement', checkPermission('apartments', 'edit'), async (req, res, next) => {
   try {
     const { linkId } = req.body;
     const apt = await Apartment.findOne({ _id: req.params.id, tenantId: req.tenantId });
@@ -227,7 +227,7 @@ router.put('/:id/link-basement', async (req, res, next) => {
   } catch (err) { next(err); }
 });
 
-router.delete('/:id', async (req, res, next) => {
+router.delete('/:id', checkPermission('apartments', 'delete'), async (req, res, next) => {
   try {
     const apt = await Apartment.findOneAndDelete({ _id: req.params.id, tenantId: req.tenantId });
     if (!apt) return notFound(res);
@@ -253,7 +253,7 @@ function makeNum(prefix, num, padLen) {
   return prefix + String(num).padStart(padLen, '0');
 }
 
-router.post('/bulk', async (req, res, next) => {
+router.post('/bulk', checkPermission('apartments', 'create'), async (req, res, next) => {
   try {
     const {
       projectId, floors, entrances, apartmentsPerFloor, startingNumber,

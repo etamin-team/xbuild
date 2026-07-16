@@ -1,0 +1,19 @@
+Usta → Zayavka → Ombor → Confirm → Transfer (manual UI E2E)
+Viewport: ~390px width (phone). Browser MCP unavailable in this environment.
+
+Prep
+[ ] Local/staging frontend + backend running with P0+P1+P2 changes
+[ ] Usta + storekeeper accounts on same tenant
+[ ] Warehouse has stock; usta has assigned block with qrCode
+
+Flow
+[ ] Usta: bottom tab «Заявкалар» → create request (material + block + floor)
+[ ] Ombor: «Заявкалар» → see pending → fulfill from warehouse
+[ ] Usta: «Материаллар» → xl «Қабул қилдим» (or batch on CustodyBatchPage)
+[ ] Usta: «QR ўтказиш» → confirm inline if still pending → scan/transfer
+[ ] Partial transfer modal shows ўтказилади vs қолади when applicable
+
+Negatives
+[ ] Transfer before confirm blocked
+[ ] Usta cannot open ombor fulfill controls
+[ ] Foreman analytics/supplier pages show no unit prices

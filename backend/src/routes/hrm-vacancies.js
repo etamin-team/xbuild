@@ -1,11 +1,12 @@
 const express = require('express');
 const router = express.Router();
-const { authenticate } = require('../middleware/auth');
+const { authenticate, authorize } = require('../middleware/auth');
 const HrmVacancy = require('../models/HrmVacancy');
 const HrmCandidate = require('../models/HrmCandidate');
 const { success, created, paginated, notFound } = require('../utils/response');
 
 router.use(authenticate);
+router.use(authorize('admin', 'super_admin', 'supervisor'));
 
 function normalizeVacancyPayload(body = {}) {
   const payload = { ...body };

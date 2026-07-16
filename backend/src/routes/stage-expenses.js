@@ -7,48 +7,15 @@ const Material      = require('../models/Material');
 const WarehouseStock = require('../models/WarehouseStock');
 const StockMovement  = require('../models/StockMovement');
 const Purchase       = require('../models/Purchase');
-const FloorSmeta     = require('../models/FloorSmeta');
 const { success, created, notFound, paginated, error } = require('../utils/response');
-const { computeAllowance } = require('../utils/floorLimit');
-const { floorLabel } = require('../utils/floors');
+const { checkFloorLimitByStage } = require('../utils/floorLimit');
+const costing = require('../services/costing');
 const CATS_LIST = ['materials','labor','equipment','logistics','admin','other'];
 
 router.use(authenticate);
 
-const fmtSum = (n) => Math.round(n || 0).toLocaleString('ru-RU') + ' сўм';
-
-// Enforce the floor smeta overspend limit (planned × 105% + admin increments).
-// Admins/super_admins are the approvers, so they bypass. Returns an error
-// message string when the expense would push the floor over its cap, else null.
-async function checkFloorLimit({ tenantId, stageId, addAmount, user }) {
-  if (['admin', 'super_admin'].includes(user.role)) return null;
-  if (!stageId || !(addAmount > 0)) return null;
-
-  const stage = await Stage.findOne({ _id: stageId, tenantId }).select('floorNumber projectId').lean();
-  if (!stage || stage.floorNumber === null || stage.floorNumber === undefined) return null;
-
-  const floor = await FloorSmeta.findOne({
-    tenantId, projectId: stage.projectId, floorNumber: stage.floorNumber,
-  }).lean();
-  if (!floor || !(floor.totalAmount > 0)) return null; // nothing planned → no cap
-
-  const { planned, limitPct, allowed } = computeAllowance(floor);
-
-  const floorStageIds = (await Stage.find({
-    tenantId, projectId: stage.projectId, floorNumber: stage.floorNumber,
-  }).select('_id').lean()).map(s => s._id);
-
-  const existing = await StageExpense.find({ tenantId, stageId: { $in: floorStageIds } })
-    .select('amount').lean();
-  const current = existing.reduce((s, e) => s + (e.amount || 0), 0);
-
-  const projected = current + addAmount;
-  if (projected <= allowed) return null;
-
-  const label = floor.label || floorLabel(stage.floorNumber);
-  return `${label} сметаси лимитидан ошди (режа: ${fmtSum(planned)}, рухсат ${limitPct}%: ${fmtSum(allowed)}, `
-    + `жорий: ${fmtSum(current)}, қўшилмоқда: ${fmtSum(addAmount)}). `
-    + `Лимитдан ошиқ харажат учун админ тасдиғи (лимитни ошириш) керак.`;
+async function checkFloorLimit({ tenantId, stageId, addAmount, user, excludeAmount = 0 }) {
+  return checkFloorLimitByStage({ tenantId, stageId, addAmount, user, excludeAmount });
 }
 
 async function syncStageBudgetFromExpenses(stageId, tenantId) {
@@ -73,70 +40,116 @@ async function syncStageBudgetFromExpenses(stageId, tenantId) {
 }
 
 async function issueFromWarehouse({ tenantId, materialId, warehouseId, qty, stageId, projectId, description, user }) {
-  const stock = await WarehouseStock.findOne({ tenantId, materialId, warehouseId, isActive: true });
-  if (!stock) throw new Error('Материал склад запасида топилмади');
-  if (stock.currentStock < qty) {
-    throw new Error(`Склад запаси етарли эмас: мавжуд ${stock.currentStock} ${stock.unit}, сўралган ${qty}`);
+  const qtyN = Number(qty);
+  if (!Number.isFinite(qtyN) || qtyN <= 0) {
+    throw new Error('Миқдор 0 дан катта бўлсин');
+  }
+
+  // Atomic conditional decrement (same oversell guard as custody issue).
+  const stock = await WarehouseStock.findOneAndUpdate(
+    {
+      tenantId, materialId, warehouseId, isActive: true,
+      currentStock: { $gte: qtyN },
+    },
+    {
+      $inc: { currentStock: -qtyN, totalIssued: qtyN },
+      $set: { lastMovementAt: new Date(), updatedBy: user._id },
+    },
+    { new: false },
+  );
+  if (!stock) {
+    const existing = await WarehouseStock.findOne({
+      tenantId, materialId, warehouseId, isActive: true,
+    }).select('currentStock unit name');
+    if (!existing) throw new Error('Материал склад запасида топилмади');
+    throw new Error(
+      `Склад запаси етарли эмас: мавжуд ${existing.currentStock} ${existing.unit}, сўралган ${qtyN}`,
+    );
   }
 
   const stockBefore = stock.currentStock;
-  const stockAfter  = stockBefore - qty;
-  const unitCost    = stock.currentCost || stock.lastPurchasePrice || 0;
+  const stockAfter = stockBefore - qtyN;
 
-  stock.currentStock  = stockAfter;
-  stock.totalIssued  += qty;
-  stock.lastMovementAt = new Date();
-  stock.updatedBy     = user._id;
-  await stock.save();
+  let consumption;
+  let movement;
+  try {
+    await costing.ensureOpeningLayer({
+      tenantId,
+      warehouseId,
+      materialId,
+      openingQty: stockBefore,
+      openingCost: stock.currentCost,
+      userId: user._id,
+    });
+    consumption = await costing.consumeFIFO({
+      tenantId,
+      warehouseId,
+      materialId,
+      qty: qtyN,
+      fallbackUnitCost: stock.currentCost,
+      context: 'stage-expense',
+    });
+    await costing.recalcStockCost({ tenantId, warehouseId, materialId });
 
-  const allStocks = await WarehouseStock.find({ tenantId, materialId, isActive: true }).select('currentStock currentCost');
-  const totalStock = allStocks.reduce((s, r) => s + (r.currentStock || 0), 0);
-  await Material.findOneAndUpdate({ _id: materialId, tenantId }, { currentStock: totalStock });
+    const allStocks = await WarehouseStock.find({ tenantId, materialId, isActive: true })
+      .select('currentStock');
+    const totalStock = allStocks.reduce((s, r) => s + (r.currentStock || 0), 0);
+    await Material.findOneAndUpdate({ _id: materialId, tenantId }, { currentStock: totalStock });
 
-  const mat = await Material.findById(materialId).select('name sku unit category brand manufacturer');
+    const mat = await Material.findById(materialId).select('name sku unit category brand manufacturer');
 
-  const lastPurchase = await Purchase.findOne({
-    tenantId,
-    'items.materialId': materialId,
-    type: 'receipt',
-    status: 'received',
-  }).sort({ date: -1 }).select('supplierId supplierName').lean();
+    const lastPurchase = await Purchase.findOne({
+      tenantId,
+      'items.materialId': materialId,
+      type: 'receipt',
+      status: 'received',
+    }).sort({ date: -1 }).select('supplierId supplierName').lean();
 
-  const movement = await StockMovement.create({
-    tenantId,
-    materialId,
-    warehouseId,
-    type:       'issue',
-    quantity:   qty,
-    unitCost,
-    totalCost:  qty * unitCost,
-    stockBefore,
-    stockAfter,
-    projectId,
-    stageId,
-    actionLabel: 'Смета харажати',
-    actorRole:   user.role,
-    notes:       description,
-    materialSnapshot: {
-      name:         mat?.name,
-      sku:          mat?.sku,
-      unit:         mat?.unit,
-      category:     mat?.category,
-      brand:        mat?.brand,
-      manufacturer: mat?.manufacturer,
-    },
-    approvedBy: user._id,
-    approvedAt: new Date(),
-    createdBy:  user._id,
-    status:     'approved',
-  });
+    movement = await StockMovement.create({
+      tenantId,
+      materialId,
+      warehouseId,
+      type:       'issue',
+      quantity:   qtyN,
+      unitCost:   consumption.avgUnitCost,
+      totalCost:  consumption.totalCost,
+      stockBefore,
+      stockAfter,
+      projectId,
+      stageId,
+      actionLabel: 'Смета харажати',
+      actorRole:   user.role,
+      notes:       description,
+      materialSnapshot: {
+        name:         mat?.name,
+        sku:          mat?.sku,
+        unit:         mat?.unit,
+        category:     mat?.category,
+        brand:        mat?.brand,
+        manufacturer: mat?.manufacturer,
+      },
+      approvedBy: user._id,
+      approvedAt: new Date(),
+      createdBy:  user._id,
+      status:     'approved',
+    });
 
-  return {
-    movement, stockBefore, stockAfter,
-    manufacturer: mat?.manufacturer || mat?.brand || '',
-    supplierId:   lastPurchase?.supplierId || null,
-    supplierName: lastPurchase?.supplierName || '',
-  };
+    return {
+      movement, stockBefore, stockAfter,
+      manufacturer: mat?.manufacturer || mat?.brand || '',
+      supplierId:   lastPurchase?.supplierId || null,
+      supplierName: lastPurchase?.supplierName || '',
+    };
+  } catch (e) {
+    await WarehouseStock.updateOne(
+      { _id: stock._id },
+      { $inc: { currentStock: qtyN, totalIssued: -qtyN } },
+    );
+    if (consumption) await costing.revertConsumption(consumption.consumed);
+    await costing.recalcStockCost({ tenantId, warehouseId, materialId });
+    if (movement) await StockMovement.deleteOne({ _id: movement._id });
+    throw e;
+  }
 }
 
 async function reverseStockIssue({ tenantId, stockMovementId, userId }) {
@@ -144,17 +157,53 @@ async function reverseStockIssue({ tenantId, stockMovementId, userId }) {
   const movement = await StockMovement.findOne({ _id: stockMovementId, tenantId, type: 'issue' });
   if (!movement) return;
 
-  const stock = await WarehouseStock.findOne({ tenantId, materialId: movement.materialId, warehouseId: movement.warehouseId });
+  const qty = movement.quantity || 0;
+  const stock = await WarehouseStock.findOne({
+    tenantId,
+    materialId: movement.materialId,
+    warehouseId: movement.warehouseId,
+  });
   if (stock) {
-    stock.currentStock  += movement.quantity;
-    stock.totalIssued    = Math.max(0, stock.totalIssued - movement.quantity);
-    stock.lastMovementAt = new Date();
-    stock.updatedBy      = userId;
-    await stock.save();
+    await WarehouseStock.updateOne(
+      { _id: stock._id },
+      {
+        $inc: { currentStock: qty, totalIssued: -qty },
+        $set: { lastMovementAt: new Date(), updatedBy: userId },
+      },
+    );
 
-    const allStocks = await WarehouseStock.find({ tenantId, materialId: movement.materialId, isActive: true }).select('currentStock');
+    // Restore a cost layer at the issued blended cost (segments are not stored).
+    await costing.ensureOpeningLayer({
+      tenantId,
+      warehouseId: movement.warehouseId,
+      materialId: movement.materialId,
+      openingQty: stock.currentStock,
+      openingCost: stock.currentCost,
+      userId,
+    });
+    await costing.addLayer({
+      tenantId,
+      warehouseId: movement.warehouseId,
+      materialId: movement.materialId,
+      qty,
+      unitCost: movement.unitCost || 0,
+      movementId: movement._id,
+      userId,
+    });
+    await costing.recalcStockCost({
+      tenantId,
+      warehouseId: movement.warehouseId,
+      materialId: movement.materialId,
+    });
+
+    const allStocks = await WarehouseStock.find({
+      tenantId, materialId: movement.materialId, isActive: true,
+    }).select('currentStock');
     const totalStock = allStocks.reduce((s, r) => s + (r.currentStock || 0), 0);
-    await Material.findOneAndUpdate({ _id: movement.materialId, tenantId }, { currentStock: totalStock });
+    await Material.findOneAndUpdate(
+      { _id: movement.materialId, tenantId },
+      { currentStock: totalStock },
+    );
   }
 
   await StockMovement.findByIdAndDelete(stockMovementId);

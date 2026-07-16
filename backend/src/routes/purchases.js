@@ -223,14 +223,40 @@ router.post('/:id/confirm', checkPermission('warehouse', 'edit'), async (req, re
 
 router.post('/:id/receive', checkPermission('warehouse', 'edit'), async (req, res, next) => {
   try {
-    const doc = await Purchase.findOne({ _id: req.params.id, tenantId: req.tenantId });
-    if (!doc) return notFound(res);
-    if (doc.status === 'received') return error(res, 'Document already received', 400);
-    if (doc.status === 'cancelled') return error(res, 'Document is cancelled', 400);
-    if (!doc.warehouseId) return error(res, 'Warehouse is not set', 400);
+    // Validate warehouse before claiming so a bad doc is not left as received.
+    const peek = await Purchase.findOne({ _id: req.params.id, tenantId: req.tenantId });
+    if (!peek) return notFound(res);
+    if (peek.status === 'received') return error(res, 'Document already received', 400);
+    if (peek.status === 'cancelled') return error(res, 'Document is cancelled', 400);
+    if (!peek.warehouseId) return error(res, 'Warehouse is not set', 400);
 
-    const warehouse = await Warehouse.findOne({ _id: doc.warehouseId, tenantId: req.tenantId, isActive: true });
+    const warehouse = await Warehouse.findOne({ _id: peek.warehouseId, tenantId: req.tenantId, isActive: true });
     if (!warehouse) return notFound(res, 'Warehouse not found');
+
+    // Atomic status claim BEFORE stock mutations — concurrent receives cannot both win.
+    const doc = await Purchase.findOneAndUpdate(
+      {
+        _id: req.params.id,
+        tenantId: req.tenantId,
+        status: { $nin: ['received', 'cancelled'] },
+      },
+      {
+        $set: {
+          status: 'received',
+          receivedAt: new Date(),
+          receivedBy: req.user._id,
+        },
+      },
+      { new: false },
+    );
+    if (!doc) {
+      const existing = await Purchase.findOne({ _id: req.params.id, tenantId: req.tenantId }).select('status');
+      if (!existing) return notFound(res);
+      if (existing.status === 'received') return error(res, 'Document already received', 400);
+      if (existing.status === 'cancelled') return error(res, 'Document is cancelled', 400);
+      return error(res, 'Document already received', 400);
+    }
+    const previousStatus = doc.status;
 
     // Track each applied item so a mid-way failure can be fully undone, leaving
     // the document un-received and clean for a retry (no double-counting).
@@ -254,6 +280,15 @@ router.post('/:id/receive', checkPermission('warehouse', 'edit'), async (req, re
           // eslint-disable-next-line no-console
           console.error('[purchase-receive] rollback failed for', a, rbErr);
         }
+      }
+      try {
+        await Purchase.updateOne(
+          { _id: doc._id, tenantId: req.tenantId },
+          { $set: { status: previousStatus }, $unset: { receivedAt: 1, receivedBy: 1 } },
+        );
+      } catch (rbErr) {
+        // eslint-disable-next-line no-console
+        console.error('[purchase-receive] status rollback failed', rbErr);
       }
     };
 
@@ -390,12 +425,11 @@ router.post('/:id/receive', checkPermission('warehouse', 'edit'), async (req, re
       throw e;
     }
 
-    doc.status = 'received';
-    doc.receivedAt = new Date();
-    doc.receivedBy = req.user._id;
-    await doc.save();
-
-    return success(res, doc, 'Поступление проведено');
+    const received = await Purchase.findById(doc._id)
+      .populate('supplierId', 'name')
+      .populate('warehouseId', 'name')
+      .populate('receivedBy', 'firstName lastName');
+    return success(res, received, 'Поступление проведено');
   } catch (err) { next(err); }
 });
 

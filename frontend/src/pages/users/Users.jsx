@@ -316,6 +316,7 @@ export default function Users() {
               <option value="supervisor">Назоратчи</option>
               <option value="foreman">Прораб</option>
               <option value="storekeeper">Омборчи</option>
+              <option value="supplier_head">Таъминотчилар раҳбари</option>
               <option value="sales_manager">Сотув Менежер</option>
               <option value="accountant">Бухгалтер</option>
               <option value="usta">Уста</option>

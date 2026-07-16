@@ -44,10 +44,10 @@ const COMMON_PLACEHOLDERS = [
 ];
 
 const NOTIF_ITEMS = [
-  { key: 'newSale',       label: 'Янги сотув қўшилганда'               },
-  { key: 'lowStock',      label: 'Материал камайганда (минимал захира)' },
-  { key: 'projectUpdate', label: 'Лойиҳа ўзгарганда'                   },
-  { key: 'taskAssigned',  label: 'Янги вазифа тайинланганда'            },
+  { key: 'material_critical', label: 'Материал минимал захирадан пастга тушганда' },
+  { key: 'payment_overdue',   label: 'Тўлов муддати ўтганда' },
+  { key: 'material_request',  label: 'Материал заявкаси' },
+  { key: 'warehouse',         label: 'Омбор операциялари' },
 ];
 
 const pwdSchema = z.object({
@@ -60,11 +60,17 @@ const pwdSchema = z.object({
 });
 
 function loadNotifPrefs(userId) {
+  const defaults = {
+    material_critical: true,
+    payment_overdue: true,
+    material_request: true,
+    warehouse: true,
+  };
   try {
     const raw = localStorage.getItem(`notif_${userId}`);
-    if (raw) return JSON.parse(raw);
+    if (raw) return { ...defaults, ...JSON.parse(raw) };
   } catch {}
-  return { newSale: true, lowStock: true, projectUpdate: true, taskAssigned: true };
+  return defaults;
 }
 
 export default function Settings() {

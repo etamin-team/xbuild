@@ -1,11 +1,12 @@
 const express = require('express');
 const router = express.Router();
-const { authenticate } = require('../middleware/auth');
+const { authenticate, authorize } = require('../middleware/auth');
 const DepartmentSale = require('../models/sales-department/DepartmentSale');
 const User = require('../models/User');
 const { success, error } = require('../utils/response');
 
 router.use(authenticate);
+router.use(authorize('admin', 'super_admin', 'sales_manager', 'accountant'));
 
 router.get('/', async (req, res, next) => {
   try {

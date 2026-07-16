@@ -23,6 +23,7 @@ const paymentHistorySchema = new mongoose.Schema({
   paymentMethod: { type: String, enum: ['cash', 'bank_transfer', 'card'], default: null },
   bankName: { type: String },
   bankAccount: { type: String },
+  cashTransactionId: { type: mongoose.Schema.Types.ObjectId, ref: 'CashTransaction' },
   createdBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' }
 }, { _id: true });
 

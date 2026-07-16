@@ -1,6 +1,6 @@
 const express = require('express');
 const router = express.Router();
-const { authenticate } = require('../middleware/auth');
+const { authenticate, authorize } = require('../middleware/auth');
 const Project = require('../models/Project');
 const Stage = require('../models/Stage');
 const Sale = require('../models/Sale');
@@ -9,6 +9,7 @@ const { success } = require('../utils/response');
 const { computeTotalDebt, sumSalePaid } = require('../utils/finance');
 
 router.use(authenticate);
+router.use(authorize('admin', 'super_admin', 'accountant'));
 
 router.get('/dashboard', async (req, res, next) => {
   try {

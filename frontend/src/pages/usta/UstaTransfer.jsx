@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import toast from 'react-hot-toast';
@@ -7,11 +7,11 @@ import {
   Package,
   CheckCircle2,
   Keyboard,
-  ArrowLeft,
   Inbox,
   ClipboardPaste,
   ShieldCheck,
   ShieldAlert,
+  Ban,
 } from 'lucide-react';
 import api from '../../api';
 import { PageWrapper } from '../../components/layout/PageWrapper';
@@ -63,6 +63,25 @@ function isHttps() {
   return window.location.protocol === 'https:';
 }
 
+async function confirmPendingRecords(pending) {
+  const batches = new Set();
+  const singles = [];
+  for (const r of pending) {
+    if (r.batchCode) batches.add(r.batchCode);
+    else singles.push(r._id);
+  }
+  let n = 0;
+  for (const batchCode of batches) {
+    const res = await api.post('/custody/confirm-batch', { batchCode });
+    n += res?.data?.confirmed ?? 0;
+  }
+  for (const id of singles) {
+    await api.post(`/custody/${id}/confirm`);
+    n += 1;
+  }
+  return n;
+}
+
 export default function UstaTransfer() {
   const navigate = useNavigate();
   const qc = useQueryClient();
@@ -88,13 +107,34 @@ export default function UstaTransfer() {
   const transferMut = useMutation({
     mutationFn: ({ code, floor }) => api.post('/custody/transfer-to-block', { blockCode: `BLK-${code}`, floor }),
     onSuccess: (res) => {
-      toast.success(res?.message || 'Ўтказилди');
+      const blocked = res?.data?.blockedCount || 0;
+      const msg = res?.message || 'Ўтказилди';
+      if (blocked > 0) toast.success(msg, { duration: 5000 });
+      else toast.success(msg);
       qc.invalidateQueries({ queryKey: ['custody-mine'] });
       setShowConfirm(false);
       setScannedCode(null);
       setScannedFloor(null);
       setManualCode('');
       setTimeout(() => navigate('/usta/materials'), 1200);
+    },
+    onError: (e) => toast.error(e?.message || 'Хато юз берди'),
+  });
+
+  const confirmMut = useMutation({
+    mutationFn: (id) => api.post(`/custody/${id}/confirm`),
+    onSuccess: (res) => {
+      toast.success(res?.message || 'Қабул қилинди');
+      qc.invalidateQueries({ queryKey: ['custody-mine'] });
+    },
+    onError: (e) => toast.error(e?.message || 'Хато юз берди'),
+  });
+
+  const confirmAllMut = useMutation({
+    mutationFn: (rows) => confirmPendingRecords(rows),
+    onSuccess: (n) => {
+      toast.success(`${n} та материал қабул қилинди`);
+      qc.invalidateQueries({ queryKey: ['custody-mine'] });
     },
     onError: (e) => toast.error(e?.message || 'Хато юз берди'),
   });
@@ -162,6 +202,50 @@ export default function UstaTransfer() {
     setShowConfirm(true);
   }, [urlCode, urlFloor, isLoading, materials.length, scannedCode, showConfirm]);
 
+  const totalQty = materials.reduce((s, m) => s + (m.quantity || 0), 0);
+  const pendingConfirm = useMemo(
+    () => materials.filter((m) => m.confirmationStatus === 'pending'),
+    [materials],
+  );
+  const transferable = useMemo(
+    () => materials.filter((m) => m.confirmationStatus !== 'pending'),
+    [materials],
+  );
+
+  // Preview which lines will transfer when a floor QR is scanned.
+  // Block mismatch is enforced on the server (frontend only has the QR code string).
+  const { willTransfer, willBlock } = useMemo(() => {
+    if (scannedFloor === null || scannedFloor === undefined) {
+      return { willTransfer: transferable, willBlock: pendingConfirm };
+    }
+    const ok = [];
+    const blocked = [...pendingConfirm];
+    for (const m of transferable) {
+      const intended = (m.transferredToFloor !== null && m.transferredToFloor !== undefined)
+        ? Number(m.transferredToFloor)
+        : null;
+      if (intended !== null && intended !== scannedFloor) blocked.push(m);
+      else ok.push(m);
+    }
+    return { willTransfer: ok, willBlock: blocked };
+  }, [transferable, pendingConfirm, scannedFloor]);
+
+  const pendingInModal = useMemo(
+    () => willBlock.filter((m) => m.confirmationStatus === 'pending'),
+    [willBlock],
+  );
+
+  const transferQty = useMemo(
+    () => willTransfer.reduce((s, m) => s + (Number(m.quantity) || 0), 0),
+    [willTransfer],
+  );
+  const remainQty = useMemo(
+    () => willBlock.reduce((s, m) => s + (Number(m.quantity) || 0), 0),
+    [willBlock],
+  );
+  /** Partial = some lines go to the block, some stay with usta */
+  const isPartialTransfer = willTransfer.length > 0 && willBlock.length > 0;
+
   if (isLoading) {
     return (
       <PageWrapper title="QR сканерлаш" subtitle="Камера билан блок QR кодини сканерланг">
@@ -182,29 +266,96 @@ export default function UstaTransfer() {
     );
   }
 
-  const totalQty = materials.reduce((s, m) => s + (m.quantity || 0), 0);
-
   return (
     <PageWrapper
       title="QR сканерлаш"
-      subtitle={`${materials.length} турдаги материал (${totalQty} дона) — блокка ўтказиш учун QR кодни киритинг`}
+      subtitle={`${materials.length} турдаги материал (${totalQty} дона) — блок/қават QR кодини сканерланг`}
     >
       {/* Materials preview */}
       <div className="card p-4 bg-blue-50 border-blue-200 mb-4">
         <p className="text-xs font-semibold text-blue-700 uppercase tracking-wide mb-2">Ҳозир сизда:</p>
         <div className="space-y-1">
           {materials.map((m) => (
-            <div key={m._id} className="flex items-center justify-between text-sm">
+            <div key={m._id} className="flex items-center justify-between text-sm gap-2">
               <span className="text-slate-800 font-medium truncate">
                 {m.materialSnapshot?.name}
               </span>
-              <span className="font-bold text-blue-700 shrink-0 ml-2">
-                {m.quantity} {m.materialSnapshot?.unit}
-              </span>
+              <div className="flex items-center gap-2 shrink-0">
+                {m.confirmationStatus === 'pending' && (
+                  <span className="px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 text-[10px] font-semibold">
+                    Тасдиқланг
+                  </span>
+                )}
+                {(m.transferredToFloor !== null && m.transferredToFloor !== undefined) && (
+                  <span className="px-1.5 py-0.5 rounded bg-indigo-100 text-indigo-700 text-[10px] font-semibold">
+                    {m.transferredToFloorLabel || floorLabelUz(m.transferredToFloor)}
+                  </span>
+                )}
+                <span className="font-bold text-blue-700">
+                  {m.quantity} {m.materialSnapshot?.unit}
+                </span>
+              </div>
             </div>
           ))}
         </div>
       </div>
+
+      {pendingConfirm.length > 0 && (
+        <div className="card p-4 mb-4 bg-amber-50 border-amber-200">
+          <div className="flex items-start gap-3 mb-3">
+            <ShieldAlert size={18} className="text-amber-600 mt-0.5 shrink-0" />
+            <div className="min-w-0">
+              <p className="text-sm font-semibold text-amber-900">
+                {pendingConfirm.length} та материал тасдиқланмаган
+              </p>
+              <p className="text-xs text-amber-800 mt-0.5">
+                Блокка ўтказишдан олдин қабул қилганингизни шу ерда тасдиқланг.
+              </p>
+            </div>
+          </div>
+          <div className="space-y-2 mb-3">
+            {pendingConfirm.map((m) => (
+              <div
+                key={m._id}
+                className="flex flex-col gap-2 sm:flex-row sm:items-center p-3 rounded-xl bg-white/70 border border-amber-100"
+              >
+                <div className="flex items-center gap-2 min-w-0 flex-1">
+                  <Package size={14} className="text-amber-600 shrink-0" />
+                  <span className="text-sm font-medium text-slate-800 truncate">
+                    {m.materialSnapshot?.name}
+                  </span>
+                  <span className="text-sm font-bold text-blue-700 shrink-0">
+                    {m.quantity} {m.materialSnapshot?.unit}
+                  </span>
+                </div>
+                <Button
+                  className="w-full sm:w-auto shrink-0"
+                  size="xl"
+                  icon={<CheckCircle2 size={20} />}
+                  loading={confirmMut.isPending && confirmMut.variables === m._id}
+                  disabled={confirmAllMut.isPending}
+                  onClick={() => confirmMut.mutate(m._id)}
+                >
+                  Қабул қилдим
+                </Button>
+              </div>
+            ))}
+          </div>
+          {pendingConfirm.length > 1 && (
+            <Button
+              className="w-full"
+              size="xl"
+              variant="success"
+              icon={<CheckCircle2 size={20} />}
+              loading={confirmAllMut.isPending}
+              disabled={confirmMut.isPending}
+              onClick={() => confirmAllMut.mutate(pendingConfirm)}
+            >
+              Барчасини қабул қилдим
+            </Button>
+          )}
+        </div>
+      )}
 
       {/* Primary action: open full-screen scanner */}
       <button
@@ -217,7 +368,7 @@ export default function UstaTransfer() {
           <Camera size={20} />
         </div>
         <div className="text-left">
-          <div className="text-base">Skanerlаш</div>
+          <div className="text-base">Сканерлаш</div>
           <div className="text-[11px] font-normal text-blue-100">
             {https ? 'Камера орқали QR кодни ўқиш' : 'Камера учун HTTPS керак'}
           </div>
@@ -272,7 +423,7 @@ export default function UstaTransfer() {
           </Button>
         </div>
         <p className="text-[11px] text-slate-400 mt-2">
-          QR стенкердаги кодни ёзинг ёки буфердан қўйинг. Катта-кичик ҳарф ва «BLK-» префикси автоматик тўғриланади.
+          QR стикердаги кодни ёзинг ёки буфердан қўйинг. Катта-кичик ҳарф ва «BLK-» префикси автоматик тўғриланади.
         </p>
       </form>
 
@@ -288,7 +439,7 @@ export default function UstaTransfer() {
       <Modal
         isOpen={showConfirm}
         onClose={closeConfirm}
-        title="Ўтказишни тасдиқланг"
+        title={isPartialTransfer ? 'Қисман ўтказиш' : 'Ўтказишни тасдиқланг'}
         size="md"
         footer={
           <>
@@ -298,9 +449,12 @@ export default function UstaTransfer() {
             <Button
               icon={<CheckCircle2 size={15} />}
               loading={transferMut.isPending}
+              disabled={willTransfer.length === 0}
               onClick={() => transferMut.mutate({ code: scannedCode, floor: scannedFloor })}
             >
-              Ҳа, ўтказиш
+              {isPartialTransfer
+                ? `Қисман ўтказиш (${transferQty})`
+                : 'Ҳа, ўтказиш'}
             </Button>
           </>
         }
@@ -318,26 +472,118 @@ export default function UstaTransfer() {
             )}
           </p>
         </div>
-        <p className="text-sm text-slate-600 mb-3">
-          {scannedFloor !== null
-            ? `Қуйидаги материаллар ${floorLabelUz(scannedFloor)}га ўтказилади:`
-            : 'Қуйидаги материаллар блокка ўтказилади:'}
-        </p>
-        <div className="space-y-2 max-h-64 overflow-y-auto">
-          {materials.map((m) => (
-            <div key={m._id} className="flex items-center justify-between p-3 bg-slate-50 rounded-xl">
-              <div className="flex items-center gap-2 min-w-0">
-                <Package size={14} className="text-slate-400 shrink-0" />
-                <span className="text-sm font-medium text-slate-800 truncate">
-                  {m.materialSnapshot?.name}
-                </span>
+
+        {isPartialTransfer && (
+          <div className="p-3 rounded-xl bg-indigo-50 border border-indigo-200 mb-3">
+            <p className="text-sm font-semibold text-indigo-900">
+              Қисман ўтказиш
+            </p>
+            <p className="text-xs text-indigo-800 mt-1 leading-relaxed">
+              {transferQty} дона ўтказилади ·{' '}
+              <span className="font-semibold">{remainQty} дона сизда қолади</span>
+              {' '}(бошқа қават ёки тасдиқланмаган).
+            </p>
+            <div className="mt-2 grid grid-cols-2 gap-2 text-center">
+              <div className="rounded-lg bg-white/70 border border-indigo-100 px-2 py-1.5">
+                <p className="text-[10px] uppercase tracking-wide text-indigo-500 font-semibold">Ўтказилади</p>
+                <p className="text-base font-bold text-emerald-700">{transferQty}</p>
               </div>
-              <span className="font-bold text-blue-700 text-sm shrink-0 ml-2">
-                {m.quantity} {m.materialSnapshot?.unit}
-              </span>
+              <div className="rounded-lg bg-white/70 border border-indigo-100 px-2 py-1.5">
+                <p className="text-[10px] uppercase tracking-wide text-indigo-500 font-semibold">Қолади</p>
+                <p className="text-base font-bold text-amber-700">{remainQty}</p>
+              </div>
             </div>
-          ))}
-        </div>
+          </div>
+        )}
+
+        {willTransfer.length > 0 ? (
+          <>
+            <p className="text-sm text-slate-600 mb-3">
+              {scannedFloor !== null
+                ? `Қуйидаги материаллар ${floorLabelUz(scannedFloor)}га ўтказилади:`
+                : 'Қуйидаги материаллар блокка ўтказилади:'}
+            </p>
+            <div className="space-y-2 max-h-48 overflow-y-auto mb-3">
+              {willTransfer.map((m) => (
+                <div key={m._id} className="flex items-center justify-between p-3 bg-slate-50 rounded-xl">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <Package size={14} className="text-slate-400 shrink-0" />
+                    <span className="text-sm font-medium text-slate-800 truncate">
+                      {m.materialSnapshot?.name}
+                    </span>
+                  </div>
+                  <span className="font-bold text-blue-700 text-sm shrink-0 ml-2">
+                    {m.quantity} {m.materialSnapshot?.unit}
+                  </span>
+                </div>
+              ))}
+            </div>
+          </>
+        ) : (
+          <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 mb-3 flex items-start gap-2">
+            <Ban size={15} className="text-amber-600 mt-0.5 shrink-0" />
+            <p className="text-sm text-amber-800">
+              {pendingInModal.length > 0
+                ? 'Аввал материал қабулини тасдиқланг — кейин ўтказиш мумкин.'
+                : 'Бу қаватга мос материал йўқ. Бошқа қаватга мўлжалланган маҳсулотлар ўтказилмайди.'}
+            </p>
+          </div>
+        )}
+
+        {pendingInModal.length > 0 && (
+          <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 mb-3">
+            <p className="text-xs font-semibold text-amber-800 uppercase tracking-wide mb-2">
+              Қабул қилиш керак · сизда қолади
+            </p>
+            <div className="space-y-2 mb-2">
+              {pendingInModal.map((m) => (
+                <div key={m._id} className="flex items-center justify-between text-sm gap-2">
+                  <span className="text-amber-950 truncate">{m.materialSnapshot?.name}</span>
+                  <span className="shrink-0 font-bold text-blue-700">
+                    {m.quantity} {m.materialSnapshot?.unit}
+                  </span>
+                </div>
+              ))}
+            </div>
+            <Button
+              className="w-full"
+              size="xl"
+              icon={<CheckCircle2 size={20} />}
+              loading={confirmAllMut.isPending}
+              onClick={() => confirmAllMut.mutate(pendingInModal)}
+            >
+              Қабул қилдим
+            </Button>
+          </div>
+        )}
+
+        {willBlock.length > 0 && pendingInModal.length < willBlock.length && (
+          <div className="p-3 rounded-xl bg-rose-50 border border-rose-200">
+            <p className="text-xs font-semibold text-rose-700 uppercase tracking-wide mb-2 flex items-center gap-1.5">
+              <Ban size={12} />
+              Ўтказилмайди · сизда қолади
+            </p>
+            <div className="space-y-1.5">
+              {willBlock
+                .filter((m) => m.confirmationStatus !== 'pending')
+                .map((m) => (
+                  <div key={m._id} className="flex items-center justify-between text-sm gap-2">
+                    <div className="min-w-0">
+                      <span className="text-rose-900 truncate block">{m.materialSnapshot?.name}</span>
+                      <span className="text-[11px] text-rose-600 font-medium">
+                        {m.quantity} {m.materialSnapshot?.unit}
+                        {' · '}
+                        {m.transferredToFloorLabel || floorLabelUz(m.transferredToFloor)}
+                      </span>
+                    </div>
+                    <span className="shrink-0 text-[10px] font-semibold uppercase tracking-wide px-1.5 py-0.5 rounded bg-rose-100 text-rose-700">
+                      Қолади
+                    </span>
+                  </div>
+                ))}
+            </div>
+          </div>
+        )}
       </Modal>
     </PageWrapper>
   );

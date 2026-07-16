@@ -79,4 +79,61 @@ async function createMaterialNotifications({
   })));
 }
 
-module.exports = { createMaterialNotifications, buildChangeLines };
+function formatMoney(value) {
+  return `${Number(value || 0).toLocaleString('uz-UZ')} сўм`;
+}
+
+/**
+ * Notify warehouse + admin when catalog / purchase price changes.
+ */
+async function createMaterialPriceChangeNotifications({
+  tenantId,
+  actor,
+  material,
+  previousPrice,
+  newPrice,
+  supplierName = null,
+}) {
+  if (Number(previousPrice) === Number(newPrice)) return;
+
+  const users = await User.find({
+    tenantId,
+    isActive: true,
+    role: { $in: ['admin', 'super_admin', 'storekeeper', 'supplier_head'] },
+  }).select('_id');
+
+  if (!users.length) return;
+
+  const who = actorName(actor);
+  const from = formatMoney(previousPrice);
+  const to = formatMoney(newPrice);
+  const via = supplierName ? ` (${supplierName})` : '';
+  const message = `${who} "${material.name}" нархини ўзгартирди: ${from} → ${to}${via}.`;
+
+  const uniqueUsers = [...new Set(users.map((user) => user._id.toString()))];
+
+  await Notification.insertMany(uniqueUsers.map((userId) => ({
+    tenantId,
+    userId,
+    actorUserId: actor._id,
+    type: 'material_price_change',
+    title: 'Маҳсулот нархи ўзгарди',
+    message,
+    severity: 'warning',
+    link: '/materials',
+    data: {
+      materialId: material._id,
+      materialName: material.name,
+      previousPrice: Number(previousPrice) || 0,
+      newPrice: Number(newPrice) || 0,
+      supplierName,
+      actorName: who,
+    },
+  })));
+}
+
+module.exports = {
+  createMaterialNotifications,
+  createMaterialPriceChangeNotifications,
+  buildChangeLines,
+};

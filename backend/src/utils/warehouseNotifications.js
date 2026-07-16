@@ -93,4 +93,63 @@ async function createWarehouseNotifications({
   })));
 }
 
-module.exports = { createWarehouseNotifications };
+/**
+ * Notify when warehouse stock crosses at/below minStock after a decrease.
+ * Fires only on the threshold crossing to avoid repeat spam while already critical.
+ */
+async function notifyMaterialCritical({
+  tenantId,
+  actor,
+  warehouse,
+  materialName,
+  materialId,
+  stockBefore,
+  stockAfter,
+  minStock,
+  unit,
+}) {
+  const min = Number(minStock) || 0;
+  if (min <= 0) return;
+
+  const before = Number(stockBefore);
+  const after = Number(stockAfter);
+  if (!Number.isFinite(after) || after > min) return;
+  if (Number.isFinite(before) && before <= min) return;
+
+  const audience = await User.find({
+    tenantId,
+    isActive: true,
+    role: { $in: ['admin', 'super_admin', 'storekeeper', 'supplier_head'] },
+  }).select('_id');
+
+  const uniqueUserIds = [...new Set(audience.map((user) => user._id.toString()))];
+  if (!uniqueUserIds.length) return;
+
+  const actorName = formatActorName(actor);
+  const warehouseName = warehouse?.name || 'Омбор';
+  const qtyText = formatQuantity(after, unit);
+  const minText = formatQuantity(min, unit);
+
+  await Notification.insertMany(uniqueUserIds.map((userId) => ({
+    tenantId,
+    userId,
+    actorUserId: actor?._id,
+    warehouseId: warehouse?._id,
+    type: 'material_critical',
+    title: 'Материал захираси критик',
+    message: `"${materialName}" қолдиғи ${qtyText} (мин. ${minText}) — ${warehouseName}. ${actorName} амалиётидан кейин.`,
+    severity: after <= 0 ? 'error' : 'warning',
+    link: '/warehouse',
+    data: {
+      materialId,
+      materialName,
+      warehouseId: warehouse?._id,
+      stockBefore: before,
+      stockAfter: after,
+      minStock: min,
+      unit,
+    },
+  })));
+}
+
+module.exports = { createWarehouseNotifications, notifyMaterialCritical };

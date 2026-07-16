@@ -18,10 +18,12 @@ function createCrmTasksRouter({
 }) {
   const router = express.Router();
 
+  const { authenticate, authorize } = require('../../middleware/auth');
+  const CRM_TASK_ROLES = ['admin', 'super_admin', 'sales_manager', 'accountant'];
   if (useAuthenticate) {
-    const { authenticate } = require('../../middleware/auth');
     router.use(authenticate);
   }
+  router.use(authorize(...CRM_TASK_ROLES));
 
   const defaultListFilter = (req, filter, { assignedTo }) => {
     if (assignedTo) filter.assignedTo = assignedTo;

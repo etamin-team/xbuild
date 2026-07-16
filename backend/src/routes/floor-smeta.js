@@ -8,7 +8,7 @@ const StageExpense = require('../models/StageExpense');
 const Stage       = require('../models/Stage');
 const { success, created, error, notFound } = require('../utils/response');
 const { floorLabel, floorLabelFor, computeUndergroundCount } = require('../utils/floors');
-const { computeAllowance, spendZone } = require('../utils/floorLimit');
+const { computeAllowance, spendZone, getFloorDirectSpend } = require('../utils/floorLimit');
 
 router.use(authenticate);
 
@@ -247,14 +247,17 @@ router.get('/project/:projectId/summary', async (req, res, next) => {
     });
 
     const commonPerFloor = floorCount > 0 ? Math.round(commonActual / floorCount) : 0;
-    const projectActual  = Object.values(floorActualMap).reduce((s, v) => s + v, 0) + commonActual;
     const stagePlanned   = stageAgg[0]?.totalPlanned || 0;
     const stageActual    = stageAgg[0]?.totalActual  || 0;
 
     const CATS_LIST = ['materials','labor','equipment','logistics','admin','other'];
 
-    const floorRows = floors.map(f => {
-      const directActual = floorActualMap[f.floorNumber] || 0;
+    const floorRows = await Promise.all(floors.map(async (f) => {
+      const expenseDirect = floorActualMap[f.floorNumber] || 0;
+      const { custodySpend } = await getFloorDirectSpend(req.tenantId, projectId, f.floorNumber);
+      // StageExpense path already in expenseDirect; custodySpend is materials issued/transferred to floor.
+      // getFloorDirectSpend also sums StageExpense — avoid double-count by using its custodySpend only.
+      const directActual = expenseDirect + custodySpend;
       const actual       = directActual + commonPerFloor;
       const catActual    = floorCatMap[f.floorNumber] || {};
 
@@ -273,6 +276,8 @@ router.get('/project/:projectId/summary', async (req, res, next) => {
         planned,
         actual,
         directActual,
+        expenseActual: expenseDirect,
+        custodyActual: custodySpend,
         commonActual: commonPerFloor,
         variance,
         pct,
@@ -292,8 +297,10 @@ router.get('/project/:projectId/summary', async (req, res, next) => {
           actual:   catActual[cat] || 0,
         })),
       };
-    });
+    }));
 
+    const assignedActual = floorRows.reduce((s, r) => s + r.directActual, 0);
+    const projectActual  = assignedActual + commonActual;
     const totalPlanned  = floorRows.reduce((s, r) => s + r.planned, 0);
     const totalVariance = projectActual - totalPlanned;
 
@@ -306,7 +313,7 @@ router.get('/project/:projectId/summary', async (req, res, next) => {
         stageActual,
         totalVariance,
         commonActual,
-        assignedActual:  projectActual - commonActual,
+        assignedActual,
         pct: totalPlanned > 0 ? Math.round((projectActual / totalPlanned) * 100) : 0,
         floorCount,
       },

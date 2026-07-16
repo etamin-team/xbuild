@@ -4,7 +4,9 @@ const { authorize } = require('../middleware/auth');
 const ExchangeRate = require('../models/ExchangeRate');
 const { success, created, notFound, error } = require('../utils/response');
 
-router.get('/current', async (req, res, next) => {
+const CASH_ROLES = ['admin', 'super_admin', 'accountant'];
+
+router.get('/current', authorize(...CASH_ROLES), async (req, res, next) => {
   try {
     const today = new Date();
     today.setHours(0, 0, 0, 0);
@@ -18,7 +20,7 @@ router.get('/current', async (req, res, next) => {
   } catch (err) { next(err); }
 });
 
-router.get('/', async (req, res, next) => {
+router.get('/', authorize(...CASH_ROLES), async (req, res, next) => {
   try {
     const { limit = 30 } = req.query;
     const rates = await ExchangeRate.find({ tenantId: req.tenantId })

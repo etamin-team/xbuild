@@ -5,7 +5,7 @@ const CashRegister = require('../models/CashRegister');
 const CashTransaction = require('../models/CashTransaction');
 const { success, created, paginated, notFound, error } = require('../utils/response');
 
-router.get('/', async (req, res, next) => {
+router.get('/', authorize('admin', 'super_admin', 'accountant'), async (req, res, next) => {
   try {
     const { includeInactive } = req.query;
     const filter = { tenantId: req.tenantId };
@@ -37,7 +37,7 @@ router.post('/', authorize('admin', 'super_admin', 'accountant'), async (req, re
   }
 });
 
-router.get('/:id', async (req, res, next) => {
+router.get('/:id', authorize('admin', 'super_admin', 'accountant'), async (req, res, next) => {
   try {
     const reg = await CashRegister.findOne({ _id: req.params.id, tenantId: req.tenantId })
       .populate('createdBy', 'firstName lastName');

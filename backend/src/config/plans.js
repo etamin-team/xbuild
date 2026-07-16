@@ -6,7 +6,7 @@ const PLANS = {
     priceLabel: '0',
     modules: ['construction', 'warehouse', 'crm', 'finance', 'buxgalteriya'],
     limits: { projects: 1, users: 3, warehouses: 1, skus: 50 },
-    roles: ['admin', 'foreman', 'storekeeper', 'accountant'],
+    roles: ['admin', 'foreman', 'storekeeper', 'supplier_head', 'accountant'],
     sections: [],
   },
   starter: {
@@ -15,7 +15,7 @@ const PLANS = {
     priceLabel: '2 990 000',
     modules: ['construction', 'warehouse'],
     limits: { projects: 1, users: 5, warehouses: 1, skus: 100 },
-    roles: ['admin', 'supervisor', 'foreman', 'storekeeper'],
+    roles: ['admin', 'supervisor', 'foreman', 'storekeeper', 'supplier_head'],
     sections: ['Obektlar', 'Bosqichlar', 'Omborlar', 'Materiallar'],
   },
   warehouse_pro: {
@@ -24,7 +24,7 @@ const PLANS = {
     priceLabel: '3 290 000',
     modules: ['warehouse'],
     limits: { projects: 1, users: 8, warehouses: 1, skus: 150 },
-    roles: ['admin', 'storekeeper', 'foreman', 'supervisor'],
+    roles: ['admin', 'storekeeper', 'supplier_head', 'foreman', 'supervisor'],
     sections: [
       'Omborlar',
       'Chiqarish / Qaytarish',
@@ -42,7 +42,7 @@ const PLANS = {
     priceLabel: '6 990 000',
     modules: ['construction', 'warehouse', 'crm', 'finance', 'equipment', 'buxgalteriya'],
     limits: { projects: 3, users: 30, warehouses: 3, skus: 500 },
-    roles: ['admin', 'supervisor', 'foreman', 'storekeeper', 'sales_manager', 'accountant'],
+    roles: ['admin', 'supervisor', 'foreman', 'storekeeper', 'supplier_head', 'sales_manager', 'accountant'],
     sections: ['Qurilish', 'Ombor', 'CRM', 'Moliya', 'Texnika', 'Buxgalteriya'],
   },
   sales_pro: {
@@ -60,7 +60,7 @@ const PLANS = {
     priceLabel: '14 990 000',
     modules: ['construction', 'warehouse', 'crm', 'finance', 'equipment', 'hrm', 'ai', 'cash', 'sales_department', 'buxgalteriya'],
     limits: { projects: 9999, users: 9999, warehouses: 9999, skus: 9999 },
-    roles: ['admin', 'supervisor', 'foreman', 'storekeeper', 'sales_manager', 'accountant', 'usta', 'viewer'],
+    roles: ['admin', 'supervisor', 'foreman', 'storekeeper', 'supplier_head', 'sales_manager', 'accountant', 'usta', 'viewer'],
     sections: ['Barcha modullar va rollar'],
   },
 };

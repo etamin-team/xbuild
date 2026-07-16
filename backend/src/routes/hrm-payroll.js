@@ -1,6 +1,6 @@
 const express = require('express');
 const router = express.Router();
-const { authenticate } = require('../middleware/auth');
+const { authenticate, authorize } = require('../middleware/auth');
 const HrmPayroll = require('../models/HrmPayroll');
 const HrmEmployee = require('../models/HrmEmployee');
 const HrmAttendance = require('../models/HrmAttendance');
@@ -35,7 +35,10 @@ function calcKpiBonus(kpiPercent, emp) {
 
 router.use(authenticate);
 
-router.get('/', async (req, res, next) => {
+const HRM_VIEW = authorize('admin', 'super_admin', 'supervisor', 'accountant');
+const HRM_MUTATE = authorize('admin', 'super_admin', 'accountant');
+
+router.get('/', HRM_VIEW, async (req, res, next) => {
   try {
     const { period, employeeId, status, page = 1, limit = 50 } = req.query;
     const filter = { tenantId: req.tenantId };
@@ -54,7 +57,7 @@ router.get('/', async (req, res, next) => {
   } catch (err) { next(err); }
 });
 
-router.get('/export', async (req, res, next) => {
+router.get('/export', HRM_VIEW, async (req, res, next) => {
   try {
     const { period } = req.query;
     if (!period) return res.status(400).json({ success: false, message: 'period required' });
@@ -66,7 +69,7 @@ router.get('/export', async (req, res, next) => {
   } catch (err) { next(err); }
 });
 
-router.get('/summary', async (req, res, next) => {
+router.get('/summary', HRM_VIEW, async (req, res, next) => {
   try {
     const { period } = req.query;
     if (!period) return success(res, null);
@@ -78,7 +81,7 @@ router.get('/summary', async (req, res, next) => {
   } catch (err) { next(err); }
 });
 
-router.post('/generate', async (req, res, next) => {
+router.post('/generate', HRM_MUTATE, async (req, res, next) => {
   try {
     const {
       period,
@@ -243,7 +246,7 @@ router.post('/generate', async (req, res, next) => {
   } catch (err) { next(err); }
 });
 
-router.post('/', async (req, res, next) => {
+router.post('/', HRM_MUTATE, async (req, res, next) => {
   try {
     const body = { ...req.body };
     const earnings    = (body.items || []).filter(i => i.type === 'earning').reduce((s, i) => s + Number(i.amount), 0);
@@ -257,7 +260,7 @@ router.post('/', async (req, res, next) => {
   } catch (err) { next(err); }
 });
 
-router.put('/:id', async (req, res, next) => {
+router.put('/:id', HRM_MUTATE, async (req, res, next) => {
   try {
     const body = { ...req.body };
     if (body.items !== undefined) {
@@ -277,7 +280,7 @@ router.put('/:id', async (req, res, next) => {
   } catch (err) { next(err); }
 });
 
-router.post('/bulk-approve', async (req, res, next) => {
+router.post('/bulk-approve', HRM_MUTATE, async (req, res, next) => {
   try {
     const { period } = req.body;
     if (!period) return res.status(400).json({ success: false, message: 'period required' });
@@ -289,7 +292,7 @@ router.post('/bulk-approve', async (req, res, next) => {
   } catch (err) { next(err); }
 });
 
-router.post('/bulk-pay', async (req, res, next) => {
+router.post('/bulk-pay', HRM_MUTATE, async (req, res, next) => {
   try {
     const { period } = req.body;
     if (!period) return res.status(400).json({ success: false, message: 'period required' });
@@ -301,7 +304,7 @@ router.post('/bulk-pay', async (req, res, next) => {
   } catch (err) { next(err); }
 });
 
-router.post('/:id/approve', async (req, res, next) => {
+router.post('/:id/approve', HRM_MUTATE, async (req, res, next) => {
   try {
     const payroll = await HrmPayroll.findOneAndUpdate(
       { _id: req.params.id, tenantId: req.tenantId },
@@ -313,7 +316,7 @@ router.post('/:id/approve', async (req, res, next) => {
   } catch (err) { next(err); }
 });
 
-router.post('/:id/pay', async (req, res, next) => {
+router.post('/:id/pay', HRM_MUTATE, async (req, res, next) => {
   try {
     const payroll = await HrmPayroll.findOneAndUpdate(
       { _id: req.params.id, tenantId: req.tenantId },
@@ -325,7 +328,7 @@ router.post('/:id/pay', async (req, res, next) => {
   } catch (err) { next(err); }
 });
 
-router.delete('/:id', async (req, res, next) => {
+router.delete('/:id', HRM_MUTATE, async (req, res, next) => {
   try {
     const payroll = await HrmPayroll.findOneAndDelete({ _id: req.params.id, tenantId: req.tenantId });
     if (!payroll) return notFound(res);

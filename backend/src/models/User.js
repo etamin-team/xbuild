@@ -16,7 +16,7 @@ const userSchema = new mongoose.Schema({
   avatar: { type: String },
   role: {
     type: String,
-    enum: ['super_admin', 'admin', 'supervisor', 'foreman', 'storekeeper', 'sales_manager', 'viewer', 'accountant', 'usta'],
+    enum: ['super_admin', 'admin', 'supervisor', 'foreman', 'storekeeper', 'supplier_head', 'sales_manager', 'viewer', 'accountant', 'usta'],
     required: true
   },
   customPermissions: [permissionSchema],

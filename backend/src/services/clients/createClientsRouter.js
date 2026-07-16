@@ -1,5 +1,6 @@
 const express = require('express');
 const User = require('../../models/User');
+const { checkPermission } = require('../../middleware/auth');
 const { success, created, paginated, notFound, error } = require('../../utils/response');
 const { pickAllowedFields, CLIENT_UPDATE_FIELDS } = require('../../utils/pickFields');
 
@@ -54,7 +55,7 @@ function createClientsRouter({ Client, Sale, clientLookupCollection, salesDept =
     return filter;
   }
 
-  router.get('/', async (req, res, next) => {
+  router.get('/', checkPermission('clients', 'view'), async (req, res, next) => {
     try {
       const { page = 1, limit = 20 } = req.query;
       const filter = await buildListFilter(req);
@@ -90,7 +91,7 @@ function createClientsRouter({ Client, Sale, clientLookupCollection, salesDept =
     } catch (err) { next(err); }
   });
 
-  router.get('/source-stats', async (req, res, next) => {
+  router.get('/source-stats', checkPermission('clients', 'view'), async (req, res, next) => {
     try {
       const tenantId = req.tenantId;
       const clientsBySource = await Client.aggregate([
@@ -123,7 +124,7 @@ function createClientsRouter({ Client, Sale, clientLookupCollection, salesDept =
     } catch (err) { next(err); }
   });
 
-  router.patch('/reorder', async (req, res, next) => {
+  router.patch('/reorder', checkPermission('clients', 'edit'), async (req, res, next) => {
     try {
       const updates = req.body;
       if (!Array.isArray(updates) || !updates.length) return success(res, null);
@@ -139,7 +140,7 @@ function createClientsRouter({ Client, Sale, clientLookupCollection, salesDept =
     } catch (err) { next(err); }
   });
 
-  router.post('/', async (req, res, next) => {
+  router.post('/', checkPermission('clients', 'create'), async (req, res, next) => {
     try {
       const client = new Client({
         ...req.body,
@@ -152,7 +153,7 @@ function createClientsRouter({ Client, Sale, clientLookupCollection, salesDept =
     } catch (err) { next(err); }
   });
 
-  router.get('/:id', async (req, res, next) => {
+  router.get('/:id', checkPermission('clients', 'view'), async (req, res, next) => {
     try {
       const client = await Client.findOne({ _id: req.params.id, tenantId: req.tenantId })
         .populate('assignedTo', 'firstName lastName');
@@ -161,7 +162,7 @@ function createClientsRouter({ Client, Sale, clientLookupCollection, salesDept =
     } catch (err) { next(err); }
   });
 
-  router.put('/:id', async (req, res, next) => {
+  router.put('/:id', checkPermission('clients', 'edit'), async (req, res, next) => {
     try {
       const existing = await Client.findOne({ _id: req.params.id, tenantId: req.tenantId });
       if (!existing) return notFound(res);
@@ -187,14 +188,14 @@ function createClientsRouter({ Client, Sale, clientLookupCollection, salesDept =
     } catch (err) { next(err); }
   });
 
-  router.delete('/:id', async (req, res, next) => {
+  router.delete('/:id', checkPermission('clients', 'delete'), async (req, res, next) => {
     try {
       await Client.findOneAndDelete({ _id: req.params.id, tenantId: req.tenantId });
       return success(res, null, 'Deleted');
     } catch (err) { next(err); }
   });
 
-  router.post('/:id/activities', async (req, res, next) => {
+  router.post('/:id/activities', checkPermission('clients', 'edit'), async (req, res, next) => {
     try {
       const client = await Client.findOneAndUpdate(
         { _id: req.params.id, tenantId: req.tenantId },

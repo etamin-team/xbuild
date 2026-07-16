@@ -13,6 +13,8 @@ const User = require('../models/User');
 const { success, created, error, notFound } = require('../utils/response');
 const { CATEGORIES, isToolCategory } = require('../constants/equipment');
 const { floorLabel, floorLabelFor, computeUndergroundCount } = require('../utils/floors');
+const { checkFloorSpendLimit, custodyRowCost } = require('../utils/floorLimit');
+const { stripPricesForUser } = require('../utils/priceVisibility');
 const costing = require('../services/costing');
 
 router.use(authenticate);
@@ -22,6 +24,109 @@ const TRANSFER_ROLES = ['admin', 'super_admin', 'storekeeper', 'usta'];
 
 function isObjectId(v) {
   return mongoose.Types.ObjectId.isValid(v);
+}
+
+async function getEquipmentIssuedQty(tenantId, equipmentId) {
+  const rows = await Custody.aggregate([
+    {
+      $match: {
+        tenantId: new mongoose.Types.ObjectId(String(tenantId)),
+        itemType: 'equipment',
+        itemId: new mongoose.Types.ObjectId(String(equipmentId)),
+        status: 'active',
+      },
+    },
+    { $group: { _id: null, qty: { $sum: '$quantity' } } },
+  ]);
+  return rows[0]?.qty || 0;
+}
+
+/**
+ * Status only — uses issuedQuantity counter (atomic lock source), not a live recount.
+ * Recalculating from custody here would race with in-flight $inc before Custody.create.
+ * Status is patched via updateOne (never full-document save) so concurrent quota $inc is not overwritten.
+ */
+async function syncEquipmentAvailability(eq) {
+  if (!eq) return { remaining: 0, issued: 0 };
+  const issued = Math.max(0, Number(eq.issuedQuantity) || 0);
+  const total = Math.max(1, Number(eq.quantity) || 1);
+  const remaining = Math.max(0, total - issued);
+  if (!['maintenance', 'broken', 'retired'].includes(eq.status)) {
+    const next = remaining > 0 ? 'available' : 'in_use';
+    if (eq.status !== next) {
+      await Equipment.updateOne(
+        { _id: eq._id, status: { $nin: ['maintenance', 'broken', 'retired'] } },
+        { $set: { status: next } },
+      );
+      eq.status = next;
+    }
+  }
+  return { remaining, issued, total };
+}
+
+/** One-time backfill for legacy docs missing issuedQuantity (field must not exist yet). */
+async function ensureEquipmentIssuedQuantity(eq) {
+  if (!eq) return;
+  if (Object.prototype.hasOwnProperty.call(eq._doc || eq, 'issuedQuantity')
+      && eq.issuedQuantity != null) {
+    return;
+  }
+  const issued = await getEquipmentIssuedQty(eq.tenantId, eq._id);
+  await Equipment.updateOne(
+    { _id: eq._id, issuedQuantity: { $exists: false } },
+    { $set: { issuedQuantity: issued } },
+  );
+  eq.issuedQuantity = issued;
+}
+
+/**
+ * Atomically reserve issueQty against equipment.quantity (like WarehouseStock $gte).
+ * Returns updated equipment doc, or null if insufficient / unavailable.
+ */
+async function claimEquipmentQuota(eq, issueQty) {
+  await ensureEquipmentIssuedQuantity(eq);
+  const claimed = await Equipment.findOneAndUpdate(
+    {
+      _id: eq._id,
+      tenantId: eq.tenantId,
+      isActive: true,
+      status: { $nin: ['maintenance', 'broken', 'retired'] },
+      $expr: {
+        $lte: [
+          { $add: [{ $ifNull: ['$issuedQuantity', 0] }, issueQty] },
+          { $max: [{ $ifNull: ['$quantity', 1] }, 1] },
+        ],
+      },
+    },
+    { $inc: { issuedQuantity: issueQty } },
+    { new: true },
+  );
+  return claimed;
+}
+
+async function releaseEquipmentQuota(equipmentId, tenantId, qty) {
+  const n = Number(qty) || 0;
+  if (n <= 0) return null;
+  return Equipment.findOneAndUpdate(
+    { _id: equipmentId, tenantId },
+    [
+      {
+        $set: {
+          issuedQuantity: {
+            $max: [0, { $subtract: [{ $ifNull: ['$issuedQuantity', 0] }, n] }],
+          },
+        },
+      },
+    ],
+    { new: true },
+  );
+}
+
+function endOfDay(dateInput) {
+  const d = new Date(dateInput);
+  if (Number.isNaN(d.getTime())) return null;
+  d.setHours(23, 59, 59, 999);
+  return d;
 }
 
 /**
@@ -94,44 +199,79 @@ router.post('/issue', async (req, res, next) => {
       }
     }
 
-    // equipment — single unit, no quantity/warehouse
-    if (quantity && Number(quantity) !== 1) {
-      return error(res, 'Equipment is unit-tracked, quantity must be 1', 400);
-    }
+    // equipment — quantity + optional return deadline
     const eq = await Equipment.findOne({ _id: itemId, tenantId: req.tenantId, isActive: true });
     if (!eq) return notFound(res, 'Equipment not found');
     if (!isToolCategory(eq.category)) {
       return error(res, 'Faqat usta uskunalari ustaga beriladi (avto texnika emas)', 400);
     }
-    if (eq.status === 'in_use') return error(res, 'Equipment already in use', 400);
-    if (eq.status !== 'available') return error(res, `Equipment not available (status: ${eq.status})`, 400);
+    if (['maintenance', 'broken', 'retired'].includes(eq.status)) {
+      return error(res, `Equipment not available (status: ${eq.status})`, 400);
+    }
 
-    eq.status = 'in_use';
-    await eq.save();
+    const issueQty = quantity == null || quantity === '' ? 1 : Number(quantity);
+    if (!Number.isFinite(issueQty) || issueQty <= 0) {
+      return error(res, 'Миқдор 0 дан катта бўлсин', 400);
+    }
 
+    let dueAt = null;
+    if (req.body.dueAt) {
+      dueAt = endOfDay(req.body.dueAt);
+      if (!dueAt) return error(res, 'Қайтариш санаси нотўғри', 400);
+      const startToday = new Date();
+      startToday.setHours(0, 0, 0, 0);
+      if (dueAt < startToday) {
+        return error(res, 'Қайтариш санаси ўтган бўлмаслиги керак', 400);
+      }
+    } else {
+      return error(res, 'Қайтариш санасини танланг', 400);
+    }
+
+    // Atomic quota claim (same idea as WarehouseStock currentStock: { $gte: qty }).
+    const claimed = await claimEquipmentQuota(eq, issueQty);
+    if (!claimed) {
+      await ensureEquipmentIssuedQuantity(eq);
+      const fresh = await Equipment.findById(eq._id).select('quantity issuedQuantity');
+      const total = Math.max(1, Number(fresh?.quantity) || 1);
+      const issued = Math.max(0, Number(fresh?.issuedQuantity) || 0);
+      const remaining = Math.max(0, total - issued);
+      return error(res, `Етарли ускуна йўқ (мавжуд: ${remaining} / ${total})`, 400);
+    }
+
+    const unitCost = Number(claimed.price) || 0;
     const snap = {
-      name: eq.name,
-      category: eq.category,
-      type: eq.type,
-      brand: eq.brand,
-      model: eq.model,
-      plateNumber: eq.plateNumber,
-      unitCost: 0,
-      totalCost: 0,
+      name: claimed.name,
+      category: claimed.category,
+      type: claimed.type,
+      brand: claimed.brand,
+      model: claimed.model,
+      plateNumber: claimed.plateNumber,
+      unitCost,
+      totalCost: unitCost * issueQty,
     };
 
-    const custody = await Custody.create({
-      tenantId: req.tenantId,
-      itemType,
-      itemId,
-      quantity: 1,
-      issuedTo: ustaId,
-      issuedBy: req.user._id,
-      issuedAt: new Date(),
-      status: 'active',
-      equipmentSnapshot: snap,
-      ...(notes ? { notes } : {}),
-    });
+    let custody;
+    try {
+      custody = await Custody.create({
+        tenantId: req.tenantId,
+        itemType,
+        itemId,
+        quantity: issueQty,
+        issuedTo: ustaId,
+        issuedBy: req.user._id,
+        issuedAt: new Date(),
+        dueAt,
+        status: 'active',
+        confirmationStatus: 'pending',
+        equipmentSnapshot: snap,
+        ...(notes ? { notes } : {}),
+      });
+    } catch (createErr) {
+      await releaseEquipmentQuota(itemId, req.tenantId, issueQty);
+      throw createErr;
+    }
+
+    await syncEquipmentAvailability(claimed);
 
     return created(res, {
       custody,
@@ -165,6 +305,29 @@ async function issueOneMaterial({ tenantId, user, itemId, quantity, warehouseId,
   const material = await Material.findOne({ _id: itemId, tenantId, isActive: true }).select('_id name');
   if (!material) throw { httpError: 'Material not found' };
 
+  // Peek stock for availability + estimated cost BEFORE mutating (smeta limit).
+  const stockPeek = await WarehouseStock.findOne({ tenantId, warehouseId, materialId: itemId })
+    .select('name currentStock unit currentCost sku category brand manufacturer')
+    .lean();
+  if (!stockPeek) throw { httpError: `Омборда "${material.name}" топилмади` };
+  if (stockPeek.currentStock < qty) {
+    throw { httpError: `Омборда етарли "${stockPeek.name}" йўқ (мавжуд: ${stockPeek.currentStock} ${stockPeek.unit || ''})` };
+  }
+
+  // Cheap pre-check with display avg cost (fail-fast). Authoritative re-check
+  // runs after FIFO with the true consumed totalCost (see below).
+  if (blockId && floor !== null && floor !== undefined && floor !== '') {
+    const estCost = (Number(stockPeek.currentCost) || 0) * qty;
+    const limitMsg = await checkFloorSpendLimit({
+      tenantId,
+      projectId: blockId,
+      floorNumber: floor,
+      addAmount: estCost,
+      user,
+    });
+    if (limitMsg) throw { httpError: limitMsg };
+  }
+
   // Atomic conditional decrement — returns the PRE-update doc (new:false).
   const stock = await WarehouseStock.findOneAndUpdate(
     { tenantId, warehouseId, materialId: itemId, currentStock: { $gte: qty } },
@@ -195,6 +358,21 @@ async function issueOneMaterial({ tenantId, user, itemId, quantity, warehouseId,
     consumption = await costing.consumeFIFO({
       tenantId, warehouseId, materialId: itemId, qty, fallbackUnitCost: stock.currentCost, context: 'custody-issue',
     });
+
+    // Post-FIFO floor re-check with actual cost. If over limit, throw so the
+    // catch reverts stock + restore FIFO layers (TOCTOU / estimate drift).
+    if (blockId && floor !== null && floor !== undefined && floor !== '') {
+      const actualCost = Number(consumption.totalCost) || 0;
+      const limitMsg = await checkFloorSpendLimit({
+        tenantId,
+        projectId: blockId,
+        floorNumber: floor,
+        addAmount: actualCost,
+        user,
+      });
+      if (limitMsg) throw { httpError: limitMsg };
+    }
+
     const unitCost = consumption.avgUnitCost;
     const snap = {
       name: stock.name,
@@ -237,6 +415,7 @@ async function issueOneMaterial({ tenantId, user, itemId, quantity, warehouseId,
       issuedBy: user._id,
       issuedAt: new Date(),
       status: 'active',
+      confirmationStatus: 'pending',
       materialSnapshot: snap,
       // Destination recorded at issue time (defaults to usta's block, changeable).
       ...(blockId ? { transferredToBlock: blockId } : {}),
@@ -262,7 +441,8 @@ async function issueOneMaterial({ tenantId, user, itemId, quantity, warehouseId,
 /**
  * POST /api/v1/custody/issue-batch
  * Issue several materials to one usta in a single handover; all share a batchCode.
- * Body: { ustaId, warehouseId, items: [{ materialId, quantity }], notes }
+ * Body: { ustaId, warehouseId, items: [{ materialId, quantity, floor? }], notes, blockId?, floor? }
+ * Each item may carry its own floor; top-level floor is a legacy fallback.
  */
 router.post('/issue-batch', async (req, res, next) => {
   try {
@@ -286,24 +466,89 @@ router.post('/issue-batch', async (req, res, next) => {
     if (blockId) {
       if (!isObjectId(blockId)) return error(res, 'Invalid blockId', 400);
       destBlock = await Project.findOne({ _id: blockId, tenantId: req.tenantId })
-        .select('_id podvalFloors parkingFloors basementFloors').lean();
+        .select('_id name floors podvalFloors parkingFloors basementFloors').lean();
       if (!destBlock) return error(res, 'Манзил (блок) топилмади', 400);
       destBlockId = destBlock._id;
     }
-    let destFloor = null;
+
+    // Legacy top-level floor (applied when an item omits its own floor).
+    let batchFloor = null;
     if (floor !== undefined && floor !== null && floor !== '') {
-      destFloor = Number(floor);
-      if (!Number.isInteger(destFloor)) return error(res, 'Invalid floor', 400);
+      batchFloor = Number(floor);
+      if (!Number.isInteger(batchFloor)) return error(res, 'Invalid floor', 400);
     }
-    const destFloorLabel = destFloor !== null ? floorLabelFor(destBlock, destFloor) : null;
+
+    const underCount = destBlock
+      ? await computeUndergroundCount({
+        tenantId: req.tenantId,
+        projectId: destBlock._id,
+        basementFloors: destBlock.basementFloors,
+        podvalFloors: destBlock.podvalFloors,
+        parkingFloors: destBlock.parkingFloors,
+      })
+      : 0;
+    const maxFloor = destBlock ? (Number(destBlock.floors) || 0) : 0;
+
+    const parseItemFloor = (raw) => {
+      if (raw === undefined || raw === null || raw === '') return null;
+      const n = Number(raw);
+      if (!Number.isInteger(n)) throw { httpError: 'Invalid floor' };
+      if (!destBlockId) throw { httpError: 'Қават танлаш учун аввал блокни танланг' };
+      if (maxFloor > 0 && (n > maxFloor || n < -underCount)) {
+        throw { httpError: `Нотўғри қават: ${floorLabelFor(destBlock, n)}` };
+      }
+      return n;
+    };
 
     const batchCode = `BATCH-${Date.now().toString(36).toUpperCase()}${Math.random().toString(36).slice(2, 5).toUpperCase()}`;
+
+    // Pre-parse floors + require floor when block is set (smeta limit attribution).
+    const normalized = [];
+    for (const it of items) {
+      let itemFloor;
+      try {
+        itemFloor = parseItemFloor(it.floor !== undefined ? it.floor : batchFloor);
+      } catch (pe) {
+        if (pe && pe.httpError) return error(res, pe.httpError, 400);
+        throw pe;
+      }
+      if (destBlockId && itemFloor === null) {
+        return error(res, 'Смета лимити учун ҳар бир материалга қаватни танланг', 400);
+      }
+      normalized.push({ ...it, itemFloor, itemFloorLabel: itemFloor !== null ? floorLabelFor(destBlock, itemFloor) : null });
+    }
+
+    // Preflight: sum estimated costs per floor and check 105% (+ increments) cap once.
+    if (destBlockId) {
+      const costByFloor = new Map();
+      for (const it of normalized) {
+        const qty = Number(it.quantity);
+        if (!Number.isFinite(qty) || qty <= 0) continue;
+        const stock = await WarehouseStock.findOne({
+          tenantId: req.tenantId,
+          warehouseId,
+          materialId: it.materialId,
+        }).select('currentCost').lean();
+        const est = (Number(stock?.currentCost) || 0) * qty;
+        costByFloor.set(it.itemFloor, (costByFloor.get(it.itemFloor) || 0) + est);
+      }
+      for (const [fl, addAmount] of costByFloor.entries()) {
+        const limitMsg = await checkFloorSpendLimit({
+          tenantId: req.tenantId,
+          projectId: destBlockId,
+          floorNumber: fl,
+          addAmount,
+          user: req.user,
+        });
+        if (limitMsg) return error(res, limitMsg, 403);
+      }
+    }
 
     // All-or-nothing: if any item fails, undo every item already issued in this batch.
     const applied = [];
     const createdRows = [];
     try {
-      for (const it of items) {
+      for (const it of normalized) {
         const r = await issueOneMaterial({
           tenantId: req.tenantId,
           user: req.user,
@@ -314,8 +559,8 @@ router.post('/issue-batch', async (req, res, next) => {
           batchCode,
           notes,
           blockId: destBlockId,
-          floor: destFloor,
-          floorLabel: destFloorLabel,
+          floor: it.itemFloor,
+          floorLabel: it.itemFloorLabel,
         });
         applied.push({ stockDocId: r.stockDocId, qty: r.qty, movementId: r.movementId, custodyId: r.custody._id, consumed: r.consumed, materialId: it.materialId });
         createdRows.push(r.custody);
@@ -349,12 +594,31 @@ router.post('/issue-batch', async (req, res, next) => {
     }
 
     const warehouseDoc = await Warehouse.findById(warehouseId).select('name').lean();
+    let blockDoc = null;
+    if (destBlockId) {
+      blockDoc = await Project.findById(destBlockId).select('name code blockName').lean();
+    }
+    const receiptItems = createdRows.map((c) => ({
+      _id: c._id,
+      name: c.materialSnapshot?.name || '—',
+      quantity: c.quantity,
+      unit: c.materialSnapshot?.unit || '',
+      floor: c.transferredToFloor ?? null,
+      floorLabel: c.transferredToFloorLabel || null,
+    }));
     return created(res, {
       batchCode,
       count: createdRows.length,
-      items: createdRows,
+      items: receiptItems,
       warehouse: warehouseDoc,
+      block: blockDoc,
       usta: { _id: usta._id, firstName: usta.firstName, lastName: usta.lastName },
+      issuedAt: createdRows[0]?.issuedAt || new Date(),
+      issuedBy: {
+        _id: req.user._id,
+        firstName: req.user.firstName,
+        lastName: req.user.lastName,
+      },
     }, `${createdRows.length} та материал чиқарилди`);
   } catch (err) { next(err); }
 });
@@ -372,6 +636,7 @@ router.get('/batch/:batchCode', async (req, res, next) => {
       .populate('issuedTo', 'firstName lastName')
       .populate('issuedBy', 'firstName lastName role')
       .populate('warehouseId', 'name')
+      .populate('transferredToBlock', 'name code blockName')
       .sort({ issuedAt: 1 })
       .lean();
 
@@ -384,8 +649,15 @@ router.get('/batch/:batchCode', async (req, res, next) => {
       quantity: r.quantity,
       unit: r.materialSnapshot?.unit || '',
       status: r.status,
+      confirmationStatus: r.confirmationStatus || 'confirmed',
+      floor: r.transferredToFloor ?? null,
+      floorLabel: r.transferredToFloorLabel || null,
       transferredToBlock: r.transferredToBlock || null,
     }));
+
+    const pendingCount = items.filter(
+      (it) => it.status === 'active' && it.confirmationStatus === 'pending',
+    ).length;
 
     return success(res, {
       batchCode,
@@ -393,7 +665,9 @@ router.get('/batch/:batchCode', async (req, res, next) => {
       usta: first.issuedTo || null,
       issuedBy: first.issuedBy || null,
       warehouse: first.warehouseId || null,
+      block: first.transferredToBlock || null,
       totalItems: items.length,
+      pendingConfirmCount: pendingCount,
       items,
     });
   } catch (err) { next(err); }
@@ -423,17 +697,18 @@ router.get('/mine', async (req, res, next) => {
       .sort({ issuedAt: -1 })
       .lean();
 
-    return success(res, records);
+    return success(res, stripPricesForUser(req.user, records, 'custody'));
   } catch (err) { next(err); }
 });
 
 /**
  * GET /api/v1/custody
- * Admin/storekeeper: list all custody with filters
+ * Admin/storekeeper/foreman/supervisor: list all custody with filters.
+ * Prices stripped for roles in priceVisibility (foreman, usta).
  */
 router.get('/', async (req, res, next) => {
   try {
-    if (!['admin', 'super_admin', 'storekeeper'].includes(req.user.role)) {
+    if (!['admin', 'super_admin', 'storekeeper', 'foreman', 'supervisor'].includes(req.user.role)) {
       return error(res, 'Forbidden', 403);
     }
     const { status, itemType, userId, blockId, search } = req.query;
@@ -512,7 +787,7 @@ router.get('/', async (req, res, next) => {
     const blocks = blockAgg.map((b) => ({ id: b._id, name: b.name || b.code || 'Блок' }));
 
     return success(res, {
-      items,
+      items: stripPricesForUser(req.user, items, 'custody'),
       stats,
       blocks,
       pagination: { total, page, limit, pages: Math.ceil(total / limit) || 1 },
@@ -521,11 +796,75 @@ router.get('/', async (req, res, next) => {
 });
 
 /**
+ * POST /api/v1/custody/confirm-batch
+ * Body: { batchCode } — confirm all pending items in a handover batch for this usta.
+ */
+router.post('/confirm-batch', async (req, res, next) => {
+  try {
+    const batchCode = String(req.body.batchCode || '').trim().toUpperCase();
+    if (!batchCode) return error(res, 'batchCode is required', 400);
+
+    const filter = {
+      tenantId: req.tenantId,
+      batchCode,
+      status: 'active',
+      confirmationStatus: 'pending',
+    };
+    if (req.user.role === 'usta') {
+      filter.issuedTo = req.user._id;
+    } else if (!['admin', 'super_admin', 'storekeeper'].includes(req.user.role)) {
+      return error(res, 'Forbidden', 403);
+    }
+
+    const result = await Custody.updateMany(filter, {
+      $set: {
+        confirmationStatus: 'confirmed',
+        confirmedAt: new Date(),
+        confirmedBy: req.user._id,
+      },
+    });
+
+    return success(res, { confirmed: result.modifiedCount || 0, batchCode }, 'Партия тасдиқланди');
+  } catch (err) { next(err); }
+});
+
+/**
+ * POST /api/v1/custody/:id/confirm
+ * Usta confirms they received the issued material/equipment.
+ */
+router.post('/:id/confirm', async (req, res, next) => {
+  try {
+    if (!isObjectId(req.params.id)) return error(res, 'Invalid custody id', 400);
+
+    const custody = await Custody.findOne({ _id: req.params.id, tenantId: req.tenantId });
+    if (!custody) return notFound(res, 'Ёзув топилмади');
+    if (custody.status !== 'active') return error(res, 'Бу ёзув фаол эмас', 400);
+
+    const isOwner = String(custody.issuedTo) === String(req.user._id);
+    const isAdmin = ['admin', 'super_admin', 'storekeeper'].includes(req.user.role);
+    if (!isOwner && !isAdmin) return error(res, 'Фақат олувчи уста тасдиқлай олади', 403);
+
+    if (custody.confirmationStatus !== 'pending') {
+      return success(res, custody, 'Аллақачон тасдиқланган');
+    }
+
+    custody.confirmationStatus = 'confirmed';
+    custody.confirmedAt = new Date();
+    custody.confirmedBy = req.user._id;
+    await custody.save();
+
+    return success(res, custody, 'Қабул қилинди');
+  } catch (err) { next(err); }
+});
+
+/**
  * POST /api/v1/custody/transfer-to-block
- * Body: { blockCode, ustaId? }
- * - Closes ALL active custody for the usta
- * - Sets transferredToBlock = block resolved from qrCode
- * - ustaId defaults to req.user._id
+ * Body: { blockCode, ustaId?, floor? }
+ * Closes matching active MATERIAL custody for the usta.
+ * - Items issued for a different block are blocked.
+ * - Items issued for a different floor are blocked when a floor QR is scanned.
+ * - Unassigned (no intended floor/block) items may transfer to the scanned target.
+ * - Unconfirmed receipt items are blocked until usta confirms.
  */
 router.post('/transfer-to-block', async (req, res, next) => {
   try {
@@ -563,36 +902,157 @@ router.post('/transfer-to-block', async (req, res, next) => {
         return error(res, `Нотўғри қават: ${floorLabelFor(block, floorNum)} (${block.name})`, 400);
       }
     }
-    const floorLbl = floorNum !== null ? floorLabelFor(block, floorNum) : null;
 
     // Scan only closes MATERIAL custody. Equipment is returned via omborchi (not via scan).
-    const active = await Custody.find({ tenantId: req.tenantId, issuedTo: targetUstaId, status: 'active', itemType: 'material' });
+    const active = await Custody.find({
+      tenantId: req.tenantId,
+      issuedTo: targetUstaId,
+      status: 'active',
+      itemType: 'material',
+    });
     if (active.length === 0) return error(res, 'Сизда ҳеч қандай материал йўқ', 400);
 
     const now = new Date();
-    const ids = active.map((c) => c._id);
-    await Custody.updateMany(
-      { _id: { $in: ids } },
-      {
-        $set: {
-          status: 'closed',
-          closedAt: now,
-          closedReason: 'transferred',
-          transferredToBlock: block._id,
-          transferredToFloor: floorNum,
-          transferredToFloorLabel: floorLbl,
-        },
-      },
-    );
+    const transferred = [];
+    const blocked = [];
 
-    const closed = await Custody.find({ _id: { $in: ids } }).lean();
-    const floorText = floorLbl ? `, ${floorLbl}` : '';
+    // Materials that had no floor at issue but get one now — must fit smeta limit.
+    const newlyAttributed = [];
+    for (const c of active) {
+      if (c.confirmationStatus === 'pending') continue;
+
+      const intendedBlockId = c.transferredToBlock ? String(c.transferredToBlock) : null;
+      const intendedFloor = (c.transferredToFloor !== null && c.transferredToFloor !== undefined)
+        ? Number(c.transferredToFloor)
+        : null;
+
+      if (intendedBlockId && intendedBlockId !== String(block._id)) continue;
+      if (floorNum !== null && intendedFloor !== null && intendedFloor !== floorNum) continue;
+
+      const finalFloor = floorNum !== null ? floorNum : intendedFloor;
+      if (finalFloor !== null && intendedFloor === null) {
+        newlyAttributed.push({ custody: c, floor: finalFloor });
+      }
+    }
+
+    if (newlyAttributed.length > 0) {
+      const byFloor = new Map();
+      for (const row of newlyAttributed) {
+        byFloor.set(row.floor, (byFloor.get(row.floor) || 0) + custodyRowCost(row.custody));
+      }
+      for (const [fl, addAmount] of byFloor.entries()) {
+        const limitMsg = await checkFloorSpendLimit({
+          tenantId: req.tenantId,
+          projectId: block._id,
+          floorNumber: fl,
+          addAmount,
+          user: req.user,
+        });
+        if (limitMsg) return error(res, limitMsg, 403);
+      }
+    }
+
+    for (const c of active) {
+      const intendedBlockId = c.transferredToBlock ? String(c.transferredToBlock) : null;
+      const intendedFloor = (c.transferredToFloor !== null && c.transferredToFloor !== undefined)
+        ? Number(c.transferredToFloor)
+        : null;
+
+      if (c.confirmationStatus === 'pending') {
+        blocked.push({
+          _id: c._id,
+          name: c.materialSnapshot?.name || 'Материал',
+          quantity: c.quantity,
+          unit: c.materialSnapshot?.unit,
+          reason: 'unconfirmed',
+          intendedFloor,
+          intendedFloorLabel: c.transferredToFloorLabel || (intendedFloor !== null ? floorLabel(intendedFloor) : null),
+        });
+        continue;
+      }
+
+      if (intendedBlockId && intendedBlockId !== String(block._id)) {
+        blocked.push({
+          _id: c._id,
+          name: c.materialSnapshot?.name || 'Материал',
+          quantity: c.quantity,
+          unit: c.materialSnapshot?.unit,
+          reason: 'block',
+          intendedFloor,
+          intendedFloorLabel: c.transferredToFloorLabel || (intendedFloor !== null ? floorLabel(intendedFloor) : null),
+        });
+        continue;
+      }
+
+      if (floorNum !== null && intendedFloor !== null && intendedFloor !== floorNum) {
+        blocked.push({
+          _id: c._id,
+          name: c.materialSnapshot?.name || 'Материал',
+          quantity: c.quantity,
+          unit: c.materialSnapshot?.unit,
+          reason: 'floor',
+          intendedFloor,
+          intendedFloorLabel: c.transferredToFloorLabel || floorLabel(intendedFloor),
+        });
+        continue;
+      }
+
+      // Floor QR: assign scanned floor. Block-only QR: keep issue-time floor if any.
+      const finalFloor = floorNum !== null ? floorNum : intendedFloor;
+      const finalFloorLbl = finalFloor !== null ? floorLabelFor(block, finalFloor) : null;
+
+      await Custody.updateOne(
+        { _id: c._id },
+        {
+          $set: {
+            status: 'closed',
+            closedAt: now,
+            closedReason: 'transferred',
+            transferredToBlock: block._id,
+            transferredToFloor: finalFloor,
+            transferredToFloorLabel: finalFloorLbl,
+          },
+        },
+      );
+      transferred.push({
+        _id: c._id,
+        name: c.materialSnapshot?.name,
+        quantity: c.quantity,
+        unit: c.materialSnapshot?.unit,
+        floor: finalFloor,
+        floorLabel: finalFloorLbl,
+      });
+    }
+
+    if (transferred.length === 0) {
+      const floorHint = floorNum !== null ? ` (${floorLabelFor(block, floorNum)})` : '';
+      const unconfirmed = blocked.filter((b) => b.reason === 'unconfirmed').length;
+      const otherBlocked = blocked.length - unconfirmed;
+      const parts = [];
+      if (unconfirmed) parts.push(`${unconfirmed} та қабул қилиниши кутилмоқда (профилдан тасдиқланг)`);
+      if (otherBlocked) parts.push(`${otherBlocked} та бошқа блок/қаватга мўлжалланган`);
+      return error(
+        res,
+        `Бу жойга мос материал йўқ${floorHint}. ${parts.join('. ') || 'Материаллар ўтказилмади'}.`,
+        400,
+      );
+    }
+
+    const floorText = floorNum !== null ? `, ${floorLabelFor(block, floorNum)}` : '';
+    const unconfirmedN = blocked.filter((b) => b.reason === 'unconfirmed').length;
+    const otherBlockedN = blocked.length - unconfirmedN;
+    const blockedBits = [];
+    if (unconfirmedN) blockedBits.push(`${unconfirmedN} та тасдиқланмаган`);
+    if (otherBlockedN) blockedBits.push(`${otherBlockedN} та бошқа қават/блок`);
+    const blockedText = blockedBits.length ? ` (${blockedBits.join(', ')} қолдирилди)` : '';
     return success(res, {
       block,
       floor: floorNum,
-      transferredCount: closed.length,
-      items: closed,
-    }, `${block.name}${floorText} га ${closed.length} та материал ўтказилди`);
+      transferredCount: transferred.length,
+      blockedCount: blocked.length,
+      items: transferred,
+      blocked,
+    }, `${block.name}${floorText} га ${transferred.length} та материал ўтказилди${blockedText}`);
   } catch (err) { next(err); }
 });
 
@@ -620,7 +1080,8 @@ router.post('/:id/return', async (req, res, next) => {
     if (req.body.notes) custody.notes = req.body.notes;
     await custody.save();
 
-    await Equipment.findByIdAndUpdate(custody.itemId, { status: 'available' });
+    const eq = await releaseEquipmentQuota(custody.itemId, req.tenantId, custody.quantity);
+    if (eq) await syncEquipmentAvailability(eq);
 
     return success(res, custody, 'Ускуна омборга қайтарилди');
   } catch (err) { next(err); }
@@ -639,7 +1100,7 @@ router.get('/reference', async (req, res, next) => {
     if (!['admin', 'super_admin', 'storekeeper'].includes(req.user.role)) {
       return error(res, 'Forbidden', 403);
     }
-    const [ustas, equipment, warehouses, activeEquipmentCustody, blocks] = await Promise.all([
+    const [ustas, equipmentRaw, warehouses, activeEquipmentCustody, blocks] = await Promise.all([
       User.find({ tenantId: req.tenantId, role: 'usta', isActive: true })
         .select('firstName lastName email assignedBlocks')
         .populate('assignedBlocks', 'name code blockName qrCode floors basementFloors podvalFloors parkingFloors')
@@ -648,10 +1109,10 @@ router.get('/reference', async (req, res, next) => {
       Equipment.find({
         tenantId: req.tenantId,
         isActive: true,
-        status: 'available',
         category: CATEGORIES.TOOL,
+        status: { $nin: ['maintenance', 'broken', 'retired'] },
       })
-        .select('name category type brand model plateNumber')
+        .select('name category type brand model plateNumber price quantity status qrCode')
         .sort({ name: 1 })
         .lean(),
       Warehouse.find({ tenantId: req.tenantId, isActive: true })
@@ -659,17 +1120,33 @@ router.get('/reference', async (req, res, next) => {
         .sort({ name: 1 })
         .lean(),
       Custody.find({ tenantId: req.tenantId, status: 'active', itemType: 'equipment' })
-        .select('itemType itemId equipmentSnapshot issuedTo issuedAt')
+        .select('itemType itemId equipmentSnapshot issuedTo issuedAt dueAt quantity')
         .populate('issuedTo', 'firstName lastName')
         .lean(),
-      // All blocks/objects — destination options for the issue form.
       Project.find({ tenantId: req.tenantId, isComplex: { $ne: true } })
         .select('name code blockName parentId floors basementFloors podvalFloors parkingFloors qrCode')
         .sort({ name: 1 })
         .lean(),
     ]);
+
+    const issuedByItem = new Map();
+    for (const c of activeEquipmentCustody) {
+      const id = String(c.itemId);
+      issuedByItem.set(id, (issuedByItem.get(id) || 0) + (Number(c.quantity) || 1));
+    }
+    const equipment = equipmentRaw
+      .map((eq) => {
+        const total = Math.max(1, Number(eq.quantity) || 1);
+        const issued = issuedByItem.get(String(eq._id)) || 0;
+        const availableQty = Math.max(0, total - issued);
+        return { ...eq, availableQty, issuedQty: issued };
+      })
+      .filter((eq) => eq.availableQty > 0);
+
     return success(res, { ustas, equipment, warehouses, activeEquipmentCustody, blocks });
   } catch (err) { next(err); }
 });
 
 module.exports = router;
+module.exports.issueOneMaterial = issueOneMaterial;
+module.exports.revertStock = revertStock;

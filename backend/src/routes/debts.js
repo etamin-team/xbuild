@@ -1,8 +1,12 @@
 const express = require('express');
 const router = express.Router();
+const { authorize } = require('../middleware/auth');
 const Sale = require('../models/Sale');
 const Client = require('../models/Client');
 const { success, paginated } = require('../utils/response');
+
+const DEBT_ROLES = ['admin', 'super_admin', 'accountant', 'sales_manager'];
+router.use(authorize(...DEBT_ROLES));
 
 function debtStatus(overdueAmount, nextDueDays) {
   if (overdueAmount > 0) return 'overdue';

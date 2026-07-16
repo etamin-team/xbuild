@@ -10,7 +10,8 @@
     "seed": "node scripts/seed.js",
     "seed:enterprise": "node scripts/seed-enterprise.js",
     "clear:sales-dept": "node scripts/clear-sales-department-sales.js",
-    "pull:production": "node scripts/pull-from-production.js"
+    "pull:production": "node scripts/pull-from-production.js",
+    "e2e:zayavka": "node scripts/e2e-zayavka-loop.js"
   },
   "engines": {
     "node": ">=22.0.0"

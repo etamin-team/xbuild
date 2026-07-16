@@ -1,8 +1,12 @@
 const express = require('express');
 const router = express.Router();
+const { authorize } = require('../middleware/auth');
 const Debt = require('../models/Debt');
 const { success, created, paginated, error, notFound } = require('../utils/response');
 const { notifyPaid } = require('../services/debtTelegram');
+
+const DEBT_ROLES = ['admin', 'super_admin', 'accountant', 'sales_manager'];
+router.use(authorize(...DEBT_ROLES));
 
 router.get('/summary', async (req, res, next) => {
   try {

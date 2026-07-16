@@ -5,7 +5,27 @@ const notificationSchema = new mongoose.Schema({
   userId: { type: mongoose.Schema.Types.ObjectId, ref: 'User', index: true },
   type: {
     type: String,
-    enum: ['budget_exceeded', 'material_critical', 'payment_overdue', 'stage_delay', 'worker_alert', 'material_request', 'reservation_expired', 'supplier_delay', 'cashflow_alert', 'plan_underperform', 'system', 'warehouse_receipt', 'warehouse_issue', 'warehouse_transfer', 'warehouse_writeoff', 'warehouse_adjustment', 'warehouse_update', 'material_create', 'material_update', 'material_delete', 'admin_created', 'admin_updated', 'subscription_updated', 'balance_topup', 'promo_created', 'promo_used'],
+    // Wired creators only — dead product alerts pruned in Wave 2A
+    enum: [
+      'material_critical',
+      'payment_overdue',
+      'material_request',
+      'warehouse_receipt',
+      'warehouse_issue',
+      'warehouse_transfer',
+      'warehouse_writeoff',
+      'warehouse_adjustment',
+      'warehouse_update',
+      'material_create',
+      'material_update',
+      'material_delete',
+      'material_price_change',
+      'admin_created',
+      'admin_updated',
+      'balance_topup',
+      'promo_created',
+      'promo_used',
+    ],
     required: true
   },
   title: { type: String, required: true },

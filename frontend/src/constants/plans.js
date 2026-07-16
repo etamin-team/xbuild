@@ -13,7 +13,7 @@ export const PLANS = [
     ring: 'ring-slate-400/40',
     modules: ['construction', 'warehouse'],
     limits: { projects: 1, users: 5, warehouses: 1, skus: 100 },
-    roles: ['admin', 'supervisor', 'foreman', 'storekeeper'],
+    roles: ['admin', 'supervisor', 'foreman', 'storekeeper', 'supplier_head'],
     sections: ['Obektlar', 'Bosqichlar', 'Omborlar', 'Materiallar'],
     highlights: ['Kichik jamoa', 'Qurilish + ombor'],
     features: [
@@ -36,7 +36,7 @@ export const PLANS = [
     ring: 'ring-emerald-400/50',
     modules: ['warehouse'],
     limits: { projects: 1, users: 8, warehouses: 1, skus: 150 },
-    roles: ['admin', 'storekeeper', 'foreman', 'supervisor'],
+    roles: ['admin', 'storekeeper', 'supplier_head', 'foreman', 'supervisor'],
     sections: [
       'Omborlar',
       'Chiqarish / Qaytarish',
@@ -68,7 +68,7 @@ export const PLANS = [
     ring: 'ring-blue-400/50',
     modules: ['construction', 'warehouse', 'crm', 'finance', 'equipment', 'buxgalteriya'],
     limits: { projects: 3, users: 30, warehouses: 3, skus: 500 },
-    roles: ['admin', 'supervisor', 'foreman', 'storekeeper', 'sales_manager', 'accountant'],
+    roles: ['admin', 'supervisor', 'foreman', 'storekeeper', 'supplier_head', 'sales_manager', 'accountant'],
     sections: ['Qurilish', 'Ombor', 'CRM', 'Moliya', 'Texnika', 'Buxgalteriya'],
     highlights: ['O\'rta kompaniya', 'CRM va moliya'],
     features: [
@@ -100,7 +100,7 @@ export const PLANS = [
       '3 ta loyiha',
       '15 ta foydalanuvchi',
       'Sotuv bo\'limi',
-      'Kassa va moliya',
+      'Kassa moduli',
       'HRM va oylik maosh',
       'CRM mijozlar',
       'Buxgalteriya moduli',
@@ -117,7 +117,7 @@ export const PLANS = [
     ring: 'ring-indigo-400/50',
     modules: ['construction', 'warehouse', 'crm', 'finance', 'equipment', 'hrm', 'ai', 'cash', 'sales_department', 'buxgalteriya'],
     limits: { projects: 9999, users: 9999, warehouses: 9999, skus: 9999 },
-    roles: ['admin', 'supervisor', 'foreman', 'storekeeper', 'sales_manager', 'accountant', 'usta', 'viewer'],
+    roles: ['admin', 'supervisor', 'foreman', 'storekeeper', 'supplier_head', 'sales_manager', 'accountant', 'usta', 'viewer'],
     sections: ['Barcha modullar va rollar'],
     highlights: ['Yirik holding', 'Barcha modullar'],
     features: [
@@ -148,8 +148,8 @@ export const ADDONS = [
   },
   {
     key: 'cash',
-    name: 'Kassa & Moliya',
-    description: 'Kassa, to\'lov jadvali va valyuta kurslari.',
+    name: 'Kassa',
+    description: 'Kassa, qarzdorlar, qarzdorlar daftari va valyuta kurslari.',
     includedIn: ['enterprise', 'sales_pro'],
     icon: Building2,
   },
@@ -194,6 +194,7 @@ export const ROLE_LABELS = {
   supervisor: 'Nazoratchi',
   foreman: 'Prorab',
   storekeeper: 'Omborchi',
+  supplier_head: 'Таъминотчилар раҳбари',
   sales_manager: 'Sotuv manager',
   accountant: 'Buxgalter',
   usta: 'Usta',

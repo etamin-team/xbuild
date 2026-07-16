@@ -12,8 +12,14 @@ const Stage = require('../models/Stage');
 const User = require('../models/User');
 const Supplier = require('../models/Supplier');
 const { success, created, paginated, notFound, error } = require('../utils/response');
-const { createWarehouseNotifications } = require('../utils/warehouseNotifications');
+const { createWarehouseNotifications, notifyMaterialCritical } = require('../utils/warehouseNotifications');
+const {
+  canViewProductPrices,
+  canSetUnitCost,
+  stripPricesForUser,
+} = require('../utils/priceVisibility');
 const costing = require('../services/costing');
+const { checkFloorLimitByStage } = require('../utils/floorLimit');
 
 router.use(authenticate);
 
@@ -108,7 +114,7 @@ router.get('/reference-data', checkPermission('warehouse', 'view'), async (req, 
       Project.find({ tenantId: req.tenantId, isActive: true }).select('name').sort({ name: 1 }).limit(200),
       Stage.find({ tenantId: req.tenantId }).select('name projectId').sort({ name: 1 }).limit(300),
       User.find({ tenantId: req.tenantId, isActive: true, role: { $in: ['storekeeper', 'foreman', 'admin', 'super_admin'] } }).select('firstName lastName role').sort({ firstName: 1 }).limit(100),
-      Supplier.find({ tenantId: req.tenantId, isActive: true }).select('name phone').sort({ name: 1 }).limit(500),
+      Supplier.find({ tenantId: req.tenantId, isActive: true }).select('name phone materials.materialId').sort({ name: 1 }).limit(500),
     ]);
 
     return success(res, { materials, warehouses, projects, stages, users, suppliers });
@@ -147,15 +153,20 @@ router.get('/', checkPermission('warehouse', 'view'), async (req, res, next) => 
     ]);
 
     const statsMap = new Map(stockStats.map((item) => [item._id.toString(), item]));
-    const data = warehouses.map((warehouse) => ({
-      ...warehouse.toObject(),
-      stats: statsMap.get(warehouse._id.toString()) || {
+    const hidePrices = !canViewProductPrices(req.user);
+    const data = warehouses.map((warehouse) => {
+      const stats = statsMap.get(warehouse._id.toString()) || {
         totalItems: 0,
         totalQuantity: 0,
         totalValue: 0,
         lowStockCount: 0,
-      },
-    }));
+      };
+      if (hidePrices) {
+        const { totalValue, ...rest } = stats;
+        return { ...warehouse.toObject(), stats: rest };
+      }
+      return { ...warehouse.toObject(), stats };
+    });
 
     return paginated(res, data, total, page, limit);
   } catch (err) { next(err); }
@@ -233,35 +244,44 @@ router.get('/:id/stock', checkPermission('warehouse', 'view'), async (req, res, 
     }
 
     const items = await WarehouseStock.find(filter).sort({ name: 1 });
+    const hidePrices = !canViewProductPrices(req.user);
     const data = items.map((item) => {
       const row = item.toObject();
-      return {
+      const mapped = {
         ...row,
         isLow: row.currentStock <= row.minStock,
         stockValue: row.currentStock * row.currentCost,
       };
+      return hidePrices ? stripPricesForUser(req.user, mapped, 'material') : mapped;
     });
 
     return success(res, lowStock === 'true' ? data.filter((item) => item.isLow) : data);
   } catch (err) { next(err); }
 });
 
+// Metadata-only edits — quantity/cost must go through receipt/issue/adjust movements.
+const STOCK_METADATA_FIELDS = ['brand', 'manufacturer', 'location', 'minStock', 'description'];
+
 router.put('/:id/stock/:stockId', checkPermission('warehouse', 'edit'), async (req, res, next) => {
   try {
     const warehouse = await ensureWarehouseAccess(req, req.params.id);
     if (!warehouse) return notFound(res);
 
+    const update = { updatedBy: req.user._id };
+    for (const key of STOCK_METADATA_FIELDS) {
+      if (req.body[key] !== undefined) update[key] = req.body[key];
+    }
+    if (update.minStock !== undefined) {
+      update.minStock = Math.max(0, normalizeNumber(update.minStock, 0));
+    }
+
     const stock = await WarehouseStock.findOneAndUpdate(
       { _id: req.params.stockId, warehouseId: req.params.id, tenantId: req.tenantId },
-      {
-        ...req.body,
-        updatedBy: req.user._id,
-      },
+      { $set: update },
       { new: true }
     );
 
     if (!stock) return notFound(res, 'Warehouse stock item not found');
-    await syncMaterialAggregate(req.tenantId, stock.materialId);
     return success(res, stock, 'Stock item updated');
   } catch (err) { next(err); }
 });
@@ -293,7 +313,7 @@ router.get('/:id/movements', checkPermission('warehouse', 'view'), async (req, r
       StockMovement.countDocuments(filter),
     ]);
 
-    return paginated(res, data, total, page, limit);
+    return paginated(res, stripPricesForUser(req.user, data, 'movement'), total, page, limit);
   } catch (err) { next(err); }
 });
 
@@ -314,15 +334,65 @@ router.post('/:id/receipt', checkPermission('warehouse', 'edit'), async (req, re
     } = req.body;
 
     const qty = normalizeNumber(quantity);
-    const cost = normalizeNumber(unitCost);
     if (!isObjectId(materialId)) return error(res, 'Valid materialId is required', 400);
     if (qty <= 0) return error(res, 'Quantity must be greater than 0', 400);
+    if (!isObjectId(supplierId)) {
+      return error(res, 'Кирим учун етказиб берувчини танланг', 400);
+    }
 
     const { warehouse, material } = await validateMaterialAndWarehouse(req, req.params.id, materialId);
     if (!warehouse) return notFound(res, 'Warehouse not found');
     if (!material) return notFound(res, 'Material not found');
 
-    const stock = await getOrCreateWarehouseStock({ tenantId: req.tenantId, warehouseId: warehouse._id, material, payload: req.body, userId: req.user._id });
+    const supplier = await Supplier.findOne({
+      _id: supplierId,
+      tenantId: req.tenantId,
+      isActive: true,
+    }).lean();
+    if (!supplier) return error(res, 'Етказиб берувчи топилмади', 400);
+
+    const catalogRow = (supplier.materials || []).find(
+      (m) => String(m.materialId) === String(materialId),
+    );
+    if (!catalogRow) {
+      return error(res, 'Бу материал танланган етказиб берувчига бириктирилмаган', 400);
+    }
+
+    // Only admin / super_admin / storekeeper / accountant may honor body unitCost.
+    // Foreman (and other roles) use supplier catalog / material last purchase price.
+    const honorBodyCost = canSetUnitCost(req.user);
+    const costFromBody = honorBodyCost && unitCost !== '' && unitCost != null
+      ? normalizeNumber(unitCost)
+      : null;
+    const cost = costFromBody != null && costFromBody > 0
+      ? costFromBody
+      : normalizeNumber(catalogRow.unitPrice || material.lastPurchasePrice || 0);
+    if (cost <= 0) {
+      return error(res, 'Бу материал учун нарх ҳали киритилмаган (таъминотчилар раҳбари)', 400);
+    }
+
+    const resolvedMinStock = minStock == null || minStock === ''
+      ? normalizeNumber(catalogRow.minStock ?? material.minStock ?? 0)
+      : normalizeNumber(minStock);
+    const resolvedBrand = brand || material.brand;
+    const resolvedManufacturer = manufacturer || material.manufacturer;
+    const resolvedSupplierName = supplierName || supplier.name;
+    const receiptPayload = {
+      ...req.body,
+      unitCost: cost,
+      supplierName: resolvedSupplierName,
+      minStock: resolvedMinStock,
+      brand: resolvedBrand,
+      manufacturer: resolvedManufacturer,
+    };
+
+    const stock = await getOrCreateWarehouseStock({
+      tenantId: req.tenantId,
+      warehouseId: warehouse._id,
+      material,
+      payload: receiptPayload,
+      userId: req.user._id,
+    });
     const stockBefore = stock.currentStock;
     const stockAfter = stockBefore + qty;
     const totalCost = qty * cost;
@@ -343,18 +413,11 @@ router.post('/:id/receipt', checkPermission('warehouse', 'edit'), async (req, re
     stock.totalReceived += qty;
     stock.lastMovementAt = new Date();
     stock.updatedBy = req.user._id;
-    if (brand) stock.brand = brand;
-    if (manufacturer) stock.manufacturer = manufacturer;
+    if (resolvedBrand) stock.brand = resolvedBrand;
+    if (resolvedManufacturer) stock.manufacturer = resolvedManufacturer;
     if (location) stock.location = location;
-    if (minStock != null) stock.minStock = normalizeNumber(minStock, stock.minStock);
+    stock.minStock = resolvedMinStock;
     await stock.save();
-
-    if (brand || manufacturer) {
-      await Material.findByIdAndUpdate(materialId, {
-        ...(brand ? { brand } : {}),
-        ...(manufacturer ? { manufacturer } : {}),
-      });
-    }
 
     const movement = await StockMovement.create({
       tenantId: req.tenantId,
@@ -369,13 +432,13 @@ router.post('/:id/receipt', checkPermission('warehouse', 'edit'), async (req, re
       batchNumber,
       invoiceNumber,
       supplierId,
-      supplierName,
+      supplierName: resolvedSupplierName,
       projectId,
-      stageId,
+      stageId: undefined,
       actionLabel: 'Приход',
       actorRole: req.user.role,
       notes,
-      materialSnapshot: buildMovementSnapshot(stock, material, req.body),
+      materialSnapshot: buildMovementSnapshot(stock, material, receiptPayload),
       approvedBy: req.user._id,
       approvedAt: new Date(),
       createdBy: req.user._id,
@@ -410,12 +473,16 @@ router.post('/:id/receipt', checkPermission('warehouse', 'edit'), async (req, re
       materialId,
     });
 
-    return created(res, movement, 'Приход сохранен');
+    return created(res, stripPricesForUser(req.user, movement, 'movement'), 'Приход сохранен');
   } catch (err) { next(err); }
 });
 
 router.post('/:id/issue', checkPermission('warehouse', 'edit'), async (req, res, next) => {
   try {
+    // Direct warehouse issue (омборчи расход). Materials handed to usta with
+    // floor tracking should use POST /custody/issue — that path creates Custody
+    // and enforces the floor 105% smeta cap. When stageId is set here we still
+    // apply the floor check so site-attributed расход cannot bypass the cap.
     const { materialId, quantity, projectId, stageId, notes } = req.body;
     const qty = normalizeNumber(quantity);
     if (!isObjectId(materialId)) return error(res, 'Valid materialId is required', 400);
@@ -424,6 +491,20 @@ router.post('/:id/issue', checkPermission('warehouse', 'edit'), async (req, res,
     const { warehouse, material } = await validateMaterialAndWarehouse(req, req.params.id, materialId);
     if (!warehouse) return notFound(res, 'Warehouse not found');
     if (!material) return notFound(res, 'Material not found');
+
+    const stageScoped = stageId && isObjectId(stageId);
+    // Cheap pre-check with display avg cost (fail-fast). Authoritative re-check
+    // runs after FIFO with the true consumed totalCost.
+    if (stageScoped) {
+      const peek = await WarehouseStock.findOne({
+        tenantId: req.tenantId, warehouseId: warehouse._id, materialId,
+      }).select('currentCost').lean();
+      const estCost = (Number(peek?.currentCost) || 0) * qty;
+      const limitMsg = await checkFloorLimitByStage({
+        tenantId: req.tenantId, stageId, addAmount: estCost, user: req.user,
+      });
+      if (limitMsg) return error(res, limitMsg, 403);
+    }
 
     // Atomic conditional decrement is the real oversell guard: it only succeeds
     // when currentStock >= qty, so concurrent issues can't drive stock negative.
@@ -456,6 +537,20 @@ router.post('/:id/issue', checkPermission('warehouse', 'edit'), async (req, res,
       consumption = await costing.consumeFIFO({
         tenantId: req.tenantId, warehouseId: warehouse._id, materialId, qty, fallbackUnitCost: stock.currentCost, context: 'issue',
       });
+
+      // Post-FIFO floor re-check with actual cost (TOCTOU / estimate drift).
+      if (stageScoped) {
+        const actualCost = Number(consumption.totalCost) || 0;
+        const limitMsg = await checkFloorLimitByStage({
+          tenantId: req.tenantId, stageId, addAmount: actualCost, user: req.user,
+        });
+        if (limitMsg) {
+          const err = new Error(limitMsg);
+          err.statusCode = 403;
+          throw err;
+        }
+      }
+
       await costing.recalcStockCost({ tenantId: req.tenantId, warehouseId: warehouse._id, materialId });
     } catch (e) {
       await WarehouseStock.updateOne({ _id: stock._id }, { $inc: { currentStock: qty, totalIssued: -qty } });
@@ -497,6 +592,17 @@ router.post('/:id/issue', checkPermission('warehouse', 'edit'), async (req, res,
       notes,
       movementId: movement._id,
       materialId,
+    });
+    await notifyMaterialCritical({
+      tenantId: req.tenantId,
+      actor: req.user,
+      warehouse,
+      materialName: stock.name,
+      materialId,
+      stockBefore,
+      stockAfter,
+      minStock: stock.minStock,
+      unit: stock.unit,
     });
 
     return created(res, movement, 'Расход сохранен');
@@ -648,6 +754,17 @@ router.post('/:id/transfer', checkPermission('warehouse', 'edit'), async (req, r
       movementId: movement._id,
       materialId,
     });
+    await notifyMaterialCritical({
+      tenantId: req.tenantId,
+      actor: req.user,
+      warehouse: sourceWarehouse,
+      materialName: sourceStock.name,
+      materialId,
+      stockBefore,
+      stockAfter,
+      minStock: sourceStock.minStock,
+      unit: sourceStock.unit,
+    });
 
     return created(res, movement, 'Перенос сохранен');
   } catch (err) { next(err); }
@@ -735,6 +852,17 @@ router.post('/:id/writeoff', checkPermission('warehouse', 'edit'), async (req, r
       movementId: movement._id,
       materialId,
     });
+    await notifyMaterialCritical({
+      tenantId: req.tenantId,
+      actor: req.user,
+      warehouse,
+      materialName: stock.name,
+      materialId,
+      stockBefore,
+      stockAfter,
+      minStock: stock.minStock,
+      unit: stock.unit,
+    });
 
     return created(res, movement, 'Списание сохранено');
   } catch (err) { next(err); }
@@ -751,10 +879,24 @@ router.post('/:id/adjust', checkPermission('warehouse', 'edit'), async (req, res
     if (!warehouse) return notFound(res, 'Warehouse not found');
     if (!material) return notFound(res, 'Material not found');
 
-    const stock = await getOrCreateWarehouseStock({ tenantId: req.tenantId, warehouseId: warehouse._id, material, payload: req.body, userId: req.user._id });
+    // Foreman/usta (and other non-write roles) must not set cost via body —
+    // use stock.currentCost / catalog cost instead.
+    const honorBodyCost = canSetUnitCost(req.user);
+    const adjustPayload = honorBodyCost ? req.body : { ...req.body, unitCost: undefined };
+
+    const stock = await getOrCreateWarehouseStock({
+      tenantId: req.tenantId,
+      warehouseId: warehouse._id,
+      material,
+      payload: adjustPayload,
+      userId: req.user._id,
+    });
     const stockBefore = stock.currentStock;
     const stockAfter = targetQuantity;
     const delta = stockAfter - stockBefore;
+    const layerUnitCost = honorBodyCost && unitCost != null
+      ? normalizeNumber(unitCost, stock.currentCost)
+      : stock.currentCost;
 
     // Migrate pre-existing stock into layers, then apply the delta to layers.
     // The layer mutation + stock save are compensated together on failure.
@@ -775,7 +917,7 @@ router.post('/:id/adjust', checkPermission('warehouse', 'edit'), async (req, res
           warehouseId: warehouse._id,
           materialId,
           qty: delta,
-          unitCost: unitCost != null ? normalizeNumber(unitCost, stock.currentCost) : stock.currentCost,
+          unitCost: layerUnitCost,
           userId: req.user._id,
         });
       } else if (delta < 0) {
@@ -798,7 +940,7 @@ router.post('/:id/adjust', checkPermission('warehouse', 'edit'), async (req, res
     // layer created above). Existing stock keeps its original cost for a clean
     // audit trail — we intentionally do NOT reprice old layers here.
     const adjCost = await costing.recalcStockCost({ tenantId: req.tenantId, warehouseId: warehouse._id, materialId });
-    const adjUnitCost = adjCost.avg != null ? adjCost.avg : (unitCost != null ? normalizeNumber(unitCost, stock.currentCost) : stock.currentCost);
+    const adjUnitCost = adjCost.avg != null ? adjCost.avg : layerUnitCost;
 
     const movement = await StockMovement.create({
       tenantId: req.tenantId,
@@ -814,7 +956,7 @@ router.post('/:id/adjust', checkPermission('warehouse', 'edit'), async (req, res
       actionLabel: 'Корректировка',
       actorRole: req.user.role,
       notes,
-      materialSnapshot: buildMovementSnapshot(stock, material, req.body),
+      materialSnapshot: buildMovementSnapshot(stock, material, adjustPayload),
       approvedBy: req.user._id,
       approvedAt: new Date(),
       createdBy: req.user._id,
@@ -834,8 +976,21 @@ router.post('/:id/adjust', checkPermission('warehouse', 'edit'), async (req, res
       movementId: movement._id,
       materialId,
     });
+    if (delta < 0) {
+      await notifyMaterialCritical({
+        tenantId: req.tenantId,
+        actor: req.user,
+        warehouse,
+        materialName: stock.name,
+        materialId,
+        stockBefore,
+        stockAfter,
+        minStock: stock.minStock,
+        unit: stock.unit,
+      });
+    }
 
-    return created(res, movement, 'Корректировка сохранена');
+    return created(res, stripPricesForUser(req.user, movement, 'movement'), 'Корректировка сохранена');
   } catch (err) { next(err); }
 });
 

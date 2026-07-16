@@ -327,7 +327,7 @@ export default function HrmPayroll() {
 
   return (
     <PageWrapper
-      title="Маош"
+      title="HRM Маош"
       subtitle="Ойлик маош ҳисоби ва тўловлар"
       actions={canManage ? (
         <div className="relative">

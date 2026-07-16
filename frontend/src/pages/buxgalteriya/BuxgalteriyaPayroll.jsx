@@ -150,7 +150,7 @@ export default function BuxgalteriyaPayroll() {
 
   return (
     <PageWrapper
-      title="Маош"
+      title="Бухгалтерия маоши"
       subtitle="Маош тўловлари — режада ва тўланган"
       actions={(
         <Button onClick={() => setModalOpen(true)} icon={<Plus size={15} />}>

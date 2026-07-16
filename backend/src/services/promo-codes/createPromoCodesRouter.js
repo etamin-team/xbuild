@@ -10,7 +10,7 @@ function createPromoCodesRouter(PromoCodeModel) {
 
   router.use(authenticate);
 
-  router.get('/', async (req, res, next) => {
+  router.get('/', authorize('admin', 'super_admin'), async (req, res, next) => {
     try {
       const { page = 1, limit = 50, own } = req.query;
       const filter = own === '1'
@@ -29,7 +29,7 @@ function createPromoCodesRouter(PromoCodeModel) {
     } catch (err) { next(err); }
   });
 
-  router.post('/', authorize('admin'), async (req, res, next) => {
+  router.post('/', authorize('admin', 'super_admin'), async (req, res, next) => {
     try {
       const { code, description, type, value, validUntil, maxUses } = req.body;
       if (!code || !type || value == null) return error(res, 'code, type va value majburiy', 400);
@@ -53,7 +53,7 @@ function createPromoCodesRouter(PromoCodeModel) {
     }
   });
 
-  router.put('/:id', authorize('admin'), async (req, res, next) => {
+  router.put('/:id', authorize('admin', 'super_admin'), async (req, res, next) => {
     try {
       const promo = await PromoCodeModel.findOne({ _id: req.params.id, scope: 'tenant', tenantId: req.tenantId });
       if (!promo) return notFound(res, 'Promo kod topilmadi yoki sizga tegishli emas');
@@ -67,7 +67,7 @@ function createPromoCodesRouter(PromoCodeModel) {
     } catch (err) { next(err); }
   });
 
-  router.delete('/:id', authorize('admin'), async (req, res, next) => {
+  router.delete('/:id', authorize('admin', 'super_admin'), async (req, res, next) => {
     try {
       const promo = await PromoCodeModel.findOne({ _id: req.params.id, scope: 'tenant', tenantId: req.tenantId });
       if (!promo) return notFound(res, 'Promo kod topilmadi yoki sizga tegishli emas');

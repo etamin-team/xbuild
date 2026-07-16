@@ -3,9 +3,27 @@ const router = express.Router();
 const { authenticate, checkPermission } = require('../middleware/auth');
 const Material = require('../models/Material');
 const { success, created, paginated, notFound, error } = require('../utils/response');
-const { createMaterialNotifications } = require('../utils/materialNotifications');
+const { createMaterialNotifications, createMaterialPriceChangeNotifications } = require('../utils/materialNotifications');
+const { canViewProductPrices, stripPricesForUser } = require('../utils/priceVisibility');
 
 router.use(authenticate);
+
+const PRICE_ADMIN_ROLES = ['admin', 'super_admin'];
+
+function canEditMaterialPrice(user) {
+  return user && PRICE_ADMIN_ROLES.includes(user.role);
+}
+
+/** Strip price fields unless actor is admin — storekeeper cannot "correct" catalog price. */
+function applyMaterialPricePolicy(req, body) {
+  const next = { ...body };
+  if (!canEditMaterialPrice(req.user)) {
+    delete next.currentCost;
+    delete next.lastPurchasePrice;
+    delete next.priceHistory;
+  }
+  return next;
+}
 
 // Build a stable, human-scannable code from a material's ObjectId.
 function barcodeForId(id) {
@@ -42,7 +60,10 @@ router.get('/', checkPermission('materials', 'view'), async (req, res, next) => 
       Material.find(filter).sort({ name: 1 }).skip((page - 1) * limit).limit(parseInt(limit)),
       Material.countDocuments(filter)
     ]);
-    return paginated(res, materials, total, page, limit);
+    const rows = canViewProductPrices(req.user)
+      ? materials
+      : stripPricesForUser(req.user, materials, 'material');
+    return paginated(res, rows, total, page, limit);
   } catch (err) { next(err); }
 });
 
@@ -52,13 +73,18 @@ router.post('/', checkPermission('materials', 'create'), async (req, res, next) 
     if (!manufacturer?.trim()) return error(res, 'manufacturer is required', 400);
     if (!brand?.trim()) return error(res, 'brand is required', 400);
 
+    const payload = applyMaterialPricePolicy(req, req.body);
     const material = new Material({
-      ...req.body,
+      ...payload,
       manufacturer: manufacturer.trim(),
       brand: brand.trim(),
       tenantId: req.tenantId,
       createdBy: req.user._id,
     });
+    if (!canEditMaterialPrice(req.user)) {
+      material.currentCost = 0;
+      material.lastPurchasePrice = 0;
+    }
     if (!material.barcode) material.barcode = barcodeForId(material._id);
     await saveWithUniqueBarcode(material);
 
@@ -76,11 +102,34 @@ router.post('/', checkPermission('materials', 'create'), async (req, res, next) 
 // Scan-to-select: resolve a scanned code (barcode, sku, or _id) to a material.
 router.get('/lookup', checkPermission('materials', 'view'), async (req, res, next) => {
   try {
-    const raw = String(req.query.code || '').trim();
+    let raw = String(req.query.code || '').trim();
     if (!raw) return error(res, 'code is required', 400);
-    const code = raw.toUpperCase();
 
-    const or = [{ barcode: code }, { sku: raw }, { sku: code }];
+    // Hardware scanners / QR labels may encode a full URL.
+    try {
+      if (/^https?:\/\//i.test(raw) || raw.includes('scan=') || raw.includes('/materials')) {
+        const u = new URL(raw, 'https://xbuild.uz');
+        const scan = u.searchParams.get('scan') || u.searchParams.get('code') || u.searchParams.get('barcode');
+        if (scan) raw = scan.trim();
+        else {
+          const parts = u.pathname.split('/').filter(Boolean);
+          const maybeId = parts[parts.length - 1];
+          if (/^[0-9a-fA-F]{24}$/.test(maybeId)) raw = maybeId;
+        }
+      }
+    } catch { /* keep raw */ }
+
+    const code = raw.toUpperCase();
+    const escaped = raw.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+    const or = [
+      { barcode: code },
+      { barcode: raw },
+      { barcode: { $regex: `^${escaped}$`, $options: 'i' } },
+      { sku: raw },
+      { sku: code },
+      { sku: { $regex: `^${escaped}$`, $options: 'i' } },
+    ];
     if (/^[0-9a-fA-F]{24}$/.test(raw)) or.push({ _id: raw });
 
     let material = await Material.findOne({ tenantId: req.tenantId, isActive: true, $or: or });
@@ -88,10 +137,10 @@ router.get('/lookup', checkPermission('materials', 'view'), async (req, res, nex
     // Backfill a barcode if this material never had one (older records).
     if (material && !material.barcode) {
       material.barcode = barcodeForId(material._id);
-      await material.save();
+      try { await material.save(); } catch { /* ignore unique race */ }
     }
-    if (!material) return notFound(res, 'Material not found');
-    return success(res, material);
+    if (!material) return notFound(res, 'Материал топилмади');
+    return success(res, stripPricesForUser(req.user, material, 'material'));
   } catch (err) { next(err); }
 });
 
@@ -103,7 +152,7 @@ router.get('/:id', checkPermission('materials', 'view'), async (req, res, next) 
       material.barcode = barcodeForId(material._id);
       await material.save();
     }
-    return success(res, material);
+    return success(res, stripPricesForUser(req.user, material, 'material'));
   } catch (err) { next(err); }
 });
 
@@ -117,15 +166,53 @@ router.put('/:id', checkPermission('materials', 'edit'), async (req, res, next) 
     if (!nextManufacturer?.trim()) return error(res, 'manufacturer is required', 400);
     if (!nextBrand?.trim()) return error(res, 'brand is required', 400);
 
+    const payload = applyMaterialPricePolicy(req, req.body);
     const previous = existing.toObject();
+
+    const setPayload = { ...payload };
+    if (req.body.manufacturer != null) setPayload.manufacturer = req.body.manufacturer.trim();
+    if (req.body.brand != null) setPayload.brand = req.body.brand.trim();
+
+    const prevCatalog = Number(existing.lastPurchasePrice) || Number(existing.currentCost) || 0;
+    let priceChanged = false;
+    let newCatalogPrice = prevCatalog;
+
+    if (canEditMaterialPrice(req.user)) {
+      if (setPayload.currentCost !== undefined) {
+        const nextCost = Number(setPayload.currentCost) || 0;
+        if (Number(existing.currentCost) !== nextCost) {
+          priceChanged = true;
+          newCatalogPrice = nextCost;
+          if (setPayload.lastPurchasePrice === undefined) {
+            setPayload.lastPurchasePrice = nextCost;
+          }
+        }
+      }
+      if (setPayload.lastPurchasePrice !== undefined) {
+        const nextLast = Number(setPayload.lastPurchasePrice) || 0;
+        if (Number(existing.lastPurchasePrice) !== nextLast) {
+          priceChanged = true;
+          newCatalogPrice = nextLast;
+        }
+      }
+    }
+
+    const update = priceChanged
+      ? {
+        $set: setPayload,
+        $push: {
+          priceHistory: {
+            price: newCatalogPrice,
+            date: new Date(),
+          },
+        },
+      }
+      : setPayload;
+
     const material = await Material.findOneAndUpdate(
       { _id: req.params.id, tenantId: req.tenantId },
-      {
-        ...req.body,
-        ...(req.body.manufacturer != null ? { manufacturer: req.body.manufacturer.trim() } : {}),
-        ...(req.body.brand != null ? { brand: req.body.brand.trim() } : {}),
-      },
-      { new: true }
+      update,
+      { new: true },
     );
     if (!material) return notFound(res);
 
@@ -137,6 +224,16 @@ router.put('/:id', checkPermission('materials', 'edit'), async (req, res, next) 
       previous,
       next: material.toObject(),
     });
+
+    if (priceChanged) {
+      await createMaterialPriceChangeNotifications({
+        tenantId: req.tenantId,
+        actor: req.user,
+        material,
+        previousPrice: prevCatalog,
+        newPrice: newCatalogPrice,
+      });
+    }
 
     return success(res, material);
   } catch (err) { next(err); }

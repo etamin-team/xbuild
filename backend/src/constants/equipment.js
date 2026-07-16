@@ -10,7 +10,8 @@ const VEHICLE_TYPES = [
 
 const TOOL_TYPES = [
   'drill', 'angle_grinder', 'hammer', 'circular_saw',
-  'welding', 'ladder', 'measuring', 'vacuum', 'other_tool',
+  'welding', 'ladder', 'measuring', 'vacuum',
+  'scaffolding', 'formwork', 'other_tool',
 ];
 
 const ALL_TYPES = [...VEHICLE_TYPES, ...TOOL_TYPES];

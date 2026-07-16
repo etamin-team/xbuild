@@ -1,16 +1,17 @@
 /** Shared navigation access rules (used by Sidebar + RouteAccess). */
 
 export const STANDALONE = [
-  { to: '/dashboard', label: 'Dashboard', module: 'construction' },
+  { to: '/dashboard', label: 'Dashboard', roles: ['admin', 'super_admin'], module: 'construction' },
 ];
 
 export const USTA_GROUP = {
   id: 'usta',
   label: 'Уста',
   children: [
-    { to: '/usta/materials', label: 'Материалларим', roles: ['usta'] },
-    { to: '/usta/equipment', label: 'Ускуналарим',   roles: ['usta'] },
-    { to: '/usta/transfer',  label: 'QR сканерлаш',  roles: ['usta'] },
+    { to: '/usta/materials', label: 'Материаллар', roles: ['usta'] },
+    { to: '/usta/equipment', label: 'Ускуналар',   roles: ['usta'] },
+    { to: '/usta/requests',  label: 'Заявкалар',     roles: ['usta'] },
+    { to: '/usta/transfer',  label: 'QR ўтказиш',  roles: ['usta'] },
   ],
 };
 
@@ -21,8 +22,8 @@ export const GROUPS = [
     id: 'construction',
     label: 'Қурилиш',
     children: [
-      { to: '/projects', label: 'Объектлар', roles: ['admin', 'super_admin', 'supervisor', 'foreman'], module: 'construction' },
-      { to: '/stages', label: 'Босқичлар', roles: ['admin', 'super_admin', 'supervisor', 'foreman'], module: 'construction' },
+      { to: '/projects', label: 'Объектлар', roles: ['admin', 'super_admin', 'supervisor', 'foreman', 'viewer'], module: 'construction' },
+      { to: '/stages', label: 'Босқичлар', roles: ['admin', 'super_admin', 'supervisor', 'foreman', 'viewer'], module: 'construction' },
       { to: '/smeta', label: 'Смета', roles: ['admin', 'super_admin', 'foreman'], module: 'construction' },
       { to: '/floor-smeta', label: 'Қават сметаси', roles: ['admin', 'super_admin', 'foreman'], module: 'construction' },
       { to: '/workers', label: 'Ишчилар', roles: ['admin', 'super_admin', 'supervisor', 'foreman'], module: 'construction' },
@@ -35,12 +36,13 @@ export const GROUPS = [
     id: 'warehouse',
     label: 'Омбор',
     children: [
-      { to: '/warehouse', label: 'Омборлар', roles: ['admin', 'super_admin', 'storekeeper', 'foreman'], module: 'warehouse' },
+      { to: '/warehouse', label: 'Омборлар', roles: ['admin', 'super_admin', 'storekeeper', 'foreman', 'viewer'], module: 'warehouse' },
       { to: '/ombor',     label: 'Чиқариш / Қайтариш', roles: ['admin', 'super_admin', 'storekeeper'], module: 'warehouse' },
+      { to: '/ombor/requests', label: 'Заявкалар', roles: ['admin', 'super_admin', 'storekeeper', 'foreman', 'supervisor'], module: 'warehouse' },
       { to: '/ombor/equipment', label: 'Ускуналар', roles: ['admin', 'super_admin', 'storekeeper'], module: 'warehouse' },
       { to: '/custody',   label: 'Чиқариш тарихи',     roles: ['admin', 'super_admin', 'storekeeper'], module: 'warehouse' },
-      { to: '/materials', label: 'Материаллар', roles: ['admin', 'super_admin', 'storekeeper', 'foreman', 'supervisor'], module: 'warehouse' },
-      { to: '/suppliers', label: 'Таъминотчилар', roles: ['admin', 'super_admin', 'storekeeper'], module: 'warehouse' },
+      { to: '/materials', label: 'Материаллар', roles: ['admin', 'super_admin', 'storekeeper', 'foreman', 'supervisor', 'viewer'], module: 'warehouse' },
+      { to: '/suppliers', label: 'Таъминотчилар', roles: ['admin', 'super_admin', 'storekeeper', 'supplier_head'], module: 'warehouse' },
       { to: '/purchases', label: 'Харидлар', roles: ['admin', 'super_admin', 'storekeeper'], module: 'warehouse' },
       { to: '/inventory', label: 'Инвентаризация', roles: ['admin', 'super_admin', 'storekeeper'], module: 'warehouse' },
       { to: '/warehouse-analytics', label: 'Аналитика', roles: ['admin', 'super_admin', 'storekeeper', 'supervisor'], module: 'warehouse' },
@@ -61,7 +63,7 @@ export const GROUPS = [
     id: 'sales_department',
     label: 'Сотув бўлими',
     children: [
-      { to: '/sales-department/dashboard', label: 'Дашборд', roles: ['admin', 'super_admin', 'sales_manager'], module: 'sales_department' },
+      { to: '/sales-department/dashboard', label: 'Дашборд', roles: ['admin', 'super_admin'], module: 'sales_department' },
       { to: '/sales-department/projects', label: 'Объектлар', roles: ['admin'], module: 'sales_department' },
       { to: '/sales-department/apartments', label: 'Квартиралар', roles: ['admin', 'super_admin', 'sales_manager'], module: 'sales_department' },
       { to: '/sales-department/clients', label: 'Мижозлар', roles: ['admin', 'super_admin', 'sales_manager'], module: 'sales_department' },
@@ -85,11 +87,20 @@ export const GROUPS = [
     id: 'hrm',
     label: 'HRM',
     children: [
-      { to: '/hrm/dashboard', label: 'Бошпанель', roles: ['admin', 'super_admin', 'supervisor', 'accountant'], module: 'hrm' },
+      { to: '/hrm/dashboard', label: 'Бошпанель', roles: ['admin', 'super_admin'], module: 'hrm' },
       { to: '/hrm/employees', label: 'Ходимлар', roles: ['admin', 'super_admin', 'supervisor'], module: 'hrm' },
+      { to: '/hrm/departments', label: 'Бўлимлар', roles: ['admin', 'super_admin', 'supervisor'], module: 'hrm' },
       { to: '/hrm/attendance', label: 'Давомат', roles: ['admin', 'super_admin', 'supervisor'], module: 'hrm' },
       { to: '/hrm/leaves', label: 'Таътиллар', roles: ['admin', 'super_admin', 'supervisor'], module: 'hrm' },
-      { to: '/hrm/payroll', label: 'Маош', roles: ['admin', 'super_admin', 'supervisor', 'accountant'], module: 'hrm' },
+      { to: '/hrm/payroll', label: 'HRM Маош', roles: ['admin', 'super_admin', 'supervisor', 'accountant'], module: 'hrm' },
+      { to: '/hrm/documents', label: 'Ҳужжатлар', roles: ['admin', 'super_admin', 'supervisor'], module: 'hrm' },
+      { to: '/hrm/recruitment', label: 'Вакансиялар', roles: ['admin', 'super_admin', 'supervisor'], module: 'hrm' },
+      { to: '/hrm/performance', label: 'KPI / OKR', roles: ['admin', 'super_admin', 'supervisor'], module: 'hrm' },
+      { to: '/hrm/overview', label: 'Умумий кўриниш', roles: ['admin', 'super_admin', 'supervisor'], module: 'hrm' },
+      { to: '/hrm/sales', label: 'Сотув аналитикаси', roles: ['admin', 'super_admin', 'supervisor'], module: 'hrm' },
+      { to: '/hrm/salesmanagement', label: 'Сотув ёзувлари', roles: ['admin', 'super_admin', 'supervisor'], module: 'hrm' },
+      { to: '/hrm/salecategories', label: 'Сотув тоифалари', roles: ['admin', 'super_admin', 'supervisor'], module: 'hrm' },
+      // Face ID / devices: API only — no sold UI; do not add a nav link.
     ],
   },
   {
@@ -97,7 +108,14 @@ export const GROUPS = [
     label: 'Молия & Таҳлил',
     children: [
       { to: '/finance', label: 'Молия', roles: ['admin', 'super_admin', 'accountant'], module: 'finance' },
-      { to: '/reports', label: 'Ҳисоботлар', roles: ['admin', 'super_admin', 'supervisor', 'accountant'], module: 'finance' },
+      { to: '/reports', label: 'Ҳисоботлар', roles: ['admin', 'super_admin', 'supervisor', 'accountant', 'viewer'], module: 'finance' },
+    ],
+  },
+  {
+    id: 'ai',
+    label: 'AI',
+    children: [
+      { to: '/ai', label: 'AI ёрдамчи', roles: ['admin', 'super_admin', 'viewer', 'supervisor'], module: 'ai' },
     ],
   },
   {
@@ -106,7 +124,7 @@ export const GROUPS = [
     children: [
       { to: '/buxgalteriya', label: 'Умумий', roles: ['admin', 'super_admin', 'accountant'], module: 'buxgalteriya' },
       { to: '/invoices', label: 'Инвойслар', roles: ['admin', 'super_admin', 'accountant'], module: 'buxgalteriya' },
-      { to: '/payroll', label: 'Маош', roles: ['admin', 'super_admin', 'accountant'], module: 'buxgalteriya' },
+      { to: '/payroll', label: 'Бухгалтерия маоши', roles: ['admin', 'super_admin', 'accountant'], module: 'buxgalteriya' },
       { to: '/cadence', label: 'Ойлик жадвал', roles: ['admin', 'super_admin', 'accountant'], module: 'buxgalteriya' },
     ],
   },
@@ -137,6 +155,9 @@ export const GROUPS = [
 // scanned the handover QR, even though /custody itself is storekeeper-only).
 const ROUTE_ONLY = [
   { to: '/custody/batch', roles: ['admin', 'super_admin', 'storekeeper', 'foreman', 'supervisor', 'usta'] },
+  // Catch-all so unknown /hrm/* paths are not allow-unknown (longest-prefix
+  // match lets specific HRM nav items override, e.g. accountant → /hrm/payroll).
+  { to: '/hrm', roles: ['admin', 'super_admin', 'supervisor'], module: 'hrm' },
 ];
 
 const ALL_NAV_ITEMS = [...STANDALONE, ...GROUPS.flatMap((g) => g.children), ...ROUTE_ONLY];

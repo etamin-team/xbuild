@@ -15,6 +15,7 @@ import { formatCurrency, formatNumber } from '../../utils/format';
 import { useAuthStore } from '../../store/authStore';
 import { SumInput } from '../../components/common/SumInput';
 import { useLabelPrint } from '../../components/common/LabelPrint';
+import { canViewProductPrices } from '../../utils/priceVisibility';
 
 function materialLabel(item) {
   return {
@@ -61,19 +62,34 @@ const defaultValues = {
 
 const isLowStock = (m) => Number(m.currentStock) <= Number(m.minStock || 0);
 
+function catalogPriceChange(item) {
+  const history = Array.isArray(item?.priceHistory) ? item.priceHistory : [];
+  if (history.length < 2) return null;
+  const prev = history[history.length - 2];
+  const last = history[history.length - 1];
+  const from = Number(prev?.price) || 0;
+  const to = Number(last?.price) || 0;
+  if (from === to) return null;
+  return { from, to, date: last?.date };
+}
+
 export default function Materials() {
   const qc = useQueryClient();
   const { hasRole } = useAuthStore();
   const canManageMaterials = hasRole('admin', 'super_admin', 'storekeeper');
+  const canEditPrice = hasRole('admin', 'super_admin');
+  const canSeePrice = canViewProductPrices(hasRole);
   const [showModal, setShowModal] = useState(false);
   const [search, setSearch] = useState('');
   const [editingMaterial, setEditingMaterial] = useState(null);
   const [selected, setSelected] = useState(() => new Set());
   const [lowOnly, setLowOnly] = useState(false);
   const { printLabels, labelPrinterNode } = useLabelPrint();
+  const baseHeaders = ['Материал', 'SKU', 'Категория', 'Ўлчов', 'Ишлаб чиқарувчи', 'Марка', 'Жойлашув', 'Қолдиқ', 'Мин. захира'];
+  const priceHeaders = canSeePrice ? ['Нарх', 'Жами'] : [];
   const tableHeaders = canManageMaterials
-    ? ['Материал', 'SKU', 'Категория', 'Ўлчов', 'Ишлаб чиқарувчи', 'Марка', 'Жойлашув', 'Қолдиқ', 'Мин. захира', 'Нарх', 'Жами', 'Амал']
-    : ['Материал', 'SKU', 'Категория', 'Ўлчов', 'Ишлаб чиқарувчи', 'Марка', 'Жойлашув', 'Қолдиқ', 'Мин. захира', 'Нарх', 'Жами'];
+    ? [...baseHeaders, ...priceHeaders, 'Амал']
+    : [...baseHeaders, ...priceHeaders];
 
   const { data, isLoading } = useQuery({
     queryKey: ['materials', search],
@@ -120,9 +136,19 @@ export default function Materials() {
   });
 
   const onSubmit = handleSubmit(async (formData) => {
-    await toast.promise(saveMut.mutateAsync(formData), {
+    const payload = { ...formData };
+    if (!canEditPrice) {
+      delete payload.currentCost;
+    }
+    const oldPrice = Number(editingMaterial?.currentCost) || Number(editingMaterial?.lastPurchasePrice) || 0;
+    const newPrice = payload.currentCost !== undefined ? Number(payload.currentCost) || 0 : oldPrice;
+    const priceChanged = canEditPrice && editingMaterial && oldPrice !== newPrice;
+
+    await toast.promise(saveMut.mutateAsync(payload), {
       loading: editingMaterial ? 'Материал янгиланмоқда...' : 'Материал сақланмоқда...',
-      success: editingMaterial ? 'Материал муваффақиятли янгиланди' : 'Материал муваффақиятли қўшилди',
+      success: priceChanged
+        ? `Нарх ўзгарди: ${formatCurrency(oldPrice)} → ${formatCurrency(newPrice)}`
+        : (editingMaterial ? 'Материал муваффақиятли янгиланди' : 'Материал муваффақиятли қўшилди'),
       error: (e) => e?.message || 'Материални сақлашда хато юз берди',
     });
 
@@ -215,6 +241,7 @@ export default function Materials() {
             <tbody>
               {visibleRows.map((item) => {
                 const isLow = isLowStock(item);
+                const priceChange = catalogPriceChange(item);
                 return (
                   <tr key={item._id}>
                     {canManageMaterials && (
@@ -241,8 +268,24 @@ export default function Materials() {
                     <td className="text-xs text-slate-600">{item.location || '—'}</td>
                     <td className={`font-semibold ${isLow ? 'text-red-600' : 'text-slate-900'}`}>{formatNumber(item.currentStock)}</td>
                     <td className="text-slate-400 text-xs">{formatNumber(item.minStock)}</td>
-                    <td className="text-xs">{formatCurrency(item.currentCost)}</td>
-                    <td className="text-xs font-medium">{formatCurrency(item.currentStock * item.currentCost)}</td>
+                    {canSeePrice && (
+                      <td className="text-xs">
+                        <div>{formatCurrency(item.currentCost)}</div>
+                        {priceChange && (
+                          <div className="text-[10px] text-amber-700 font-semibold mt-0.5">
+                            Каталог: {formatCurrency(priceChange.from)} → {formatCurrency(priceChange.to)}
+                          </div>
+                        )}
+                        {!priceChange && item.lastPurchasePrice > 0 && Number(item.lastPurchasePrice) !== Number(item.currentCost) && (
+                          <div className="text-[10px] text-slate-400 mt-0.5">
+                            Каталог: {formatCurrency(item.lastPurchasePrice)}
+                          </div>
+                        )}
+                      </td>
+                    )}
+                    {canSeePrice && (
+                      <td className="text-xs font-medium">{formatCurrency(item.currentStock * item.currentCost)}</td>
+                    )}
                     {canManageMaterials && (
                       <td>
                         <div className="flex items-center gap-0.5">
@@ -322,13 +365,25 @@ export default function Materials() {
             <input {...register('minStock')} type="number" min="0" placeholder="100" className="input" />
           </div>
           <div>
-            <label className="label">Бошланғич нарх</label>
-            <SumInput
-              value={watch('currentCost') ?? ''}
-              onChange={(raw) => setValue('currentCost', raw === '' ? undefined : raw, { shouldValidate: true })}
-              placeholder="65 000"
-              className="input"
-            />
+            <label className="label">Бошланғич нарх {canEditPrice ? '' : '(фақат админ)'}</label>
+            {canSeePrice ? (
+              canEditPrice ? (
+                <SumInput
+                  value={watch('currentCost') ?? ''}
+                  onChange={(raw) => setValue('currentCost', raw === '' ? undefined : raw, { shouldValidate: true })}
+                  placeholder="65 000"
+                  className="input"
+                />
+              ) : (
+                <input
+                  className="input bg-slate-50"
+                  readOnly
+                  value={editingMaterial?.currentCost != null ? editingMaterial.currentCost : (watch('currentCost') || '—')}
+                />
+              )
+            ) : (
+              <input className="input bg-slate-50" readOnly value="—" />
+            )}
           </div>
         </div>
       </Modal>

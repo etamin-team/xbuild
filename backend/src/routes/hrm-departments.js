@@ -1,13 +1,16 @@
 const express = require('express');
 const router = express.Router();
-const { authenticate } = require('../middleware/auth');
+const { authenticate, authorize } = require('../middleware/auth');
 const HrmDepartment = require('../models/HrmDepartment');
 const HrmEmployee = require('../models/HrmEmployee');
 const { success, created, notFound } = require('../utils/response');
 
 router.use(authenticate);
 
-router.get('/', async (req, res, next) => {
+const HRM_VIEW = authorize('admin', 'super_admin', 'supervisor', 'accountant');
+const HRM_MUTATE = authorize('admin', 'super_admin', 'supervisor');
+
+router.get('/', HRM_VIEW, async (req, res, next) => {
   try {
     const depts = await HrmDepartment.find({ tenantId: req.tenantId, isActive: true })
       .populate('managerId', 'firstName lastName position')
@@ -16,7 +19,7 @@ router.get('/', async (req, res, next) => {
   } catch (err) { next(err); }
 });
 
-router.get('/:id', async (req, res, next) => {
+router.get('/:id', HRM_VIEW, async (req, res, next) => {
   try {
     const dept = await HrmDepartment.findOne({ _id: req.params.id, tenantId: req.tenantId })
       .populate('managerId', 'firstName lastName position')
@@ -28,7 +31,7 @@ router.get('/:id', async (req, res, next) => {
   } catch (err) { next(err); }
 });
 
-router.post('/', async (req, res, next) => {
+router.post('/', HRM_MUTATE, async (req, res, next) => {
   try {
     const dept = new HrmDepartment({ ...req.body, tenantId: req.tenantId, createdBy: req.user._id });
     await dept.save();
@@ -36,7 +39,7 @@ router.post('/', async (req, res, next) => {
   } catch (err) { next(err); }
 });
 
-router.put('/:id', async (req, res, next) => {
+router.put('/:id', HRM_MUTATE, async (req, res, next) => {
   try {
     const dept = await HrmDepartment.findOneAndUpdate(
       { _id: req.params.id, tenantId: req.tenantId },
@@ -48,7 +51,7 @@ router.put('/:id', async (req, res, next) => {
   } catch (err) { next(err); }
 });
 
-router.delete('/:id', async (req, res, next) => {
+router.delete('/:id', HRM_MUTATE, async (req, res, next) => {
   try {
     const dept = await HrmDepartment.findOneAndUpdate(
       { _id: req.params.id, tenantId: req.tenantId },

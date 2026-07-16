@@ -11,8 +11,9 @@ import { Modal } from '../../components/common/Modal';
 import { PageSkeleton } from '../../components/common/Skeleton';
 import { EmptyState } from '../../components/common/EmptyState';
 import { formatCurrency, formatDate } from '../../utils/format';
-import { useNotify } from '../../hooks/useNotify';
 import { useAuthStore } from '../../store/authStore';
+import { canViewProductPrices } from '../../utils/priceVisibility';
+import { useNotify } from '../../hooks/useNotify';
 import { useConfirm } from '../../hooks/useConfirm';
 import { SumInput } from '../../components/common/SumInput';
 import {
@@ -42,6 +43,7 @@ export default function Equipment() {
   const confirm = useConfirm();
   const { hasRole } = useAuthStore();
   const canManage = hasRole('admin', 'super_admin', 'supervisor', 'foreman');
+  const canSeePrice = canViewProductPrices(hasRole);
 
   const [showModal, setShowModal] = useState(false);
   const [editingEq, setEditingEq] = useState(null);
@@ -57,9 +59,13 @@ export default function Equipment() {
   });
 
   const saveMut = useMutation({
-    mutationFn: payload => editingEq?._id
-      ? api.put(`/equipment/${editingEq._id}`, payload)
-      : api.post('/equipment', { ...payload, category: EQUIPMENT_CATEGORIES.VEHICLE }),
+    mutationFn: (formData) => {
+      const payload = { ...formData };
+      if (!canSeePrice) delete payload.hourlyRate;
+      return editingEq?._id
+        ? api.put(`/equipment/${editingEq._id}`, payload)
+        : api.post('/equipment', { ...payload, category: EQUIPMENT_CATEGORIES.VEHICLE });
+    },
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['equipment'] });
       notify.success(editingEq ? 'Авто техника янгиланди' : 'Авто техника қўшилди');
@@ -125,7 +131,7 @@ export default function Equipment() {
           <table className="table">
             <thead>
               <tr>
-                {['Авто техника','Тури','Давлат рақами','Йили','Соатбай нарх','Ҳолат','Қўшилган', canManage ? 'Амал' : ''].map(h => h && <th key={h}>{h}</th>)}
+                {['Авто техника','Тури','Давлат рақами','Йили', ...(canSeePrice ? ['Соатбай нарх'] : []), 'Ҳолат','Қўшилган', canManage ? 'Амал' : ''].map(h => h && <th key={h}>{h}</th>)}
               </tr>
             </thead>
             <tbody>
@@ -138,7 +144,9 @@ export default function Equipment() {
                   <td><span className="badge badge-purple">{formatEquipmentType(eq.type, EQUIPMENT_CATEGORIES.VEHICLE)}</span></td>
                   <td className="font-mono text-sm text-slate-600">{eq.plateNumber || '—'}</td>
                   <td className="text-slate-500 text-sm">{eq.year || '—'}</td>
-                  <td className="text-sm">{formatCurrency(eq.hourlyRate)}<span className="text-xs text-slate-400">/соат</span></td>
+                  {canSeePrice && (
+                    <td className="text-sm">{formatCurrency(eq.hourlyRate)}<span className="text-xs text-slate-400">/соат</span></td>
+                  )}
                   <td><span className={`badge ${STATUS_COLORS[eq.status] || 'badge-gray'}`}>{STATUS_LABELS[eq.status] || eq.status}</span></td>
                   <td className="text-slate-400 text-xs">{formatDate(eq.createdAt)}</td>
                   {canManage && (
@@ -214,15 +222,17 @@ export default function Equipment() {
             <input {...register('year', { valueAsNumber: true })} type="number" min="1990" max="2030" className="input" placeholder="2020" />
             {errors.year && <p className="form-error">{errors.year.message}</p>}
           </div>
-          <div className="col-span-2">
-            <label className="label">Соатбай нарх (so'm)</label>
-            <SumInput
-              value={watch('hourlyRate') ?? ''}
-              onChange={(raw) => setValue('hourlyRate', raw === '' ? undefined : raw, { shouldValidate: true })}
-              placeholder="500 000"
-              className="input"
-            />
-          </div>
+          {canSeePrice && (
+            <div className="col-span-2">
+              <label className="label">Соатбай нарх (so'm)</label>
+              <SumInput
+                value={watch('hourlyRate') ?? ''}
+                onChange={(raw) => setValue('hourlyRate', raw === '' ? undefined : raw, { shouldValidate: true })}
+                placeholder="500 000"
+                className="input"
+              />
+            </div>
+          )}
         </div>
       </Modal>
     </PageWrapper>

@@ -23,7 +23,7 @@ const register = async (req, res, next) => {
       slug,
       subscription: {
         plan: 'trial',
-        modules: ['construction', 'warehouse', 'crm', 'finance'],
+        modules: ['construction', 'warehouse', 'crm', 'finance', 'buxgalteriya'],
         status: 'trial',
         trialEndsAt: new Date(Date.now() + 14 * 24 * 60 * 60 * 1000)
       }

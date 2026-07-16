@@ -1,6 +1,8 @@
 const express = require('express');
 const router = express.Router();
-const { authenticate } = require('../middleware/auth');
+const { authenticate, authorize } = require('../middleware/auth');
+
+const SALES_ROLES = ['admin', 'super_admin', 'sales_manager', 'accountant'];
 const Sale = require('../models/sales-department/DepartmentSale');
 const LegacySale = require('../models/Sale');
 const Apartment = require('../models/sales-department/SalesApartment');
@@ -13,6 +15,12 @@ const GeneratedContract = require('../models/sales-department/GeneratedContract'
 const { buildContractHtml } = require('../utils/contractTemplate');
 const { success, created, paginated, notFound, error } = require('../utils/response');
 const { computeTotalDebt, sumSalePaid } = require('../utils/finance');
+const {
+  resolveCashRegister,
+  createCashFromSalePayment,
+  cancelSalePaymentCash,
+} = require('../utils/salePaymentCash');
+const AppError = require('../utils/AppError');
 const { uploadFile } = require('../utils/s3Storage');
 const {
   buildContractFields,
@@ -76,6 +84,7 @@ async function generateContractForSale({ sale, client, apartment, project, manag
 }
 
 router.use(authenticate);
+router.use(authorize(...SALES_ROLES));
 
 router.get('/dashboard', async (req, res, next) => {
   try {
@@ -755,26 +764,100 @@ router.put('/:id', async (req, res, next) => {
 
 router.post('/:id/payment', async (req, res, next) => {
   try {
-    const { scheduleItemId, paidAmount, paidDate } = req.body;
+    const {
+      scheduleItemId,
+      paidAmount,
+      paidDate,
+      cashRegisterId,
+      currency,
+      category,
+    } = req.body;
     const sale = await Sale.findOne({ _id: req.params.id, tenantId: req.tenantId });
     if (!sale) return notFound(res);
 
-    const item = sale.paymentSchedule.id(scheduleItemId);
-    if (item) {
-      item.paidAmount = paidAmount;
-      item.paidDate = paidDate || new Date();
-      item.status = paidAmount >= item.amount ? 'paid' : 'unpaid';
-      sale.paymentHistory.push({
-        paymentScheduleId: item._id,
-        paidDate: item.paidDate,
-        amount: paidAmount,
-        status: item.status,
-        createdBy: req.user._id,
-      });
+    const amount = Number(paidAmount);
+    if (!Number.isFinite(amount) || amount <= 0) {
+      return error(res, 'Тўлов суммаси нотўғри', 400);
     }
+
+    try {
+      await resolveCashRegister(req.tenantId, cashRegisterId, currency || sale.currency || 'UZS');
+    } catch (regErr) {
+      if (regErr instanceof AppError) return error(res, regErr.message, regErr.statusCode);
+      throw regErr;
+    }
+
+    const item = sale.paymentSchedule.id(scheduleItemId);
+    if (!item) return notFound(res, 'Payment schedule item not found');
+
+    const snapshot = {
+      paidAmount: item.paidAmount,
+      paidDate: item.paidDate,
+      status: item.status,
+      historyLen: sale.paymentHistory.length,
+    };
+
+    item.paidAmount = amount;
+    item.paidDate = paidDate || new Date();
+    item.status = amount >= item.amount ? 'paid' : 'unpaid';
+    sale.paymentHistory.push({
+      paymentScheduleId: item._id,
+      paidDate: item.paidDate,
+      amount,
+      status: item.status,
+      createdBy: req.user._id,
+    });
+    const historyEntry = sale.paymentHistory[sale.paymentHistory.length - 1];
+
     distributeReserve(sale);
     recomputeSaleAmounts(sale);
     await sale.save();
+
+    let cashResult;
+    try {
+      cashResult = await createCashFromSalePayment({
+        tenantId: req.tenantId,
+        userId: req.user._id,
+        sale,
+        scheduleItem: item,
+        amount,
+        paidDate: item.paidDate,
+        cashRegisterId,
+        currency,
+        category,
+        notes: req.body.notes || '',
+      });
+    } catch (cashErr) {
+      item.paidAmount = snapshot.paidAmount;
+      item.paidDate = snapshot.paidDate;
+      item.status = snapshot.status;
+      sale.paymentHistory.splice(snapshot.historyLen);
+      distributeReserve(sale);
+      recomputeSaleAmounts(sale);
+      await sale.save();
+      if (cashErr instanceof AppError) return error(res, cashErr.message, cashErr.statusCode);
+      return error(res, cashErr.message || 'Касса операциясини яратиб бўлмади', 500);
+    }
+
+    if (cashResult?.tx && historyEntry && !historyEntry.cashTransactionId) {
+      historyEntry.cashTransactionId = cashResult.tx._id;
+      try {
+        await sale.save();
+      } catch (linkErr) {
+        if (cashResult.created) {
+          await cancelSalePaymentCash(cashResult.tx, req.user._id, 'Sale link failed');
+        }
+        item.paidAmount = snapshot.paidAmount;
+        item.paidDate = snapshot.paidDate;
+        item.status = snapshot.status;
+        sale.paymentHistory.splice(snapshot.historyLen);
+        distributeReserve(sale);
+        recomputeSaleAmounts(sale);
+        await sale.save();
+        return error(res, 'Тўловни кассага боғлаб бўлмади', 500);
+      }
+    }
+
     return success(res, sale, 'To\'lov qayd etildi');
   } catch (err) { next(err); }
 });
@@ -786,6 +869,19 @@ router.put('/:id/payment/:scheduleItemId', async (req, res, next) => {
 
     const item = sale.paymentSchedule.id(req.params.scheduleItemId);
     if (!item) return notFound(res, 'Payment schedule item not found');
+
+    const snapshot = {
+      paidAmount: item.paidAmount,
+      paidDate: item.paidDate,
+      status: item.status,
+      dueDate: item.dueDate,
+      amount: item.amount,
+      note: item.note,
+      paymentMethod: item.paymentMethod,
+      bankName: item.bankName,
+      bankAccount: item.bankAccount,
+      historyLen: sale.paymentHistory.length,
+    };
 
     if (req.body.paymentDate) item.dueDate = req.body.paymentDate;
     if (req.body.paymentAmount != null) item.amount = Math.round(Number(req.body.paymentAmount || 0));
@@ -807,6 +903,39 @@ router.put('/:id/payment/:scheduleItemId', async (req, res, next) => {
 
     distributeReserve(sale);
 
+    const shouldCreateCash = ['paid', 'partial'].includes(item.status)
+      && Number(item.paidAmount) > 0
+      && (
+        req.body.paymentStatus === 'paid'
+        || req.body.paidAmount != null
+        || Number(item.paidAmount) !== Number(snapshot.paidAmount || 0)
+      );
+
+    if (shouldCreateCash) {
+      try {
+        await resolveCashRegister(
+          req.tenantId,
+          req.body.cashRegisterId,
+          req.body.currency || sale.currency || 'UZS',
+        );
+      } catch (regErr) {
+        item.paidAmount = snapshot.paidAmount;
+        item.paidDate = snapshot.paidDate;
+        item.status = snapshot.status;
+        item.dueDate = snapshot.dueDate;
+        item.amount = snapshot.amount;
+        item.note = snapshot.note;
+        item.paymentMethod = snapshot.paymentMethod;
+        item.bankName = snapshot.bankName;
+        item.bankAccount = snapshot.bankAccount;
+        distributeReserve(sale);
+        recomputeSaleAmounts(sale);
+        if (regErr instanceof AppError) return error(res, regErr.message, regErr.statusCode);
+        throw regErr;
+      }
+    }
+
+    let historyEntry = null;
     if (['paid', 'partial', 'overdue', 'unpaid'].includes(item.status)) {
       sale.paymentHistory.push({
         paymentScheduleId: item._id,
@@ -819,10 +948,71 @@ router.put('/:id/payment/:scheduleItemId', async (req, res, next) => {
         bankAccount: item.bankAccount || null,
         createdBy: req.user._id,
       });
+      historyEntry = sale.paymentHistory[sale.paymentHistory.length - 1];
     }
 
     recomputeSaleAmounts(sale);
     await sale.save();
+
+    if (shouldCreateCash && historyEntry) {
+      let cashResult;
+      try {
+        cashResult = await createCashFromSalePayment({
+          tenantId: req.tenantId,
+          userId: req.user._id,
+          sale,
+          scheduleItem: item,
+          amount: item.paidAmount,
+          paidDate: item.paidDate || new Date(),
+          cashRegisterId: req.body.cashRegisterId,
+          currency: req.body.currency,
+          category: req.body.category,
+          notes: item.note || req.body.notes || '',
+        });
+      } catch (cashErr) {
+        item.paidAmount = snapshot.paidAmount;
+        item.paidDate = snapshot.paidDate;
+        item.status = snapshot.status;
+        item.dueDate = snapshot.dueDate;
+        item.amount = snapshot.amount;
+        item.note = snapshot.note;
+        item.paymentMethod = snapshot.paymentMethod;
+        item.bankName = snapshot.bankName;
+        item.bankAccount = snapshot.bankAccount;
+        sale.paymentHistory.splice(snapshot.historyLen);
+        distributeReserve(sale);
+        recomputeSaleAmounts(sale);
+        await sale.save();
+        if (cashErr instanceof AppError) return error(res, cashErr.message, cashErr.statusCode);
+        return error(res, cashErr.message || 'Касса операциясини яратиб бўлмади', 500);
+      }
+
+      if (cashResult?.tx && !historyEntry.cashTransactionId) {
+        historyEntry.cashTransactionId = cashResult.tx._id;
+        try {
+          await sale.save();
+        } catch (linkErr) {
+          if (cashResult.created) {
+            await cancelSalePaymentCash(cashResult.tx, req.user._id, 'Sale link failed');
+          }
+          item.paidAmount = snapshot.paidAmount;
+          item.paidDate = snapshot.paidDate;
+          item.status = snapshot.status;
+          item.dueDate = snapshot.dueDate;
+          item.amount = snapshot.amount;
+          item.note = snapshot.note;
+          item.paymentMethod = snapshot.paymentMethod;
+          item.bankName = snapshot.bankName;
+          item.bankAccount = snapshot.bankAccount;
+          sale.paymentHistory.splice(snapshot.historyLen);
+          distributeReserve(sale);
+          recomputeSaleAmounts(sale);
+          await sale.save();
+          return error(res, 'Тўловни кассага боғлаб бўлмади', 500);
+        }
+      }
+    }
+
     return success(res, sale, 'Payment schedule updated');
   } catch (err) { next(err); }
 });

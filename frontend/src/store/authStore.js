@@ -1,6 +1,20 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import { setStoreGetter } from '../api';
+import { STANDALONE, GROUPS } from '../config/navigation';
+
+function firstAccessiblePath(role, modules) {
+  const hasMod = (mod) => modules.includes(mod);
+  const items = [...STANDALONE, ...GROUPS.flatMap((g) => g.children)];
+  for (const item of items) {
+    if (item.roles?.length && !item.roles.includes(role)) continue;
+    if (item.module && !hasMod(item.module)) continue;
+    const path = String(item.to || '');
+    if (path === '/dashboard' || path.endsWith('/dashboard')) continue;
+    return path;
+  }
+  return '/profile';
+}
 
 export const useAuthStore = create(
   persist(
@@ -76,14 +90,21 @@ export const useAuthStore = create(
       getDefaultHomePath: () => {
         const role = get().user?.role;
         if (role === 'usta') return '/usta/materials';
-        const sub = get().tenant?.subscription;
-        const modules = sub?.modules || [];
-        if (modules.includes('construction')) return '/dashboard';
-        if (modules.includes('sales_department')) return '/sales-department/dashboard';
-        if (modules.includes('crm')) return '/apartments';
-        if (modules.includes('hrm')) return '/hrm/dashboard';
-        if (modules.includes('warehouse')) return '/warehouse';
-        return '/profile';
+
+        const modules = get().tenant?.subscription?.modules || [];
+
+        // Dashboards are admin-only. Others land on their first allowed page.
+        if (['admin', 'super_admin'].includes(role)) {
+          if (modules.includes('construction')) return '/dashboard';
+          if (modules.includes('sales_department')) return '/sales-department/dashboard';
+          if (modules.includes('crm')) return '/apartments';
+          if (modules.includes('hrm')) return '/hrm/dashboard';
+          if (modules.includes('warehouse')) return '/warehouse';
+          if (role === 'super_admin') return '/super-admin';
+          return '/profile';
+        }
+
+        return firstAccessiblePath(role, modules);
       },
 
       isTrialExpired: () => {

@@ -1,6 +1,6 @@
 const express = require('express');
 const router = express.Router();
-const { authenticate } = require('../middleware/auth');
+const { authenticate, checkPermission } = require('../middleware/auth');
 const Project = require('../models/Project');
 const Stage = require('../models/Stage');
 const Sale = require('../models/Sale');
@@ -12,7 +12,7 @@ const { computeTotalDebt } = require('../utils/finance');
 
 router.use(authenticate);
 
-router.get('/summary', async (req, res, next) => {
+router.get('/summary', checkPermission('reports', 'view'), async (req, res, next) => {
   try {
     const t = req.tenantId;
     const [projectTotal, projectActive, sales, workers, materials, apts] = await Promise.all([
@@ -43,7 +43,7 @@ router.get('/summary', async (req, res, next) => {
   } catch (err) { next(err); }
 });
 
-router.get('/stages-progress', async (req, res, next) => {
+router.get('/stages-progress', checkPermission('reports', 'view'), async (req, res, next) => {
   try {
     const { projectId } = req.query;
     const filter = { tenantId: req.tenantId };

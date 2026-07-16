@@ -308,7 +308,11 @@ export default function WarehouseAnalytics() {
                 <div className="flex items-start gap-3 p-3 bg-amber-50 border border-amber-200 rounded-xl mb-4 text-sm text-amber-800">
                   <AlertTriangle size={16} className="shrink-0 mt-0.5" />
                   <div>
-                    <p className="font-semibold">Нарх кескин ошди +{priceHistory.priceAlert.percent}%</p>
+                    <p className="font-semibold">
+                      Нарх {priceHistory.priceAlert.type === 'decrease' ? 'камайди' : 'кескин ошди'}{' '}
+                      {priceHistory.priceAlert.type === 'decrease' ? '−' : '+'}
+                      {priceHistory.priceAlert.percent}%
+                    </p>
                     <p className="text-xs mt-0.5">
                       {formatCurrency(priceHistory.priceAlert.from)} → {formatCurrency(priceHistory.priceAlert.to)}
                     </p>

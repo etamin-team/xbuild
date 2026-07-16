@@ -6,6 +6,9 @@ const CashRegister = require('../models/CashRegister');
 const ExchangeRate = require('../models/ExchangeRate');
 const { success, created, paginated, notFound, error } = require('../utils/response');
 
+const CASH_ROLES = ['admin', 'super_admin', 'accountant'];
+router.use(authorize(...CASH_ROLES));
+
 async function getCurrentRate(tenantId) {
   const rate = await ExchangeRate.findOne({ tenantId }).sort({ date: -1 });
   return rate?.usdToUzs || 12700;
@@ -241,7 +244,7 @@ router.get('/:id', async (req, res, next) => {
   } catch (err) { next(err); }
 });
 
-router.delete('/:id', authorize('admin', 'super_admin', 'accountant'), async (req, res, next) => {
+router.delete('/:id', async (req, res, next) => {
   try {
     const { reason } = req.body;
     const tx = await CashTransaction.findOne({ _id: req.params.id, tenantId: req.tenantId });

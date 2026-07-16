@@ -1,13 +1,27 @@
 const express = require('express');
 const router = express.Router();
-const { authenticate } = require('../middleware/auth');
+const mongoose = require('mongoose');
+const { authenticate, authorize, checkPermission } = require('../middleware/auth');
 const Equipment = require('../models/Equipment');
 const { CATEGORIES, categoryForType } = require('../constants/equipment');
-const { success, created, paginated, notFound } = require('../utils/response');
+const { success, created, paginated, notFound, error } = require('../utils/response');
+const { stripPricesForUser } = require('../utils/priceVisibility');
 
 router.use(authenticate);
 
-router.get('/', async (req, res, next) => {
+// Auto-техника (supervisor/foreman) + омбор ускуналари (storekeeper); lookup also used on custody batch (usta).
+const EQUIPMENT_LOOKUP_ROLES = ['admin', 'super_admin', 'supervisor', 'foreman', 'storekeeper', 'usta'];
+
+function qrCodeForId(id) {
+  const hex = String(id).replace(/[^a-f0-9]/gi, '').slice(-8).toUpperCase() || 'EQ';
+  return `EQ-${hex}`;
+}
+
+function isObjectId(value) {
+  return mongoose.Types.ObjectId.isValid(value);
+}
+
+router.get('/', checkPermission('equipment', 'view'), async (req, res, next) => {
   try {
     const { page = 1, limit = 50, projectId, status, category } = req.query;
     const filter = { tenantId: req.tenantId, isActive: true };
@@ -22,11 +36,50 @@ router.get('/', async (req, res, next) => {
       Equipment.find(filter).populate('assignedProject', 'name').sort({ name: 1 }).skip((page - 1) * limit).limit(Number(limit)),
       Equipment.countDocuments(filter),
     ]);
-    return paginated(res, data, total, page, limit);
+    return paginated(res, stripPricesForUser(req.user, data, 'equipment'), total, page, limit);
   } catch (err) { next(err); }
 });
 
-router.post('/', async (req, res, next) => {
+/**
+ * GET /api/v1/equipment/lookup?code=
+ * Resolve scanned QR / inventory / id to an equipment item.
+ */
+router.get('/lookup', authorize(...EQUIPMENT_LOOKUP_ROLES), async (req, res, next) => {
+  try {
+    let raw = String(req.query.code || '').trim();
+    if (!raw) return error(res, 'code is required', 400);
+
+    // Full QR URL: .../ombor/equipment?scan=EQ-XXXX
+    try {
+      if (/^https?:\/\//i.test(raw) || raw.includes('scan=')) {
+        const u = new URL(raw, 'https://xbuild.uz');
+        const scan = u.searchParams.get('scan');
+        if (scan) raw = scan;
+      }
+    } catch { /* keep raw */ }
+
+    const code = raw.toUpperCase();
+
+    const or = [
+      { qrCode: code },
+      { plateNumber: raw },
+      { plateNumber: code },
+    ];
+    if (isObjectId(raw)) or.push({ _id: raw });
+
+    let eq = await Equipment.findOne({ tenantId: req.tenantId, isActive: true, $or: or });
+    if (!eq) return notFound(res, 'Ускуна топилмади');
+
+    if (!eq.qrCode) {
+      eq.qrCode = qrCodeForId(eq._id);
+      try { await eq.save(); } catch { /* unique race — ignore */ }
+    }
+
+    return success(res, stripPricesForUser(req.user, eq, 'equipment'));
+  } catch (err) { next(err); }
+});
+
+router.post('/', checkPermission('equipment', 'create'), async (req, res, next) => {
   try {
     const body = { ...req.body };
     if (!body.category && body.type) {
@@ -35,40 +88,96 @@ router.post('/', async (req, res, next) => {
     if (!body.category) {
       body.category = CATEGORIES.VEHICLE;
     }
+    if (body.price != null && body.price !== '') {
+      body.price = Number(body.price);
+      if (!Number.isFinite(body.price) || body.price < 0) {
+        return error(res, 'Нарх нотўғри', 400);
+      }
+    } else {
+      body.price = 0;
+    }
+    if (body.quantity != null && body.quantity !== '') {
+      body.quantity = Number(body.quantity);
+      if (!Number.isFinite(body.quantity) || body.quantity < 1) {
+        return error(res, 'Миқдор камида 1 бўлсин', 400);
+      }
+    } else {
+      body.quantity = 1;
+    }
+    if (body.qrCode) body.qrCode = String(body.qrCode).trim().toUpperCase();
+
     const eq = new Equipment({ ...body, tenantId: req.tenantId, createdBy: req.user._id });
+    if (!eq.qrCode) eq.qrCode = qrCodeForId(eq._id);
     await eq.save();
     return created(res, eq);
-  } catch (err) { next(err); }
+  } catch (err) {
+    if (err && err.code === 11000) {
+      return error(res, 'Бу QR / инвентар коди банд', 400);
+    }
+    next(err);
+  }
 });
 
-router.get('/:id', async (req, res, next) => {
+router.get('/:id', checkPermission('equipment', 'view'), async (req, res, next) => {
   try {
     const eq = await Equipment.findOne({ _id: req.params.id, tenantId: req.tenantId }).populate('assignedProject', 'name');
     if (!eq) return notFound(res);
-    return success(res, eq);
+    if (!eq.qrCode) {
+      eq.qrCode = qrCodeForId(eq._id);
+      try { await eq.save(); } catch { /* ignore */ }
+    }
+    return success(res, stripPricesForUser(req.user, eq, 'equipment'));
   } catch (err) { next(err); }
 });
 
-router.put('/:id', async (req, res, next) => {
+router.put('/:id', checkPermission('equipment', 'edit'), async (req, res, next) => {
   try {
     const body = { ...req.body };
     if (body.type) {
       body.category = categoryForType(body.type);
     }
-    const eq = await Equipment.findOneAndUpdate({ _id: req.params.id, tenantId: req.tenantId }, body, { new: true });
+    if (body.price != null && body.price !== '') {
+      body.price = Number(body.price);
+      if (!Number.isFinite(body.price) || body.price < 0) {
+        return error(res, 'Нарх нотўғри', 400);
+      }
+    }
+    if (body.quantity != null && body.quantity !== '') {
+      body.quantity = Number(body.quantity);
+      if (!Number.isFinite(body.quantity) || body.quantity < 1) {
+        return error(res, 'Миқдор камида 1 бўлсин', 400);
+      }
+    }
+    if (body.qrCode != null && body.qrCode !== '') {
+      body.qrCode = String(body.qrCode).trim().toUpperCase();
+    }
+    const eq = await Equipment.findOneAndUpdate(
+      { _id: req.params.id, tenantId: req.tenantId },
+      body,
+      { new: true },
+    );
     if (!eq) return notFound(res);
+    if (!eq.qrCode) {
+      eq.qrCode = qrCodeForId(eq._id);
+      await eq.save();
+    }
     return success(res, eq, 'Updated');
-  } catch (err) { next(err); }
+  } catch (err) {
+    if (err && err.code === 11000) {
+      return error(res, 'Бу QR / инвентар коди банд', 400);
+    }
+    next(err);
+  }
 });
 
-router.delete('/:id', async (req, res, next) => {
+router.delete('/:id', checkPermission('equipment', 'delete'), async (req, res, next) => {
   try {
     await Equipment.findOneAndUpdate({ _id: req.params.id, tenantId: req.tenantId }, { isActive: false });
     return success(res, null, 'Deactivated');
   } catch (err) { next(err); }
 });
 
-router.post('/:id/fuel', async (req, res, next) => {
+router.post('/:id/fuel', checkPermission('equipment', 'edit'), async (req, res, next) => {
   try {
     const eq = await Equipment.findOneAndUpdate(
       { _id: req.params.id, tenantId: req.tenantId },
@@ -80,7 +189,7 @@ router.post('/:id/fuel', async (req, res, next) => {
   } catch (err) { next(err); }
 });
 
-router.post('/:id/service', async (req, res, next) => {
+router.post('/:id/service', checkPermission('equipment', 'edit'), async (req, res, next) => {
   try {
     const eq = await Equipment.findOneAndUpdate(
       { _id: req.params.id, tenantId: req.tenantId },

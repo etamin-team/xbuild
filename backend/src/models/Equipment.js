@@ -37,9 +37,26 @@ const equipmentSchema = new mongoose.Schema({
     provider: String
   }],
   documents: [{ name: String, url: String }],
+  /** Purchase / catalog price — used when issuing to usta (custody snapshot). */
+  price: { type: Number, default: 0, min: 0 },
+  /** Total pieces on hand (lesa / опалубка often > 1). */
+  quantity: { type: Number, default: 1, min: 1 },
+  /**
+   * Pieces currently issued (active custody). Atomic $inc on issue / $inc(-n) on return.
+   * No default — missing means “needs backfill from custody” (legacy docs).
+   */
+  issuedQuantity: { type: Number, min: 0 },
+  /** Scan code for QR labels (unique per tenant when set). */
+  qrCode: { type: String, trim: true, uppercase: true },
   isActive: { type: Boolean, default: true },
   createdBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' }
 }, { timestamps: true });
+
+equipmentSchema.index({ tenantId: 1, qrCode: 1 }, {
+  unique: true,
+  partialFilterExpression: { qrCode: { $type: 'string' } },
+});
+equipmentSchema.index({ tenantId: 1, plateNumber: 1 });
 
 equipmentSchema.pre('validate', function syncCategory() {
   if (this.type && !this.isModified('category')) {

@@ -16,6 +16,7 @@ import { formatCurrency, formatDateTime, formatNumber } from '../../utils/format
 import { useNotify } from '../../hooks/useNotify';
 import { useAuthStore } from '../../store/authStore';
 import { SumInput } from '../../components/common/SumInput';
+import { canViewProductPrices } from '../../utils/priceVisibility';
 
 const OPERATION_LABELS = {
   receipt: 'Кирим',
@@ -55,6 +56,7 @@ export default function Warehouse() {
   const { hasRole } = useAuthStore();
   const canEdit = hasRole('admin', 'super_admin', 'storekeeper', 'foreman');
   const canCreateWarehouse = hasRole('admin', 'super_admin', 'storekeeper', 'foreman');
+  const canSeePrice = canViewProductPrices(hasRole);
 
   const [selectedWarehouse, setSelectedWarehouse] = useState(null);
   const [showWarehouseModal, setShowWarehouseModal] = useState(false);
@@ -63,6 +65,8 @@ export default function Warehouse() {
   const [operationType, setOperationType] = useState('receipt');
   const [showStockEditModal, setShowStockEditModal] = useState(false);
   const [editingStock, setEditingStock] = useState(null);
+  // all | in (kirim/receipt) | out (chiqish/issue+writeoff+transfer)
+  const [movementFilter, setMovementFilter] = useState('all');
 
   const { data: warehouses, isLoading: warehousesLoading } = useQuery({
     queryKey: ['warehouses'],
@@ -95,11 +99,25 @@ export default function Warehouse() {
   });
 
   const { data: movements, isLoading: movementsLoading } = useQuery({
-    queryKey: ['warehouse-movements', selectedWarehouse],
-    queryFn: () => api.get(`/warehouses/${selectedWarehouse}/movements?limit=20`),
-    select: (r) => r.data,
+    queryKey: ['warehouse-movements', selectedWarehouse, movementFilter],
+    queryFn: () => {
+      const base = `/warehouses/${selectedWarehouse}/movements?limit=40`;
+      if (movementFilter === 'in') return api.get(`${base}&type=receipt`);
+      return api.get(base);
+    },
+    select: (r) => {
+      const rows = r?.data || [];
+      if (movementFilter === 'out') {
+        return rows.filter((m) => ['issue', 'writeoff', 'transfer'].includes(m.type));
+      }
+      return rows;
+    },
     enabled: !!selectedWarehouse,
   });
+
+  useEffect(() => {
+    setMovementFilter('all');
+  }, [selectedWarehouse]);
 
   const warehouseForm = useForm({
     defaultValues: { name: '', address: '', type: 'main', description: '' },
@@ -165,6 +183,7 @@ export default function Warehouse() {
   const warehouseOptions = (referenceData?.warehouses || []).filter((item) => item._id !== selectedWarehouse);
   const selectedMaterialId = operationForm.watch('materialId');
   const selectedProjectId = operationForm.watch('projectId');
+  const selectedSupplierId = operationForm.watch('supplierId');
   const selectedMaterial = materials.find((item) => item._id === selectedMaterialId);
   const stageOptions = useMemo(() => {
     const filteredStages = selectedProjectId
@@ -183,13 +202,36 @@ export default function Warehouse() {
     });
   }, [selectedProjectId, stages]);
 
-  useEffect(() => {
-    if (operationType !== 'receipt' || !selectedMaterial) return;
+  const { data: supplierMaterials = [], isFetching: supplierMaterialsLoading } = useQuery({
+    queryKey: ['supplier-materials', selectedSupplierId],
+    queryFn: () => api.get(`/suppliers/${selectedSupplierId}/materials`),
+    select: (r) => r?.data || [],
+    enabled: operationType === 'receipt' && !!selectedSupplierId,
+  });
 
-    operationForm.setValue('manufacturer', selectedMaterial.manufacturer || '');
-    operationForm.setValue('brand', selectedMaterial.brand || '');
-    operationForm.setValue('minStock', selectedMaterial.minStock ?? '');
-  }, [operationForm, operationType, selectedMaterial]);
+  const receiptMaterials = operationType === 'receipt' ? supplierMaterials : materials;
+  const selectedReceiptMaterial = useMemo(() => {
+    if (operationType !== 'receipt') return selectedMaterial;
+    return supplierMaterials.find((m) => String(m.materialId) === String(selectedMaterialId)) || null;
+  }, [operationType, selectedMaterial, supplierMaterials, selectedMaterialId]);
+
+  useEffect(() => {
+    if (operationType !== 'receipt' || !selectedReceiptMaterial) return;
+    operationForm.setValue('manufacturer', selectedReceiptMaterial.manufacturer || '');
+    operationForm.setValue('brand', selectedReceiptMaterial.brand || '');
+  }, [operationForm, operationType, selectedReceiptMaterial]);
+
+  useEffect(() => {
+    if (operationType !== 'receipt') return;
+    const current = operationForm.getValues('materialId');
+    if (!current) return;
+    const ok = supplierMaterials.some((m) => String(m.materialId) === String(current));
+    if (!ok) {
+      operationForm.setValue('materialId', '');
+      operationForm.setValue('manufacturer', '');
+      operationForm.setValue('brand', '');
+    }
+  }, [operationForm, operationType, supplierMaterials]);
 
   useEffect(() => {
     const currentStageId = operationForm.getValues('stageId');
@@ -316,9 +358,21 @@ export default function Warehouse() {
     const payload = {
       ...values,
       quantity: Number(values.quantity),
-      unitCost: values.unitCost === '' ? undefined : Number(values.unitCost),
-      minStock: values.minStock === '' ? undefined : Number(values.minStock),
     };
+
+    if (operationType === 'receipt') {
+      // Price + min stock come from supplier catalog / material (set by supplier_head).
+      delete payload.unitCost;
+      delete payload.minStock;
+      delete payload.stageId;
+      if (!payload.supplierId) {
+        notify.error('Етказиб берувчини танланг');
+        return;
+      }
+    } else {
+      payload.unitCost = values.unitCost === '' ? undefined : Number(values.unitCost);
+      payload.minStock = values.minStock === '' ? undefined : Number(values.minStock);
+    }
 
     if (operationType === 'adjust') {
       delete payload.toWarehouseId;
@@ -379,10 +433,17 @@ export default function Warehouse() {
                         <p className="text-sm font-bold text-slate-800 mt-0.5">{formatNumber(item.stats?.totalItems || 0)}</p>
                       </div>
                       <div className="w-px h-8 bg-slate-100 shrink-0" />
-                      <div className="min-w-0">
-                        <p className="text-[10px] uppercase tracking-wide text-slate-400">Қиймат</p>
-                        <p className="text-sm font-bold text-blue-600 mt-0.5 truncate">{formatCurrency(item.stats?.totalValue || 0)}</p>
-                      </div>
+                      {canSeePrice ? (
+                        <div className="min-w-0">
+                          <p className="text-[10px] uppercase tracking-wide text-slate-400">Қиймат</p>
+                          <p className="text-sm font-bold text-blue-600 mt-0.5 truncate">{formatCurrency(item.stats?.totalValue || 0)}</p>
+                        </div>
+                      ) : (
+                        <div className="min-w-0">
+                          <p className="text-[10px] uppercase tracking-wide text-slate-400">Миқдор</p>
+                          <p className="text-sm font-bold text-slate-800 mt-0.5 truncate">{formatNumber(item.stats?.totalQuantity || 0)}</p>
+                        </div>
+                      )}
                     </div>
                     {item.manager && (
                       <p className="text-xs text-slate-400 mt-2">Масъул: {item.manager.firstName} {item.manager.lastName}</p>
@@ -421,7 +482,9 @@ export default function Warehouse() {
                   <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 mt-5">
                     <StatCard label="Позициялар" value={formatNumber(stockSummary.totalItems)} />
                     <StatCard label="Миқдор" value={formatNumber(stockSummary.totalQty)} tone="blue" />
-                    <StatCard label="Қиймат" value={formatCurrency(stockSummary.totalValue)} tone="emerald" />
+                    {canSeePrice && (
+                      <StatCard label="Қиймат" value={formatCurrency(stockSummary.totalValue)} tone="emerald" />
+                    )}
                     <StatCard label="Кам қолдиқ" value={formatNumber(stockSummary.lowCount)} tone="amber" />
                   </div>
                 </div>
@@ -439,7 +502,7 @@ export default function Warehouse() {
                         <table className="table">
                           <thead>
                             <tr>
-                              {['Материал', 'SKU', 'Ишлаб чиқарувчи / марка', 'Қолдиқ', 'Мин.', 'Нарх', 'Жами', 'Амал'].map((h) => <th key={h}>{h}</th>)}
+                              {['Материал', 'SKU', 'Ишлаб чиқарувчи / марка', 'Қолдиқ', 'Мин.', ...(canSeePrice ? ['Нарх', 'Жами'] : []), 'Амал'].map((h) => <th key={h}>{h}</th>)}
                             </tr>
                           </thead>
                           <tbody>
@@ -461,8 +524,12 @@ export default function Warehouse() {
                                 </td>
                                 <td className={`text-sm font-semibold ${item.isLow ? 'text-red-600' : 'text-slate-900'}`}>{formatNumber(item.currentStock)}</td>
                                 <td className="text-xs text-slate-500">{formatNumber(item.minStock)}</td>
-                                <td className="text-xs text-slate-700">{formatCurrency(item.currentCost)}</td>
-                                <td className="text-xs font-medium text-slate-800">{formatCurrency(item.stockValue)}</td>
+                                {canSeePrice && (
+                                  <td className="text-xs text-slate-700">{formatCurrency(item.currentCost)}</td>
+                                )}
+                                {canSeePrice && (
+                                  <td className="text-xs font-medium text-slate-800">{formatCurrency(item.stockValue)}</td>
+                                )}
                                 <td>
                                   {canEdit ? (
                                     <button title="Таҳрирлаш"
@@ -486,10 +553,45 @@ export default function Warehouse() {
                   </div>
 
                   <div className="card">
-                    <div className="card-header">
+                    <div className="card-header flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
                       <div>
                         <h3 className="text-sm font-semibold text-slate-800">Сўнгги ҳаракатлар</h3>
                         <p className="text-xs text-slate-400 mt-0.5">Ким, қачон ва нима қилгани шу ерда кўринади</p>
+                      </div>
+                      <div className="inline-flex rounded-xl border border-slate-200 bg-slate-50 p-0.5 shrink-0 self-stretch sm:self-auto">
+                        <button
+                          type="button"
+                          onClick={() => setMovementFilter((f) => (f === 'in' ? 'all' : 'in'))}
+                          className={`flex-1 sm:flex-none px-3.5 py-1.5 text-xs font-semibold rounded-lg transition-colors ${
+                            movementFilter === 'in'
+                              ? 'bg-emerald-600 text-white shadow-sm'
+                              : 'text-slate-600 hover:text-slate-900'
+                          }`}
+                        >
+                          Кирим
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setMovementFilter('all')}
+                          className={`flex-1 sm:flex-none px-3 py-1.5 text-xs font-semibold rounded-lg transition-colors ${
+                            movementFilter === 'all'
+                              ? 'bg-white text-slate-900 shadow-sm'
+                              : 'text-slate-500 hover:text-slate-800'
+                          }`}
+                        >
+                          Барча
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setMovementFilter((f) => (f === 'out' ? 'all' : 'out'))}
+                          className={`flex-1 sm:flex-none px-3.5 py-1.5 text-xs font-semibold rounded-lg transition-colors ${
+                            movementFilter === 'out'
+                              ? 'bg-blue-600 text-white shadow-sm'
+                              : 'text-slate-600 hover:text-slate-900'
+                          }`}
+                        >
+                          Чиқиш
+                        </button>
                       </div>
                     </div>
                     <div className="p-4 space-y-3">
@@ -515,7 +617,15 @@ export default function Warehouse() {
                               {movement.notes && <p>Изоҳ: {movement.notes}</p>}
                             </div>
                           </div>
-                        )) : <p className="text-sm text-slate-400">Ҳаракатлар ҳали йўқ</p>
+                        )) : (
+                          <p className="text-sm text-slate-400">
+                            {movementFilter === 'in'
+                              ? 'Кирим ҳаракатлари йўқ'
+                              : movementFilter === 'out'
+                                ? 'Чиқиш ҳаракатлари йўқ'
+                                : 'Ҳаракатлар ҳали йўқ'}
+                          </p>
+                        )
                       )}
                     </div>
                   </div>
@@ -575,16 +685,61 @@ export default function Warehouse() {
         )}
       >
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          {operationType === 'receipt' && (
+            <div className="md:col-span-2">
+              <label className="label">Етказиб берувчи *</label>
+              <Combobox
+                value={operationForm.watch('supplierId')}
+                onChange={(id) => {
+                  const sup = (referenceData?.suppliers || []).find((s) => s._id === id);
+                  operationForm.setValue('supplierId', id || '');
+                  operationForm.setValue('supplierName', sup?.name || '');
+                  operationForm.setValue('materialId', '');
+                  operationForm.setValue('manufacturer', '');
+                  operationForm.setValue('brand', '');
+                }}
+                options={referenceData?.suppliers || []}
+                optionLabel={(s) => s.name}
+                optionSubLabel={(s) => s.phone || ''}
+                placeholder={(referenceData?.suppliers || []).length ? '— Таъминотчини танланг —' : '— Аввал таъминотчи қўшинг —'}
+                searchPlaceholder="Таъминотчи номи бўйича..."
+                emptyMessage="Таъминотчи топилмади"
+                disabled={!(referenceData?.suppliers || []).length}
+              />
+              {!selectedSupplierId && (
+                <p className="text-xs text-slate-500 mt-1">Аввал етказиб берувчини танланг — материаллар рўйхати шу ердан келади.</p>
+              )}
+            </div>
+          )}
+
           <div className="md:col-span-2">
             <label className="label">Материал *</label>
-            <select {...operationForm.register('materialId', { required: 'Материални танланг' })} className={`input ${operationErrors.materialId ? 'border-red-400' : ''}`}>
-              <option value="">Материални танланг</option>
-              {materials.map((item) => (
-                <option key={item._id} value={item._id}>
-                  {item.name} {item.sku ? `(${item.sku})` : ''}
-                </option>
-              ))}
+            <select
+              {...operationForm.register('materialId', { required: 'Материални танланг' })}
+              className={`input ${operationErrors.materialId ? 'border-red-400' : ''}`}
+              disabled={operationType === 'receipt' && !selectedSupplierId}
+            >
+              <option value="">
+                {operationType === 'receipt'
+                  ? (selectedSupplierId
+                    ? (supplierMaterialsLoading ? 'Юкланмоқда...' : 'Материални танланг')
+                    : 'Аввал етказиб берувчини танланг')
+                  : 'Материални танланг'}
+              </option>
+              {receiptMaterials.map((item) => {
+                const id = item.materialId || item._id;
+                const label = item.name || item.sku || id;
+                const sku = item.sku ? ` (${item.sku})` : '';
+                return (
+                  <option key={id} value={id}>
+                    {label}{sku}
+                  </option>
+                );
+              })}
             </select>
+            {operationType === 'receipt' && selectedSupplierId && !supplierMaterialsLoading && receiptMaterials.length === 0 && (
+              <p className="form-error">Бу таъминотчига ҳали материал бириктирилмаган</p>
+            )}
             {operationErrors.materialId && <p className="form-error">{operationErrors.materialId.message}</p>}
           </div>
 
@@ -594,7 +749,7 @@ export default function Warehouse() {
             {operationErrors.quantity && <p className="form-error">{operationErrors.quantity.message}</p>}
           </div>
 
-          {(operationType === 'receipt' || operationType === 'adjust') && (
+          {operationType === 'adjust' && (
             <div>
               <label className="label">Бирлик нархи</label>
               <SumInput
@@ -606,41 +761,48 @@ export default function Warehouse() {
             </div>
           )}
 
+          {operationType === 'receipt' && selectedReceiptMaterial && (
+            <div className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-600 space-y-1 md:col-span-2">
+              {canSeePrice && (
+                <p>
+                  <span className="text-slate-400">Нарх:</span>{' '}
+                  <span className="font-semibold text-slate-800">
+                    {formatCurrency(selectedReceiptMaterial.unitPrice || selectedReceiptMaterial.lastPurchasePrice || 0)}
+                  </span>
+                </p>
+              )}
+              {canSeePrice && selectedReceiptMaterial.priceChanged && selectedReceiptMaterial.previousPrice != null && (
+                <p className="text-amber-800 font-semibold">
+                  Нарх ўзгарди: {formatCurrency(selectedReceiptMaterial.previousPrice)}
+                  {' → '}
+                  {formatCurrency(selectedReceiptMaterial.unitPrice || selectedReceiptMaterial.lastPurchasePrice || 0)}
+                </p>
+              )}
+              <p>
+                <span className="text-slate-400">Мин. қолдиқ:</span>{' '}
+                <span className="font-semibold text-slate-800">
+                  {formatNumber(selectedReceiptMaterial.minStock ?? 0)}
+                </span>
+              </p>
+              {canSeePrice && (
+                <p className="text-[11px] text-slate-400">Нарх ва мин. қолдиқ таъминотчилар раҳбари томонидан киритилади.</p>
+              )}
+            </div>
+          )}
+
           {operationType === 'receipt' && (
             <>
               <div>
                 <label className="label">Ишлаб чиқарувчи</label>
-                <input {...operationForm.register('manufacturer')} className="input" placeholder="Материалдан автоматик тўлдирилади" />
+                <input {...operationForm.register('manufacturer')} className="input bg-slate-50" readOnly placeholder="Материалдан автоматик" />
               </div>
               <div>
                 <label className="label">Марка</label>
-                <input {...operationForm.register('brand')} className="input" placeholder="Материалдан автоматик тўлдирилади" />
+                <input {...operationForm.register('brand')} className="input bg-slate-50" readOnly placeholder="Материалдан автоматик" />
               </div>
               <div>
                 <label className="label">Омбор жойлашуви</label>
                 <input {...operationForm.register('location')} className="input" placeholder="Масалан, А-4 секция" />
-              </div>
-              <div>
-                <label className="label">Мин. қолдиқ</label>
-                <input {...operationForm.register('minStock')} type="number" min="0" className="input" />
-              </div>
-              <div>
-                <label className="label">Етказиб берувчи</label>
-                <Combobox
-                  value={operationForm.watch('supplierId')}
-                  onChange={(id) => {
-                    const sup = (referenceData?.suppliers || []).find((s) => s._id === id);
-                    operationForm.setValue('supplierId', id);
-                    operationForm.setValue('supplierName', sup?.name || '');
-                  }}
-                  options={referenceData?.suppliers || []}
-                  optionLabel={(s) => s.name}
-                  optionSubLabel={(s) => s.phone || ''}
-                  placeholder={(referenceData?.suppliers || []).length ? '— Таъминотчини танланг —' : '— Аввал таъминотчи қўшинг —'}
-                  searchPlaceholder="Таъминотчи номи бўйича..."
-                  emptyMessage="Таъминотчи топилмади"
-                  disabled={!(referenceData?.suppliers || []).length}
-                />
               </div>
               <div>
                 <label className="label">Юк хати рақами</label>
@@ -649,6 +811,13 @@ export default function Warehouse() {
               <div>
                 <label className="label">Партия рақами</label>
                 <input {...operationForm.register('batchNumber')} className="input" placeholder="BATCH-01" />
+              </div>
+              <div>
+                <label className="label">Лойиҳа</label>
+                <select {...operationForm.register('projectId')} className="input">
+                  <option value="">Танланмаган</option>
+                  {projects.map((item) => <option key={item._id} value={item._id}>{item.name}</option>)}
+                </select>
               </div>
             </>
           )}
@@ -666,7 +835,7 @@ export default function Warehouse() {
             </div>
           )}
 
-          {(operationType === 'issue' || operationType === 'receipt') && (
+          {operationType === 'issue' && (
             <>
               <div>
                 <label className="label">Лойиҳа</label>

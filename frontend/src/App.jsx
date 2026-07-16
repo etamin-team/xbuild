@@ -65,13 +65,16 @@ const ContractTemplates = lazy(() => import('./pages/contract-templates/Contract
 
 const UstaMaterials = lazy(() => import('./pages/usta/UstaMaterials'));
 const UstaEquipment = lazy(() => import('./pages/usta/UstaEquipment'));
+const UstaRequests = lazy(() => import('./pages/usta/UstaRequests'));
 const UstaTransfer  = lazy(() => import('./pages/usta/UstaTransfer'));
 const CustodyOperations = lazy(() => import('./pages/warehouse/CustodyOperationsPage'));
 const CustodyActions    = lazy(() => import('./pages/warehouse/CustodyActionsPage'));
 const CustodyBatch      = lazy(() => import('./pages/warehouse/CustodyBatchPage'));
 const OmborEquipment    = lazy(() => import('./pages/warehouse/OmborEquipment'));
+const OmborRequests     = lazy(() => import('./pages/warehouse/OmborRequests'));
 const ConstructionUstas    = lazy(() => import('./pages/construction/Ustas'));
 const UstaActivity         = lazy(() => import('./pages/construction/UstaActivity'));
+const AiComingSoon         = lazy(() => import('./pages/ai/AiComingSoon'));
 
 const RELOAD_FLAG = 'chunk_reload_v1';
 
@@ -117,7 +120,10 @@ class ChunkErrorBoundary extends Component {
           }
           onRetry={() => { sessionStorage.removeItem(RELOAD_FLAG); window.location.reload(); }}
           retryLabel="Қайта юклаш"
-          onHome={this.state.isChunk ? undefined : () => { sessionStorage.removeItem(RELOAD_FLAG); window.location.href = '/dashboard'; }}
+          onHome={this.state.isChunk ? undefined : () => {
+            sessionStorage.removeItem(RELOAD_FLAG);
+            window.location.href = useAuthStore.getState().getDefaultHomePath();
+          }}
         />
       );
     }
@@ -157,8 +163,14 @@ function TrialGate({ children }) {
 
 function RoleGate({ roles, children }) {
   const userRole = useAuthStore(s => s.user?.role);
-  if (!roles.includes(userRole)) return <Navigate to="/dashboard" replace />;
+  const home = useAuthStore(s => s.getDefaultHomePath());
+  if (!roles.includes(userRole)) return <Navigate to={home} replace />;
   return children;
+}
+
+function HomeRedirect() {
+  const home = useAuthStore(s => s.getDefaultHomePath());
+  return <Navigate to={home} replace />;
 }
 
 export default function App() {
@@ -270,13 +282,16 @@ export default function App() {
           element={<RoleGate roles={['admin', 'super_admin']}><ContractTemplates /></RoleGate>}
         />
         <Route path="reports" element={<Reports />} />
+        <Route path="ai" element={<AiComingSoon />} />
         <Route path="users" element={<Users />} />
 
         <Route path="usta/materials" element={<UstaMaterials />} />
         <Route path="usta/equipment" element={<UstaEquipment />} />
+        <Route path="usta/requests" element={<UstaRequests />} />
         <Route path="usta/transfer" element={<UstaTransfer />} />
 
         <Route path="ombor" element={<CustodyActions />} />
+        <Route path="ombor/requests" element={<OmborRequests />} />
         <Route path="ombor/equipment" element={<OmborEquipment />} />
         <Route path="custody" element={<CustodyOperations />} />
         <Route path="custody/batch/:code" element={<CustodyBatch />} />
@@ -295,7 +310,7 @@ export default function App() {
         <Route path="hrm/*" element={<HRM />} />
       </Route>
 
-      <Route path="*" element={<Navigate to="/dashboard" replace />} />
+      <Route path="*" element={<HomeRedirect />} />
     </Routes>
     </ChunkErrorBoundary>
   );

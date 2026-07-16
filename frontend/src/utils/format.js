@@ -44,6 +44,25 @@ export const formatDateTime = (d) => {
   return new Date(d).toLocaleString('uz-UZ', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
 };
 
+/** Whole days until dueAt (end of that calendar day). Negative = overdue. */
+export const daysUntilDue = (dueAt) => {
+  if (!dueAt) return null;
+  const due = new Date(dueAt);
+  if (Number.isNaN(due.getTime())) return null;
+  const end = new Date(due);
+  end.setHours(23, 59, 59, 999);
+  const now = new Date();
+  return Math.ceil((end.getTime() - now.getTime()) / 86400000);
+};
+
+export const dueLabel = (dueAt) => {
+  const days = daysUntilDue(dueAt);
+  if (days == null) return null;
+  if (days < 0) return `${Math.abs(days)} кун кечикди`;
+  if (days === 0) return 'Бугун қайтариш';
+  return `${days} кун қолди`;
+};
+
 export const formatPercent = (v, d = 1) => v == null ? '—' : `${Number(v).toFixed(d)}%`;
 
 export const formatArea = (a) => a ? `${formatNumber(a)} m²` : '—';
@@ -75,6 +94,7 @@ export const roleConfig = {
   supervisor:    'Назоратчи',
   foreman:       'Прораб',
   storekeeper:   'Омборчи',
+  supplier_head: 'Таъминотчилар раҳбари',
   sales_manager: 'Сотув Менежер',
   accountant:    'Бухгалтер',
   viewer:        'Кузатувчи',

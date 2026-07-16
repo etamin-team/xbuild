@@ -10,6 +10,7 @@ export function RouteAccess({ children }) {
   const user = useAuthStore((s) => s.user);
   const hasRole = useAuthStore((s) => s.hasRole);
   const hasModule = useAuthStore((s) => s.hasModule);
+  const home = useAuthStore((s) => s.getDefaultHomePath());
 
   if (!user || user.role === 'super_admin') return children;
 
@@ -17,7 +18,7 @@ export function RouteAccess({ children }) {
   if (!rule) return children;
 
   if (rule.roles?.length && !hasRole(...rule.roles)) {
-    return <Navigate to="/dashboard" replace />;
+    return <Navigate to={home} replace />;
   }
 
   if (rule.module && !hasModule(rule.module)) {
