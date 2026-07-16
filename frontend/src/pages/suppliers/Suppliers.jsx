@@ -32,14 +32,16 @@ export default function Suppliers() {
   const canManage = hasRole('admin', 'super_admin', 'supplier_head');
   // Omborchi can assign materials to a supplier.
   const canAssignMaterials = hasRole('admin', 'super_admin', 'supplier_head', 'storekeeper');
-  // Price + min stock: supplier head / admin.
-  const canSetPricing = hasRole('admin', 'super_admin', 'supplier_head');
+  // Price + min stock for кирим — admin / storekeeper / supplier_head (no supplier_head required).
+  const canSetPricing = hasRole('admin', 'super_admin', 'supplier_head', 'storekeeper');
 
   const [showModal, setShowModal] = useState(false);
   const [editingSupplier, setEditingSupplier] = useState(null);
   const [search, setSearch] = useState('');
   const [expandedId, setExpandedId] = useState(null);
   const [pickMaterialId, setPickMaterialId] = useState('');
+  const [addUnitPrice, setAddUnitPrice] = useState('');
+  const [addMinStock, setAddMinStock] = useState('');
   const [pricingDraft, setPricingDraft] = useState({}); // materialId -> { unitPrice, minStock }
 
   const { data, isLoading } = useQuery({
@@ -137,6 +139,8 @@ export default function Suppliers() {
       qc.invalidateQueries({ queryKey: ['supplier-materials', expandedId] });
       notify.success('Материаллар янгиланди');
       setPickMaterialId('');
+      setAddUnitPrice('');
+      setAddMinStock('');
     },
     onError: (e) => notify.error(e.message || 'Материални бириктиришда хато'),
   });
@@ -163,12 +167,50 @@ export default function Suppliers() {
   });
 
   const onSubmit = handleSubmit((formData) => saveMut.mutate(formData));
-  const toggleExpand = (id) => setExpandedId((prev) => (prev === id ? null : id));
+  const toggleExpand = (id) => {
+    setExpandedId((prev) => (prev === id ? null : id));
+    setPickMaterialId('');
+    setAddUnitPrice('');
+    setAddMinStock('');
+  };
 
-  const addMaterial = () => {
+  const addMaterial = async () => {
     if (!pickMaterialId || !expandedId) return;
-    const ids = [...assignedMaterials.map((m) => String(m.materialId)), String(pickMaterialId)];
-    assignMut.mutate(ids);
+    const priceNum = Number(addUnitPrice);
+    const hasPrice = addUnitPrice !== '' && !Number.isNaN(priceNum) && priceNum > 0;
+
+    if (canSetPricing && !hasPrice) {
+      const ok = await confirm({
+        title: 'Нарх қўйилмаган',
+        message: 'Бирлик нархи 0 бўлса омбор киримда нарх топилмайди. Барибир нархсиз қўшишни давом эттирасизми?',
+        confirmText: 'Нархсиз қўшиш',
+        variant: 'danger',
+      });
+      if (!ok) return;
+    }
+
+    const materialId = String(pickMaterialId);
+    const ids = [...assignedMaterials.map((m) => String(m.materialId)), materialId];
+    const minStockNum = addMinStock === '' ? 0 : Number(addMinStock) || 0;
+
+    try {
+      await assignMut.mutateAsync(ids);
+      if (canSetPricing && hasPrice) {
+        await pricingMut.mutateAsync({
+          materialId,
+          unitPrice: priceNum,
+          minStock: minStockNum,
+        });
+      } else if (canSetPricing && minStockNum > 0) {
+        await pricingMut.mutateAsync({
+          materialId,
+          unitPrice: 0,
+          minStock: minStockNum,
+        });
+      }
+    } catch {
+      /* mutations already notify */
+    }
   };
 
   const removeMaterial = async (materialId, name) => {
@@ -185,13 +227,20 @@ export default function Suppliers() {
     assignMut.mutate(ids);
   };
 
-  const savePricing = (materialId) => {
+  const savePricing = async (materialId) => {
     const draft = pricingDraft[String(materialId)] || { unitPrice: 0, minStock: 0 };
-    pricingMut.mutate({
-      materialId,
-      unitPrice: Number(draft.unitPrice) || 0,
-      minStock: Number(draft.minStock) || 0,
-    });
+    const unitPrice = Number(draft.unitPrice) || 0;
+    const minStock = Number(draft.minStock) || 0;
+    if (unitPrice <= 0) {
+      const ok = await confirm({
+        title: 'Нарх 0',
+        message: 'Нарх 0 бўлса омбор кирим ушбу материал учун нархсиз қолади. Сақлайсизми?',
+        confirmText: 'Сақлаш',
+        variant: 'danger',
+      });
+      if (!ok) return;
+    }
+    pricingMut.mutate({ materialId, unitPrice, minStock });
   };
 
   return (
@@ -295,28 +344,64 @@ export default function Suppliers() {
                     ) : (
                       <>
                         {canAssignMaterials && (
-                          <div className="flex flex-col sm:flex-row gap-2 mb-3">
-                            <div className="flex-1 min-w-0">
-                              <Combobox
-                                value={pickMaterialId}
-                                onChange={setPickMaterialId}
-                                options={availableMaterials}
-                                optionLabel={(m) => m.name}
-                                optionSubLabel={(m) => [m.sku, m.brand].filter(Boolean).join(' · ')}
-                                placeholder={availableMaterials.length ? 'Материал қўшиш...' : 'Барча материаллар бириктирилган'}
-                                searchPlaceholder="Қидириш..."
-                                emptyMessage="Материал топилмади"
-                                disabled={!availableMaterials.length}
-                              />
+                          <div className="mb-3 space-y-2 rounded-xl border border-slate-200 bg-slate-50/80 p-3">
+                            <div className="flex flex-col sm:flex-row gap-2">
+                              <div className="flex-1 min-w-0">
+                                <label className="label text-[11px] mb-1">Материал</label>
+                                <Combobox
+                                  value={pickMaterialId}
+                                  onChange={setPickMaterialId}
+                                  options={availableMaterials}
+                                  optionLabel={(m) => m.name}
+                                  optionSubLabel={(m) => [m.sku, m.brand].filter(Boolean).join(' · ')}
+                                  placeholder={availableMaterials.length ? 'Материал танланг...' : 'Барча материаллар бириктирилган'}
+                                  searchPlaceholder="Қидириш..."
+                                  emptyMessage="Материал топилмади"
+                                  disabled={!availableMaterials.length}
+                                />
+                              </div>
+                              {canSetPricing && (
+                                <>
+                                  <div className="sm:w-40">
+                                    <label className="label text-[11px] mb-1">
+                                      Бирлик нархи <span className="text-amber-600">*</span>
+                                    </label>
+                                    <SumInput
+                                      value={addUnitPrice}
+                                      onChange={(raw) => setAddUnitPrice(raw === '' ? '' : raw)}
+                                      placeholder="Мажбурий"
+                                      className={`input text-xs py-1.5 ${pickMaterialId && !(Number(addUnitPrice) > 0) ? 'border-amber-400' : ''}`}
+                                    />
+                                  </div>
+                                  <div className="sm:w-28">
+                                    <label className="label text-[11px] mb-1">Мин. қолдиқ</label>
+                                    <input
+                                      type="number"
+                                      min="0"
+                                      className="input text-xs py-1.5"
+                                      value={addMinStock}
+                                      onChange={(e) => setAddMinStock(e.target.value)}
+                                      placeholder="0"
+                                    />
+                                  </div>
+                                </>
+                              )}
+                              <div className="flex items-end">
+                                <Button
+                                  icon={<Plus size={14} />}
+                                  onClick={addMaterial}
+                                  disabled={!pickMaterialId}
+                                  loading={assignMut.isPending || pricingMut.isPending}
+                                >
+                                  Қўшиш
+                                </Button>
+                              </div>
                             </div>
-                            <Button
-                              icon={<Plus size={14} />}
-                              onClick={addMaterial}
-                              disabled={!pickMaterialId}
-                              loading={assignMut.isPending}
-                            >
-                              Қўшиш
-                            </Button>
+                            {canSetPricing && pickMaterialId && !(Number(addUnitPrice) > 0) && (
+                              <p className="text-[11px] text-amber-700 font-medium">
+                                Кирим учун бирлик нархини киритинг — 0 қолса омборда нарх топилмайди.
+                              </p>
+                            )}
                           </div>
                         )}
 
@@ -332,8 +417,8 @@ export default function Suppliers() {
                                 <tr>
                                   <th>Материал</th>
                                   <th>Марка</th>
-                                  {canSetPricing ? <th>Бирлик нархи</th> : <th>Нарх</th>}
-                                  {canSetPricing ? <th>Мин. қолдиқ</th> : <th>Мин. қолдиқ</th>}
+                                  <th>Бирлик нархи</th>
+                                  <th>Мин. қолдиқ</th>
                                   {(canSetPricing || canAssignMaterials) && <th />}
                                 </tr>
                               </thead>
@@ -341,11 +426,17 @@ export default function Suppliers() {
                                 {assignedMaterials.map((m) => {
                                   const id = String(m.materialId);
                                   const draft = pricingDraft[id] || { unitPrice: m.unitPrice, minStock: m.minStock };
+                                  const priceMissing = !(Number(m.unitPrice) > 0);
                                   return (
-                                    <tr key={id}>
+                                    <tr key={id} className={priceMissing ? 'bg-amber-50/50' : undefined}>
                                       <td className="font-medium">
                                         {m.name}
                                         {m.sku ? <span className="text-slate-400 ml-1">({m.sku})</span> : null}
+                                        {priceMissing && (
+                                          <span className="ml-1.5 inline-block rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-semibold text-amber-800">
+                                            Нарх йўқ
+                                          </span>
+                                        )}
                                       </td>
                                       <td className="text-slate-500">{m.brand || '—'}</td>
                                       {canSetPricing ? (
@@ -357,8 +448,8 @@ export default function Suppliers() {
                                                 ...prev,
                                                 [id]: { ...draft, unitPrice: raw === '' ? '' : raw },
                                               }))}
-                                              placeholder="0"
-                                              className="input text-xs py-1.5"
+                                              placeholder="Нарх киритинг"
+                                              className={`input text-xs py-1.5 ${priceMissing ? 'border-amber-400' : ''}`}
                                             />
                                             {m.priceChanged && m.previousPrice != null && (
                                               <p className="text-[10px] text-amber-700 mt-1 font-medium">
@@ -382,7 +473,9 @@ export default function Suppliers() {
                                       ) : (
                                         <>
                                           <td>
-                                            <span>{formatCurrency(m.unitPrice || 0)}</span>
+                                            <span className={priceMissing ? 'text-amber-700 font-medium' : ''}>
+                                              {formatCurrency(m.unitPrice || 0)}
+                                            </span>
                                             {m.priceChanged && m.previousPrice != null && (
                                               <p className="text-[10px] text-amber-700 mt-0.5 font-medium">
                                                 Олдинги: {formatCurrency(m.previousPrice)}
@@ -426,7 +519,7 @@ export default function Suppliers() {
                         )}
                         {canSetPricing && (
                           <p className="text-[11px] text-slate-400 mt-2">
-                            Нарх ва мин. қолдиқни киритиб сақланг — омборчи киримда шу нарх ишлатилади ва материалда сақланади.
+                            Нарх ва мин. қолдиқни киритиб сақланг — омбор киримда шу нарх ишлатилади ва материалда сақланади.
                           </p>
                         )}
                       </>

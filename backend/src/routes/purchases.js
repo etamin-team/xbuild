@@ -83,6 +83,9 @@ router.post('/', checkPermission('warehouse', 'edit'), async (req, res, next) =>
       if (normalizeNumber(item.quantity) <= 0) {
         return error(res, `${row}-позиция: миқдор 0 дан катта бўлиши керак`, 400);
       }
+      if (normalizeNumber(item.unitPrice) <= 0) {
+        return error(res, `${row}-позиция: нархни киритинг (0 дан катта бўлиши керак)`, 400);
+      }
     }
 
     const number = await generateNumber(req.tenantId, type);
@@ -293,7 +296,17 @@ router.post('/:id/receive', checkPermission('warehouse', 'edit'), async (req, re
         }
 
         const qty = item.quantity;
-        const cost = item.unitPrice;
+        let cost = normalizeNumber(item.unitPrice);
+        if (cost <= 0) {
+          cost = normalizeNumber(material.currentCost || material.lastPurchasePrice || 0);
+        }
+        if (cost <= 0) {
+          const err = new Error(
+            `"${material.name}" учун нарх киритилмаган. Ҳужжатда нархни кўрсатинг`,
+          );
+          err.statusCode = 400;
+          throw err;
+        }
 
         // eslint-disable-next-line no-await-in-loop
         let stock = await WarehouseStock.findOne({ tenantId: req.tenantId, warehouseId: warehouse._id, materialId: material._id });

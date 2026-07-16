@@ -16,6 +16,7 @@ import { useAuthStore } from '../../store/authStore';
 import { useNotify } from '../../hooks/useNotify';
 import { useConfirm } from '../../hooks/useConfirm';
 import { SumInput } from '../../components/common/SumInput';
+import { canViewProductPrices } from '../../utils/priceVisibility';
 
 const CATS = [
   { value: 'materials', label: 'Материаллар', icon: Package, badge: 'bg-blue-100 text-blue-700', bar: 'bg-blue-500' },
@@ -53,6 +54,8 @@ function makeRow(cat = 'materials') {
 
 function MultiRowForm({ stageId, projectId, onSaved, stockItems, stockLoading }) {
   const notify = useNotify();
+  const user = useAuthStore((s) => s.user);
+  const canSeePrice = canViewProductPrices(user?.role);
   const [date, setDate] = useState(new Date().toISOString().slice(0, 10));
   const [rows, setRows] = useState(() => CATS.map(c => makeRow(c.value)));
   const [saving, setSaving] = useState(false);
@@ -70,13 +73,18 @@ function MultiRowForm({ stageId, projectId, onSaved, stockItems, stockLoading })
       const item = (stockItems || []).find(s => s.materialId === changes.materialId && (!wid || s.warehouseId === wid));
       if (item) {
         next.unit = item.unit || '';
-        next.unitPrice = String(item.lastPurchasePrice || item.currentCost || '');
         next.description = item.name;
         next.manufacturer = item.manufacturer || item.brand || '';
         if (!next.warehouseId) next.warehouseId = item.warehouseId;
-        const q = parseFloat(next.qty) || 0;
-        const p = parseFloat(next.unitPrice) || 0;
-        if (q > 0 && p > 0) next.amount = String(+(q * p).toFixed(0));
+        if (canSeePrice) {
+          next.unitPrice = String(item.lastPurchasePrice || item.currentCost || '');
+          const q = parseFloat(next.qty) || 0;
+          const p = parseFloat(next.unitPrice) || 0;
+          if (q > 0 && p > 0) next.amount = String(+(q * p).toFixed(0));
+        } else {
+          next.unitPrice = '';
+          next.amount = '';
+        }
       }
     }
     return next;
@@ -85,13 +93,25 @@ function MultiRowForm({ stageId, projectId, onSaved, stockItems, stockLoading })
   const addRow = (cat = 'materials') => setRows(prev => [...prev, makeRow(cat)]);
   const removeRow = (key) => setRows(prev => prev.filter(r => r._key !== key));
 
-  const filledRows = rows.filter(r => r.description.trim() && parseFloat(r.amount) > 0);
-  const invalidQtyRows = filledRows.filter(r => !(parseFloat(r.qty) > 0));
-  const validRows = filledRows.filter(r => parseFloat(r.qty) > 0);
+  const materialRowsReady = rows.filter((r) => (
+    r.category === 'materials'
+    && r.description.trim()
+    && r.materialId
+    && r.warehouseId
+    && parseFloat(r.qty) > 0
+  ));
+  const pricedRows = rows.filter((r) => r.description.trim() && parseFloat(r.amount) > 0 && parseFloat(r.qty) > 0);
+  const validRows = canSeePrice
+    ? pricedRows
+    : [
+      ...pricedRows.filter((r) => r.category !== 'materials'),
+      ...materialRowsReady,
+    ];
+  const invalidQtyRows = validRows.filter(r => !(parseFloat(r.qty) > 0));
   const grandTotal = rows.reduce((s, r) => s + (parseFloat(r.amount) || 0), 0);
 
   const handleSave = async () => {
-    if (!filledRows.length) { notify.error('Камида битта ёзув тўлдирилсин'); return; }
+    if (!validRows.length) { notify.error('Камида битта ёзув тўлдирилсин'); return; }
     if (invalidQtyRows.length) {
       notify.error(`Миқдор 0 ёки манфий бўлиши мумкин эмас: ${invalidQtyRows.map(r => `"${r.description}"`).join(', ')}`);
       return;
@@ -108,7 +128,7 @@ function MultiRowForm({ stageId, projectId, onSaved, stockItems, stockLoading })
           qty: parseFloat(r.qty) || 1,
           unit: r.unit || '',
           unitPrice: parseFloat(r.unitPrice) || 0,
-          amount: parseFloat(r.amount),
+          amount: parseFloat(r.amount) || 0,
           notes: r.notes || '',
         })),
       });
@@ -144,7 +164,7 @@ function MultiRowForm({ stageId, projectId, onSaved, stockItems, stockLoading })
               <th className="text-right px-3 py-2 text-[10px] font-bold text-slate-400 uppercase tracking-wide w-[80px]">Миқдор</th>
               <th className="text-left px-3 py-2 text-[10px] font-bold text-slate-400 uppercase tracking-wide w-[65px]">Ўлчов</th>
               <th className="text-right px-3 py-2 text-[10px] font-bold text-slate-400 uppercase tracking-wide w-[120px]">Бирлик нарх</th>
-              <th className="text-right px-3 py-2 text-[10px] font-bold text-slate-400 uppercase tracking-wide w-[130px]">Сумма ₽</th>
+              <th className="text-right px-3 py-2 text-[10px] font-bold text-slate-400 uppercase tracking-wide w-[130px]">Сумма</th>
               <th className="w-8" />
             </tr>
           </thead>
@@ -249,23 +269,31 @@ function MultiRowForm({ stageId, projectId, onSaved, stockItems, stockLoading })
                       className="w-full text-xs border border-slate-200 rounded-lg px-2 py-1.5 focus:outline-none focus:ring-2 focus:ring-blue-200" />
                   </td>
 
-                  <td className="px-2 py-2">
-                    <SumInput
-                      value={row.unitPrice}
-                      onChange={(raw) => update(row._key, { unitPrice: raw === '' ? '' : String(raw) })}
-                      placeholder="0"
-                      className="w-full text-xs border border-slate-200 rounded-lg px-2 py-1.5 focus:outline-none focus:ring-2 focus:ring-blue-200 text-right"
-                    />
-                  </td>
-
-                  <td className="px-2 py-2">
-                    <SumInput
-                      value={row.amount}
-                      onChange={(raw) => update(row._key, { amount: raw === '' ? '' : String(raw) })}
-                      placeholder="0"
-                      className="w-full text-xs border border-slate-200 rounded-lg px-2 py-1.5 focus:outline-none focus:ring-2 focus:ring-blue-200 text-right font-bold bg-slate-50"
-                    />
-                  </td>
+                  {!canSeePrice && row.category === 'materials' ? (
+                    <>
+                      <td className="px-2 py-2 text-[11px] text-slate-400 text-right">—</td>
+                      <td className="px-2 py-2 text-[11px] text-slate-400 text-right">омбордан авто</td>
+                    </>
+                  ) : (
+                    <>
+                      <td className="px-2 py-2">
+                        <SumInput
+                          value={row.unitPrice}
+                          onChange={(raw) => update(row._key, { unitPrice: raw === '' ? '' : String(raw) })}
+                          placeholder="0"
+                          className="w-full text-xs border border-slate-200 rounded-lg px-2 py-1.5 focus:outline-none focus:ring-2 focus:ring-blue-200 text-right"
+                        />
+                      </td>
+                      <td className="px-2 py-2">
+                        <SumInput
+                          value={row.amount}
+                          onChange={(raw) => update(row._key, { amount: raw === '' ? '' : String(raw) })}
+                          placeholder="0"
+                          className="w-full text-xs border border-slate-200 rounded-lg px-2 py-1.5 focus:outline-none focus:ring-2 focus:ring-blue-200 text-right font-bold bg-slate-50"
+                        />
+                      </td>
+                    </>
+                  )}
 
                   <td className="px-1 py-2 text-center">
                     {rows.length > 1 && (

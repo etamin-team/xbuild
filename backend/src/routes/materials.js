@@ -4,22 +4,21 @@ const { authenticate, checkPermission } = require('../middleware/auth');
 const Material = require('../models/Material');
 const { success, created, paginated, notFound, error } = require('../utils/response');
 const { createMaterialNotifications, createMaterialPriceChangeNotifications } = require('../utils/materialNotifications');
-const { canViewProductPrices, stripPricesForUser } = require('../utils/priceVisibility');
+const { canViewProductPrices, canSetUnitCost, stripPricesForUser } = require('../utils/priceVisibility');
 const WarehouseStock = require('../models/WarehouseStock');
 const { attachAggregatedStock, activeStockFilter } = require('../utils/materialStock');
 
 router.use(authenticate);
 
-const PRICE_ADMIN_ROLES = ['admin', 'super_admin'];
-
 /** Catalog stock is a rolled-up cache of WarehouseStock — never accept client writes. */
 const STOCK_CACHE_KEYS = ['currentStock', 'totalReceived', 'totalIssued'];
 
+/** Admin / storekeeper / accountant may set catalog unit price; foreman/usta never. */
 function canEditMaterialPrice(user) {
-  return user && PRICE_ADMIN_ROLES.includes(user.role);
+  return canSetUnitCost(user);
 }
 
-/** Strip price fields unless actor is admin — storekeeper cannot "correct" catalog price. */
+/** Strip price fields for roles that must not set catalog cost (foreman, usta, …). */
 function applyMaterialPricePolicy(req, body) {
   const next = { ...body };
   for (const key of STOCK_CACHE_KEYS) delete next[key];

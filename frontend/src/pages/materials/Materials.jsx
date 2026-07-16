@@ -15,7 +15,7 @@ import { formatCurrency, formatNumber } from '../../utils/format';
 import { useAuthStore } from '../../store/authStore';
 import { SumInput } from '../../components/common/SumInput';
 import { useLabelPrint } from '../../components/common/LabelPrint';
-import { canViewProductPrices } from '../../utils/priceVisibility';
+import { canSetUnitCost, canViewProductPrices } from '../../utils/priceVisibility';
 
 function materialLabel(item) {
   return {
@@ -83,7 +83,7 @@ export default function Materials() {
   const qc = useQueryClient();
   const { hasRole } = useAuthStore();
   const canManageMaterials = hasRole('admin', 'super_admin', 'storekeeper');
-  const canEditPrice = hasRole('admin', 'super_admin');
+  const canEditPrice = canSetUnitCost(hasRole);
   const canSeePrice = canViewProductPrices(hasRole);
   const [showModal, setShowModal] = useState(false);
   const [search, setSearch] = useState('');
@@ -371,7 +371,7 @@ export default function Materials() {
             <input {...register('minStock')} type="number" min="0" placeholder="100" className="input" />
           </div>
           <div>
-            <label className="label">Бошланғич нарх {canEditPrice ? '' : '(фақат админ)'}</label>
+            <label className="label">Бошланғич нарх</label>
             {canSeePrice ? (
               canEditPrice ? (
                 <SumInput

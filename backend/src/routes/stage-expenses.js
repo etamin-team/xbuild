@@ -11,6 +11,7 @@ const { success, created, notFound, paginated, error } = require('../utils/respo
 const { checkFloorLimitByStage } = require('../utils/floorLimit');
 const costing = require('../services/costing');
 const { syncMaterialAggregate } = require('../utils/materialStock');
+const { canViewProductPrices, stripPricesForUser } = require('../utils/priceVisibility');
 const CATS_LIST = ['materials','labor','equipment','logistics','admin','other'];
 
 router.use(authenticate);
@@ -133,6 +134,8 @@ async function issueFromWarehouse({ tenantId, materialId, warehouseId, qty, stag
 
     return {
       movement, stockBefore, stockAfter,
+      avgUnitCost: consumption.avgUnitCost,
+      totalCost: consumption.totalCost,
       manufacturer: mat?.manufacturer || mat?.brand || '',
       supplierId:   lastPurchase?.supplierId || null,
       supplierName: lastPurchase?.supplierName || '',
@@ -335,7 +338,7 @@ router.get('/stock', async (req, res, next) => {
       lastPurchasePrice: s.lastPurchasePrice,
     }));
 
-    return success(res, result);
+    return success(res, stripPricesForUser(req.user, result, 'material'));
   } catch (err) { next(err); }
 });
 
@@ -401,10 +404,10 @@ router.post('/batch', authorize('admin', 'super_admin', 'foreman'), async (req, 
 
     const created = [];
     for (const item of items) {
-      const qty    = Number(item.qty)       || 1;
-      const price  = Number(item.unitPrice) || 0;
-      const amount = Number(item.amount)    || (qty * price);
-      if (!item.description?.trim() || amount <= 0) continue;
+      const qty = Number(item.qty) || 1;
+      let price = Number(item.unitPrice) || 0;
+      let amount = Number(item.amount) || (qty * price);
+      if (!item.description?.trim()) continue;
 
       let stockMovementId, stockBefore, stockAfter;
 
@@ -427,10 +430,16 @@ router.post('/batch', authorize('admin', 'super_admin', 'foreman'), async (req, 
           manufacturer    = result.manufacturer;
           supplierId      = result.supplierId;
           supplierName    = result.supplierName;
+          if (!canViewProductPrices(req.user) || !(price > 0)) {
+            price = Number(result.avgUnitCost) || 0;
+            amount = Number(result.totalCost) || (qty * price);
+          }
         } catch (e) {
           return error(res, e.message, 400);
         }
       }
+
+      if (!(amount > 0)) continue;
 
       const exp = await StageExpense.create({
         tenantId:        req.tenantId,
@@ -467,12 +476,9 @@ router.post('/', authorize('admin', 'super_admin', 'foreman'), async (req, res, 
     const { stageId, projectId, date, category, description, unit, qty, unitPrice, amount, notes, materialId, warehouseId } = req.body;
     if (!stageId) return error(res, 'stageId is required', 400);
 
-    const qtyN   = Number(qty)       || 1;
-    const priceN = Number(unitPrice) || 0;
-    const amtN   = Number(amount)    || (qtyN * priceN);
-
-    const limitMsg = await checkFloorLimit({ tenantId: req.tenantId, stageId, addAmount: amtN, user: req.user });
-    if (limitMsg) return error(res, limitMsg, 403);
+    const qtyN = Number(qty) || 1;
+    let priceN = Number(unitPrice) || 0;
+    let amtN = Number(amount) || (qtyN * priceN);
 
     let stockMovementId, stockBefore, stockAfter, manufacturer = '', supplierId, supplierName = '';
     if (category === 'materials' && materialId && warehouseId) {
@@ -487,10 +493,22 @@ router.post('/', authorize('admin', 'super_admin', 'foreman'), async (req, res, 
         manufacturer    = result.manufacturer;
         supplierId      = result.supplierId;
         supplierName    = result.supplierName;
+        // Foreman/usta (and empty form price): lock expense to FIFO warehouse cost.
+        if (!canViewProductPrices(req.user) || !(priceN > 0)) {
+          priceN = Number(result.avgUnitCost) || 0;
+          amtN = Number(result.totalCost) || (qtyN * priceN);
+        }
       } catch (e) {
         return error(res, e.message, 400);
       }
     }
+
+    if (!(amtN > 0)) {
+      return error(res, 'Сумма 0 дан катта бўлиши керак (нархни киритинг)', 400);
+    }
+
+    const limitMsg = await checkFloorLimit({ tenantId: req.tenantId, stageId, addAmount: amtN, user: req.user });
+    if (limitMsg) return error(res, limitMsg, 403);
 
     const expense = await StageExpense.create({
       tenantId: req.tenantId, stageId, projectId: projectId || undefined,

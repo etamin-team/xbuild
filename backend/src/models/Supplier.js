@@ -2,9 +2,9 @@ const mongoose = require('mongoose');
 
 const supplierMaterialSchema = new mongoose.Schema({
   materialId: { type: mongoose.Schema.Types.ObjectId, ref: 'Material', required: true },
-  /** Set by supplier_head — used as default unit cost on warehouse kirim */
+  /** Default unit cost on warehouse кирим (admin / storekeeper / supplier_head) */
   unitPrice: { type: Number, default: 0, min: 0 },
-  /** Set by supplier_head — synced to Material.minStock when saved */
+  /** Synced to Material.minStock when pricing is saved */
   minStock: { type: Number, default: 0, min: 0 },
 }, { _id: false });
 
@@ -18,7 +18,7 @@ const supplierSchema = new mongoose.Schema({
   inn: { type: String, trim: true },
   bankAccount: { type: String, trim: true },
   notes: { type: String },
-  /** Materials this supplier can deliver; omborchi assigns, supplier_head prices */
+  /** Materials this supplier can deliver; omborchi assigns + prices with admin/supplier_head */
   materials: { type: [supplierMaterialSchema], default: [] },
   isActive: { type: Boolean, default: true },
   createdBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },

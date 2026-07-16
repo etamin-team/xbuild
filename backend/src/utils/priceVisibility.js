@@ -24,6 +24,7 @@ const MATERIAL_PRICE_KEYS = [
 const SUPPLIER_DETAIL_PRICE_KEYS = [
   'unitPrice',
   'lastPurchasePrice',
+  'currentCost',
   'previousPrice',
   'priceChanged',
   'priceChangedAt',

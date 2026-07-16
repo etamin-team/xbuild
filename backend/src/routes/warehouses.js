@@ -100,7 +100,10 @@ router.get('/reference-data', checkPermission('warehouse', 'view'), async (req, 
   try {
     const warehouseFilter = await getAccessibleWarehouseFilter(req);
     const [materials, warehouses, projects, stages, users, suppliers] = await Promise.all([
-      Material.find({ tenantId: req.tenantId, isActive: true }).select('name sku unit category brand manufacturer minStock').sort({ name: 1 }).limit(300),
+      Material.find({ tenantId: req.tenantId, isActive: true })
+        .select('name sku unit category brand manufacturer minStock lastPurchasePrice currentCost')
+        .sort({ name: 1 })
+        .limit(300),
       Warehouse.find(warehouseFilter).select('name type').sort({ name: 1 }),
       Project.find({ tenantId: req.tenantId, isActive: true }).select('name').sort({ name: 1 }).limit(200),
       Stage.find({ tenantId: req.tenantId }).select('name projectId').sort({ name: 1 }).limit(300),
@@ -108,7 +111,14 @@ router.get('/reference-data', checkPermission('warehouse', 'view'), async (req, 
       Supplier.find({ tenantId: req.tenantId, isActive: true }).select('name phone materials.materialId').sort({ name: 1 }).limit(500),
     ]);
 
-    return success(res, { materials, warehouses, projects, stages, users, suppliers });
+    return success(res, {
+      materials: stripPricesForUser(req.user, materials, 'material'),
+      warehouses,
+      projects,
+      stages,
+      users,
+      suppliers,
+    });
   } catch (err) { next(err); }
 });
 
@@ -368,19 +378,31 @@ router.post('/:id/receipt', checkPermission('warehouse', 'edit'), async (req, re
     }
 
     // Only admin / super_admin / storekeeper / accountant may honor body unitCost.
-    // Foreman (and other roles) use supplier catalog / material last purchase price.
+    // Foreman (and other roles) use supplier catalog / material cost fallbacks.
     const honorBodyCost = canSetUnitCost(req.user);
     const costFromBody = honorBodyCost && unitCost !== '' && unitCost != null
       ? normalizeNumber(unitCost)
       : null;
+    const catalogCost = normalizeNumber(catalogRow.unitPrice || 0);
+    const materialCost = normalizeNumber(
+      material.currentCost || material.lastPurchasePrice || 0,
+    );
     const cost = costFromBody != null && costFromBody > 0
       ? costFromBody
-      : normalizeNumber(catalogRow.unitPrice || material.lastPurchasePrice || 0);
+      : (catalogCost > 0 ? catalogCost : materialCost);
     if (cost <= 0) {
-      return error(res, 'Бу материал учун нарх ҳали киритилмаган (таъминотчилар раҳбари)', 400);
+      if (honorBodyCost) {
+        return error(res, 'Нархни киритинг (0 дан катта бўлиши керак)', 400);
+      }
+      return error(
+        res,
+        'Бу материал учун нарх ҳали киритилмаган. Таъминотчилар раҳбари ёки админдан сўранг',
+        400,
+      );
     }
 
-    const resolvedMinStock = minStock == null || minStock === ''
+    const honorBodyMinStock = honorBodyCost;
+    const resolvedMinStock = !honorBodyMinStock || minStock == null || minStock === ''
       ? normalizeNumber(catalogRow.minStock ?? material.minStock ?? 0)
       : normalizeNumber(minStock);
     const resolvedBrand = brand || material.brand;

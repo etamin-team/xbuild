@@ -45,6 +45,10 @@ const purchaseItemSchema = z.object({
   if (!Number.isFinite(qty) || qty <= 0) {
     ctx.addIssue({ code: 'custom', message: 'Миқдор 0 дан катта бўлиши керак', path: ['quantity'] });
   }
+  const price = Number(item.unitPrice);
+  if (!Number.isFinite(price) || price <= 0) {
+    ctx.addIssue({ code: 'custom', message: 'Нархни киритинг (0 дан катта)', path: ['unitPrice'] });
+  }
 });
 
 const purchaseFormSchema = z.object({
@@ -136,6 +140,10 @@ export default function Purchases() {
       setValue(`items.${index}.sku`, mat.sku || '');
       setValue(`items.${index}.unit`, mat.unit || '');
       setValue(`items.${index}.category`, mat.category || '');
+      const prefill = Number(mat.lastPurchasePrice || mat.currentCost || 0);
+      if (prefill > 0) {
+        setValue(`items.${index}.unitPrice`, prefill);
+      }
     }
   };
 
@@ -454,13 +462,14 @@ export default function Purchases() {
                         {itemErrors?.unit && <p className="form-error text-xs mt-1">{itemErrors.unit.message}</p>}
                       </div>
                       <div>
-                        <label className="label text-xs">Нарх</label>
+                        <label className="label text-xs">Нарх *</label>
                         <SumInput
                           value={watch(`items.${index}.unitPrice`) ?? ''}
-                          onChange={(raw) => setValue(`items.${index}.unitPrice`, raw === '' ? '' : raw)}
+                          onChange={(raw) => setValue(`items.${index}.unitPrice`, raw === '' ? '' : raw, { shouldValidate: true })}
                           placeholder="0"
-                          className="input text-sm"
+                          className={`input text-sm ${itemErrors?.unitPrice ? 'border-red-400' : ''}`}
                         />
+                        {itemErrors?.unitPrice && <p className="form-error text-xs mt-1">{itemErrors.unitPrice.message}</p>}
                       </div>
                       <div className="flex items-end gap-2">
                         <div className="flex-1">

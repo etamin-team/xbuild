@@ -15,8 +15,8 @@ router.use(authenticate);
 const SUPPLIER_MANAGE_ROLES = ['admin', 'super_admin', 'supplier_head'];
 /** Omborchi may assign which materials a supplier delivers. */
 const SUPPLIER_MATERIALS_ROLES = ['admin', 'super_admin', 'supplier_head', 'storekeeper'];
-/** Price + min stock: supplier head (and admin). */
-const SUPPLIER_PRICING_ROLES = ['admin', 'super_admin', 'supplier_head'];
+/** Price + min stock for кирим defaults — not only supplier_head (tenants often lack that role). */
+const SUPPLIER_PRICING_ROLES = ['admin', 'super_admin', 'supplier_head', 'storekeeper'];
 
 function requireRoles(roles, message) {
   return (req, res, next) => {
@@ -41,7 +41,7 @@ async function populateSupplierMaterials(supplier) {
     tenantId: obj.tenantId,
     isActive: true,
   })
-    .select('name sku unit brand manufacturer minStock lastPurchasePrice category priceHistory')
+    .select('name sku unit brand manufacturer minStock lastPurchasePrice currentCost category priceHistory')
     .lean();
   const byId = new Map(mats.map((m) => [String(m._id), m]));
   obj.materialsDetailed = (obj.materials || [])
@@ -69,6 +69,7 @@ async function populateSupplierMaterials(supplier) {
         unitPrice,
         minStock: row.minStock ?? mat.minStock ?? 0,
         lastPurchasePrice: mat.lastPurchasePrice ?? 0,
+        currentCost: mat.currentCost ?? 0,
         previousPrice,
         priceChanged: Boolean(priceChanged),
         priceChangedAt: priceChanged ? (lastEntry?.date || null) : null,
@@ -191,11 +192,11 @@ router.put(
 /**
  * PUT /api/v1/suppliers/:id/materials/:materialId/pricing
  * Body: { unitPrice, minStock }
- * Supplier head sets prixod defaults; persists on Material too.
+ * Admin / storekeeper / supplier_head set кирим defaults; persists on Material too.
  */
 router.put(
   '/:id/materials/:materialId/pricing',
-  requireRoles(SUPPLIER_PRICING_ROLES, 'Нарх ва мин. қолдиқни фақат таъминотчилар раҳбари кирита олади'),
+  requireRoles(SUPPLIER_PRICING_ROLES, 'Нарх ва мин. қолдиқни киритиш учун рухсат йўқ'),
   async (req, res, next) => {
     try {
       const { materialId } = req.params;

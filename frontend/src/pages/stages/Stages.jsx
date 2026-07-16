@@ -20,6 +20,7 @@ import { SumInput } from '../../components/common/SumInput';
 import { useAuthStore }   from '../../store/authStore';
 import { useNotify }      from '../../hooks/useNotify';
 import { useConfirm }     from '../../hooks/useConfirm';
+import { canViewProductPrices } from '../../utils/priceVisibility';
 
 const STAGE_TYPE_OPTIONS = [
   'site_preparation','foundation','frame','walls',
@@ -85,7 +86,7 @@ function stageToForm(stage) {
   };
 }
 
-function ExpenseForm({ stageId, projectId, initial, onSave, onCancel, loading, stockItems, stockLoading }) {
+function ExpenseForm({ stageId, projectId, initial, onSave, onCancel, loading, stockItems, stockLoading, canSeePrice = true }) {
   const [form, setForm] = useState(initial || EMPTY_EXP_FORM);
 
   const isMaterials = form.category === 'materials';
@@ -93,6 +94,7 @@ function ExpenseForm({ stageId, projectId, initial, onSave, onCancel, loading, s
   const selStock = matStock.find(s => s.materialId === form.materialId && s.warehouseId === form.warehouseId);
   const qty = parseFloat(form.qty) || 0;
   const lowStock = selStock && qty > selStock.currentStock;
+  const hideMaterialPrice = isMaterials && !canSeePrice;
 
   const set = (k, v) => {
     setForm((prev) => {
@@ -117,11 +119,16 @@ function ExpenseForm({ stageId, projectId, initial, onSave, onCancel, loading, s
       const next = { ...prev, materialId: isNone ? '' : mid, warehouseId: isNone ? '' : wid };
       if (item) {
         next.unit      = item.unit || '';
-        next.unitPrice = String(item.lastPurchasePrice || item.currentCost || '');
         next.description = item.name;
-        const q = parseFloat(prev.qty) || 0;
-        const p = parseFloat(next.unitPrice) || 0;
-        if (q > 0 && p > 0) next.amount = String(+(q * p).toFixed(0));
+        if (canSeePrice) {
+          next.unitPrice = String(item.lastPurchasePrice || item.currentCost || '');
+          const q = parseFloat(prev.qty) || 0;
+          const p = parseFloat(next.unitPrice) || 0;
+          if (q > 0 && p > 0) next.amount = String(+(q * p).toFixed(0));
+        } else {
+          next.unitPrice = '';
+          next.amount = '';
+        }
       }
       return next;
     });
@@ -129,10 +136,24 @@ function ExpenseForm({ stageId, projectId, initial, onSave, onCancel, loading, s
 
   const handleSave = () => {
     if (!form.description.trim()) return;
-    const amount = parseFloat(form.amount) || (parseFloat(form.qty || 1) * parseFloat(form.unitPrice || 0));
-    if (!amount || amount <= 0) return;
     const qtyNum = parseFloat(form.qty) || 1;
     if (qtyNum <= 0) return;
+
+    // Foreman/usta material issues: server fills FIFO cost; do not require price in form.
+    if (hideMaterialPrice && form.materialId && form.warehouseId) {
+      onSave({
+        stageId, projectId, ...form,
+        qty: qtyNum,
+        unitPrice: 0,
+        amount: 0,
+        materialId: form.materialId,
+        warehouseId: form.warehouseId,
+      });
+      return;
+    }
+
+    const amount = parseFloat(form.amount) || (qtyNum * (parseFloat(form.unitPrice) || 0));
+    if (!amount || amount <= 0) return;
     onSave({
       stageId, projectId, ...form,
       qty: qtyNum,
@@ -224,26 +245,34 @@ function ExpenseForm({ stageId, projectId, initial, onSave, onCancel, loading, s
             placeholder="м², кг, та..."
             className="w-full text-xs border border-slate-200 rounded-lg px-2.5 py-1.5 focus:outline-none focus:ring-2 focus:ring-blue-300 bg-white" />
         </div>
-        <div>
-          <label className="text-[10px] font-semibold text-slate-500 uppercase tracking-wide block mb-1">Бирлик нарх</label>
-          <SumInput
-            value={form.unitPrice}
-            onChange={(raw) => set('unitPrice', raw === '' ? '' : String(raw))}
-            placeholder="0"
-            className="w-full text-xs border border-slate-200 rounded-lg px-2.5 py-1.5 focus:outline-none focus:ring-2 focus:ring-blue-300 bg-white"
-          />
-        </div>
+        {!hideMaterialPrice && (
+          <div>
+            <label className="text-[10px] font-semibold text-slate-500 uppercase tracking-wide block mb-1">Бирлик нарх</label>
+            <SumInput
+              value={form.unitPrice}
+              onChange={(raw) => set('unitPrice', raw === '' ? '' : String(raw))}
+              placeholder="0"
+              className="w-full text-xs border border-slate-200 rounded-lg px-2.5 py-1.5 focus:outline-none focus:ring-2 focus:ring-blue-300 bg-white"
+            />
+          </div>
+        )}
       </div>
 
-      <div>
-        <label className="text-[10px] font-semibold text-slate-500 uppercase tracking-wide block mb-1">Жами сумма *</label>
-        <SumInput
-          value={form.amount}
-          onChange={(raw) => set('amount', raw === '' ? '' : String(raw))}
-          placeholder="Авто-ҳисоб ёки қўлда"
-          className="w-full text-xs border border-slate-200 rounded-lg px-2.5 py-1.5 focus:outline-none focus:ring-2 focus:ring-blue-300 bg-white font-semibold"
-        />
-      </div>
+      {!hideMaterialPrice ? (
+        <div>
+          <label className="text-[10px] font-semibold text-slate-500 uppercase tracking-wide block mb-1">Жами сумма *</label>
+          <SumInput
+            value={form.amount}
+            onChange={(raw) => set('amount', raw === '' ? '' : String(raw))}
+            placeholder="Авто-ҳисоб ёки қўлда"
+            className="w-full text-xs border border-slate-200 rounded-lg px-2.5 py-1.5 focus:outline-none focus:ring-2 focus:ring-blue-300 bg-white font-semibold"
+          />
+        </div>
+      ) : (
+        <p className="text-[11px] text-slate-400">
+          Материал нархи омбор қолдиғидан автоматик ҳисобланади.
+        </p>
+      )}
 
       <div>
         <label className="text-[10px] font-semibold text-slate-500 uppercase tracking-wide block mb-1">Изоҳ</label>
@@ -255,7 +284,13 @@ function ExpenseForm({ stageId, projectId, initial, onSave, onCancel, loading, s
       <div className="flex gap-2 pt-1">
         <button
           onClick={handleSave}
-          disabled={loading || !form.description.trim() || !parseFloat(form.amount) || lowStock || !(parseFloat(form.qty) > 0)}
+          disabled={
+            loading
+            || !form.description.trim()
+            || lowStock
+            || !(parseFloat(form.qty) > 0)
+            || (!hideMaterialPrice && !parseFloat(form.amount))
+          }
           className="flex-1 flex items-center justify-center gap-1.5 text-xs font-semibold bg-blue-600 text-white rounded-lg py-2 hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed transition-colors">
           {loading ? <Loader2 size={12} className="animate-spin" /> : <CircleCheck size={12} />}
           {isMaterials && form.materialId ? 'Сақлаш + Склад харажати' : 'Сақлаш'}
@@ -276,6 +311,7 @@ function StageDetailPanel({ stageId, onClose, onEdit, canEdit }) {
   const confirm = useConfirm();
   const user    = useAuthStore((s) => s.user);
   const canExpense = ['admin', 'super_admin', 'foreman'].includes(user?.role);
+  const canSeePrice = canViewProductPrices(user?.role);
 
   const [activeTab,      setActiveTab]      = useState('overview');
   const [showAddForm,    setShowAddForm]     = useState(false);
@@ -706,6 +742,7 @@ function StageDetailPanel({ stageId, onClose, onEdit, canEdit }) {
                     projectId={stage?.projectId?._id || stage?.projectId}
                     stockItems={stockItems}
                     stockLoading={stockLoading}
+                    canSeePrice={canSeePrice}
                     initial={editingExpense ? {
                       date: editingExpense.date?.slice(0, 10) || EMPTY_EXP_FORM.date,
                       category: editingExpense.category,
@@ -713,8 +750,8 @@ function StageDetailPanel({ stageId, onClose, onEdit, canEdit }) {
                       materialId: '', warehouseId: '',
                       qty: String(editingExpense.qty || ''),
                       unit: editingExpense.unit || '',
-                      unitPrice: String(editingExpense.unitPrice || ''),
-                      amount: String(editingExpense.amount || ''),
+                      unitPrice: canSeePrice ? String(editingExpense.unitPrice || '') : '',
+                      amount: canSeePrice ? String(editingExpense.amount || '') : '',
                       notes: editingExpense.notes || '',
                     } : null}
                     loading={addExpMut.isPending || updExpMut.isPending}
@@ -780,11 +817,11 @@ function StageDetailPanel({ stageId, onClose, onEdit, canEdit }) {
                                       {exp.description}
                                     </span>
                                   </div>
-                                  {(exp.qty > 0 || exp.unitPrice > 0) && (
+                                  {(exp.qty > 0 || (canSeePrice && exp.unitPrice > 0)) && (
                                     <p className="text-[10px] text-slate-400">
                                       {exp.qty > 0 ? `${exp.qty}` : ''}
                                       {exp.unit ? ` ${exp.unit}` : ''}
-                                      {exp.unitPrice > 0 ? ` × ${formatCurrency(exp.unitPrice)}` : ''}
+                                      {canSeePrice && exp.unitPrice > 0 ? ` × ${formatCurrency(exp.unitPrice)}` : ''}
                                     </p>
                                   )}
                                   {exp.notes && (
@@ -797,7 +834,9 @@ function StageDetailPanel({ stageId, onClose, onEdit, canEdit }) {
                                   )}
                                 </div>
                                 <div className="text-right shrink-0">
-                                  <p className="text-sm font-bold text-slate-800">{formatCurrency(exp.amount)}</p>
+                                  <p className="text-sm font-bold text-slate-800">
+                                    {canSeePrice ? formatCurrency(exp.amount) : (exp.qty > 0 ? `${exp.qty}${exp.unit ? ` ${exp.unit}` : ''}` : '—')}
+                                  </p>
                                   {canExpense && (
                                     <div className="flex items-center gap-1 justify-end mt-1">
                                       <button

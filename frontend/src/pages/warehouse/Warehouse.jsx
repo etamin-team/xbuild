@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useForm } from 'react-hook-form';
 import {
@@ -16,7 +17,7 @@ import { formatCurrency, formatDateTime, formatNumber } from '../../utils/format
 import { useNotify } from '../../hooks/useNotify';
 import { useAuthStore } from '../../store/authStore';
 import { SumInput } from '../../components/common/SumInput';
-import { canViewProductPrices } from '../../utils/priceVisibility';
+import { canSetUnitCost, canViewProductPrices } from '../../utils/priceVisibility';
 
 const OPERATION_LABELS = {
   receipt: 'Кирим',
@@ -57,6 +58,8 @@ export default function Warehouse() {
   const canEdit = hasRole('admin', 'super_admin', 'storekeeper', 'foreman');
   const canCreateWarehouse = hasRole('admin', 'super_admin', 'storekeeper', 'foreman');
   const canSeePrice = canViewProductPrices(hasRole);
+  const canSetPrice = canSetUnitCost(hasRole);
+  const [receiptPriceHighlight, setReceiptPriceHighlight] = useState(false);
 
   const [selectedWarehouse, setSelectedWarehouse] = useState(null);
   const [showWarehouseModal, setShowWarehouseModal] = useState(false);
@@ -245,7 +248,29 @@ export default function Warehouse() {
     if (operationType !== 'receipt' || !selectedReceiptMaterial) return;
     operationForm.setValue('manufacturer', selectedReceiptMaterial.manufacturer || '');
     operationForm.setValue('brand', selectedReceiptMaterial.brand || '');
-  }, [operationForm, operationType, selectedReceiptMaterial]);
+
+    if (!canSetPrice) return;
+
+    const catalogPrice = Number(selectedReceiptMaterial.unitPrice) || 0;
+    const fallbackPrice = Number(
+      selectedReceiptMaterial.lastPurchasePrice
+      || selectedReceiptMaterial.currentCost
+      || 0,
+    );
+    const prefill = catalogPrice > 0 ? catalogPrice : fallbackPrice;
+    const minStockPrefill = selectedReceiptMaterial.minStock ?? '';
+    operationForm.setValue('unitCost', prefill > 0 ? prefill : '');
+    operationForm.setValue('minStock', minStockPrefill === '' || minStockPrefill == null ? '' : minStockPrefill);
+
+    if (!(prefill > 0)) {
+      setReceiptPriceHighlight(true);
+      requestAnimationFrame(() => {
+        document.getElementById('receipt-unit-cost')?.focus();
+      });
+    } else {
+      setReceiptPriceHighlight(false);
+    }
+  }, [operationForm, operationType, selectedReceiptMaterial, canSetPrice]);
 
   useEffect(() => {
     if (operationType !== 'receipt') return;
@@ -256,6 +281,9 @@ export default function Warehouse() {
       operationForm.setValue('materialId', '');
       operationForm.setValue('manufacturer', '');
       operationForm.setValue('brand', '');
+      operationForm.setValue('unitCost', '');
+      operationForm.setValue('minStock', '');
+      setReceiptPriceHighlight(false);
     }
   }, [operationForm, operationType, supplierMaterials]);
 
@@ -346,6 +374,7 @@ export default function Warehouse() {
 
   const openOperation = (type) => {
     setOperationType(type);
+    setReceiptPriceHighlight(false);
     operationForm.reset({
       materialId: '',
       quantity: '',
@@ -387,17 +416,36 @@ export default function Warehouse() {
     };
 
     if (operationType === 'receipt') {
-      // Price + min stock come from supplier catalog / material (set by supplier_head).
-      delete payload.unitCost;
-      delete payload.minStock;
       delete payload.stageId;
       if (!payload.supplierId) {
         notify.error('Етказиб берувчини танланг');
         return;
       }
-    } else {
+      if (canSetPrice) {
+        const cost = values.unitCost === '' || values.unitCost == null
+          ? NaN
+          : Number(values.unitCost);
+        if (!Number.isFinite(cost) || cost <= 0) {
+          notify.error('Нархни киритинг (0 дан катта бўлиши керак)');
+          setReceiptPriceHighlight(true);
+          document.getElementById('receipt-unit-cost')?.focus();
+          return;
+        }
+        payload.unitCost = cost;
+        payload.minStock = values.minStock === '' || values.minStock == null
+          ? undefined
+          : Number(values.minStock);
+      } else {
+        // Foreman / others: catalog or material cost resolved on server.
+        delete payload.unitCost;
+        delete payload.minStock;
+      }
+    } else if (canSetPrice) {
       payload.unitCost = values.unitCost === '' ? undefined : Number(values.unitCost);
       payload.minStock = values.minStock === '' ? undefined : Number(values.minStock);
+    } else {
+      delete payload.unitCost;
+      delete payload.minStock;
     }
 
     if (operationType === 'adjust') {
@@ -723,6 +771,9 @@ export default function Warehouse() {
                   operationForm.setValue('materialId', '');
                   operationForm.setValue('manufacturer', '');
                   operationForm.setValue('brand', '');
+                  operationForm.setValue('unitCost', '');
+                  operationForm.setValue('minStock', '');
+                  setReceiptPriceHighlight(false);
                 }}
                 options={referenceData?.suppliers || []}
                 optionLabel={(s) => s.name}
@@ -798,7 +849,7 @@ export default function Warehouse() {
             )}
           </div>
 
-          {operationType === 'adjust' && (
+          {operationType === 'adjust' && canSetPrice && (
             <div>
               <label className="label">Бирлик нархи</label>
               <SumInput
@@ -810,13 +861,62 @@ export default function Warehouse() {
             </div>
           )}
 
-          {operationType === 'receipt' && selectedReceiptMaterial && (
+          {operationType === 'receipt' && selectedReceiptMaterial && canSetPrice && (
+            <>
+              <div>
+                <label className="label">Нарх (сўм) *</label>
+                <SumInput
+                  id="receipt-unit-cost"
+                  value={operationForm.watch('unitCost') ?? ''}
+                  onChange={(raw) => {
+                    operationForm.setValue('unitCost', raw === '' ? '' : raw);
+                    if (raw !== '' && Number(raw) > 0) setReceiptPriceHighlight(false);
+                  }}
+                  placeholder="Нархни киритинг"
+                  className={`input ${receiptPriceHighlight ? 'border-amber-400 ring-2 ring-amber-200' : ''}`}
+                />
+                {receiptPriceHighlight && (
+                  <p className="form-error mt-1">
+                    Нарх каталогда йўқ — қўлда киритинг ёки{' '}
+                    <Link to="/suppliers" className="underline underline-offset-2">
+                      Таъминотчилар → нарх қўйинг
+                    </Link>
+                  </p>
+                )}
+                {canSeePrice && selectedReceiptMaterial.priceChanged && selectedReceiptMaterial.previousPrice != null && (
+                  <p className="text-xs text-amber-800 font-semibold mt-1">
+                    Нарх ўзгарди: {formatCurrency(selectedReceiptMaterial.previousPrice)}
+                    {' → '}
+                    {formatCurrency(selectedReceiptMaterial.unitPrice || selectedReceiptMaterial.lastPurchasePrice || 0)}
+                  </p>
+                )}
+              </div>
+              <div>
+                <label className="label">Мин. қолдиқ</label>
+                <input
+                  {...operationForm.register('minStock', { valueAsNumber: true, min: { value: 0, message: 'Мин. қолдиқ манфий бўлмасин' } })}
+                  type="number"
+                  min="0"
+                  className={`input ${operationErrors.minStock ? 'border-red-400' : ''}`}
+                  placeholder="0"
+                />
+                {operationErrors.minStock && <p className="form-error">{operationErrors.minStock.message}</p>}
+              </div>
+            </>
+          )}
+
+          {operationType === 'receipt' && selectedReceiptMaterial && !canSetPrice && (
             <div className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-600 space-y-1 md:col-span-2">
               {canSeePrice && (
                 <p>
                   <span className="text-slate-400">Нарх:</span>{' '}
-                  <span className="font-semibold text-slate-800">
-                    {formatCurrency(selectedReceiptMaterial.unitPrice || selectedReceiptMaterial.lastPurchasePrice || 0)}
+                  <span className={`font-semibold ${
+                    !(Number(selectedReceiptMaterial.unitPrice || selectedReceiptMaterial.lastPurchasePrice || selectedReceiptMaterial.currentCost) > 0)
+                      ? 'text-amber-700'
+                      : 'text-slate-800'
+                  }`}
+                  >
+                    {formatCurrency(selectedReceiptMaterial.unitPrice || selectedReceiptMaterial.lastPurchasePrice || selectedReceiptMaterial.currentCost || 0)}
                   </span>
                 </p>
               )}
@@ -833,8 +933,17 @@ export default function Warehouse() {
                   {formatNumber(selectedReceiptMaterial.minStock ?? 0)}
                 </span>
               </p>
-              {canSeePrice && (
-                <p className="text-[11px] text-slate-400">Нарх ва мин. қолдиқ таъминотчилар раҳбари томонидан киритилади.</p>
+              {canSeePrice && !(Number(selectedReceiptMaterial.unitPrice || selectedReceiptMaterial.lastPurchasePrice || selectedReceiptMaterial.currentCost) > 0) ? (
+                <p className="text-[11px] text-amber-800 font-medium">
+                  Каталог нархи йўқ.{' '}
+                  <Link to="/suppliers" className="underline underline-offset-2 hover:text-amber-950">
+                    Таъминотчилар → нарх қўйинг
+                  </Link>
+                </p>
+              ) : (
+                <p className="text-[11px] text-slate-400">
+                  Нарх Таъминотчилар каталогидан олинади (админ / омборчи / таъминотчилар раҳбари).
+                </p>
               )}
             </div>
           )}
