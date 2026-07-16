@@ -1,10 +1,10 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import toast from 'react-hot-toast';
-import { Plus, Package, AlertTriangle, Pencil, QrCode, Printer } from 'lucide-react';
+import { Plus, Package, AlertTriangle, Pencil, QrCode, Printer, ArrowDownWideNarrow, ArrowUpNarrowWide } from 'lucide-react';
 import api from '../../api';
 import { PageWrapper } from '../../components/layout/PageWrapper';
 import { Button } from '../../components/common/Button';
@@ -90,6 +90,8 @@ export default function Materials() {
   const [editingMaterial, setEditingMaterial] = useState(null);
   const [selected, setSelected] = useState(() => new Set());
   const [lowOnly, setLowOnly] = useState(false);
+  /** null = default API order; 'desc' = қолдиқ катта → кичик; 'asc' = кичик → катта */
+  const [stockSort, setStockSort] = useState(null);
   const { printLabels, labelPrinterNode } = useLabelPrint();
   const baseHeaders = ['Материал', 'SKU', 'Категория', 'Ўлчов', 'Ишлаб чиқарувчи', 'Марка', 'Жойлашув', 'Қолдиқ', 'Мин. захира'];
   const priceHeaders = canSeePrice ? ['Нарх', 'Жами'] : [];
@@ -175,7 +177,23 @@ export default function Materials() {
 
   const rows = data || [];
   const lowCount = rows.filter(isLowStock).length;
-  const visibleRows = lowOnly ? rows.filter(isLowStock) : rows;
+  const visibleRows = useMemo(() => {
+    let list = lowOnly ? rows.filter(isLowStock) : [...rows];
+    if (stockSort === 'desc') {
+      list = [...list].sort((a, b) => (Number(b.currentStock) || 0) - (Number(a.currentStock) || 0));
+    } else if (stockSort === 'asc') {
+      list = [...list].sort((a, b) => (Number(a.currentStock) || 0) - (Number(b.currentStock) || 0));
+    }
+    return list;
+  }, [rows, lowOnly, stockSort]);
+
+  const cycleStockSort = () => {
+    setStockSort((prev) => {
+      if (prev === null) return 'desc';
+      if (prev === 'desc') return 'asc';
+      return null;
+    });
+  };
   const toggleOne = (id) => setSelected((prev) => {
     const next = new Set(prev);
     if (next.has(id)) next.delete(id); else next.add(id);
@@ -207,6 +225,21 @@ export default function Materials() {
         >
           <AlertTriangle size={14} />
           Кам қолдиқ{lowCount > 0 ? ` (${lowCount})` : ''}
+        </button>
+        <button
+          type="button"
+          onClick={cycleStockSort}
+          title="Қолдиқ бўйича саралаш"
+          className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-sm font-medium border transition-colors ${
+            stockSort
+              ? 'bg-blue-50 border-blue-300 text-blue-700'
+              : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50'
+          }`}
+        >
+          {stockSort === 'asc' ? <ArrowUpNarrowWide size={14} /> : <ArrowDownWideNarrow size={14} />}
+          {stockSort === 'desc' && 'Қолдиқ: катта → кичик'}
+          {stockSort === 'asc' && 'Қолдиқ: кичик → катта'}
+          {stockSort === null && 'Қолдиқ бўйича'}
         </button>
         {canManageMaterials && selected.size > 0 && (
           <Button variant="secondary" size="sm" icon={<Printer size={14} />} onClick={printSelected}>
@@ -240,7 +273,23 @@ export default function Materials() {
                   </th>
                 )}
                 {tableHeaders.map((label) => (
-                  <th key={label}>{label}</th>
+                  <th key={label}>
+                    {label === 'Қолдиқ' ? (
+                      <button
+                        type="button"
+                        onClick={cycleStockSort}
+                        className="inline-flex items-center gap-1 font-semibold uppercase tracking-wide hover:text-blue-700"
+                        title="Қолдиқ бўйича саралаш"
+                      >
+                        Қолдиқ
+                        {stockSort === 'desc' && <ArrowDownWideNarrow size={13} className="text-blue-600" />}
+                        {stockSort === 'asc' && <ArrowUpNarrowWide size={13} className="text-blue-600" />}
+                        {stockSort === null && <ArrowDownWideNarrow size={13} className="opacity-30" />}
+                      </button>
+                    ) : (
+                      label
+                    )}
+                  </th>
                 ))}
               </tr>
             </thead>
