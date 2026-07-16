@@ -3,12 +3,13 @@ import { useQuery } from '@tanstack/react-query';
 import * as XLSX from 'xlsx';
 import {
   History, Package, Wrench, Search, Filter, Building2, User, Calendar,
-  CheckCircle2, XCircle, ArrowRight, Inbox, Undo2, Clock, Download, FileSpreadsheet, X,
+  CheckCircle2, XCircle, ArrowRight, Inbox, Undo2, Clock, Download, FileSpreadsheet, X, ReceiptText,
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import api from '../../api';
 import { PageWrapper } from '../../components/layout/PageWrapper';
 import { Modal } from '../../components/common/Modal';
+import { IssueReceiptModal } from '../../components/common/IssueReceiptModal';
 import { Button } from '../../components/common/Button';
 import { PageSkeleton } from '../../components/common/Skeleton';
 import { EmptyState } from '../../components/common/EmptyState';
@@ -35,6 +36,7 @@ export default function CustodyOperationsPage() {
   const [search, setSearch]               = useState('');
   const [page, setPage]                   = useState(1);
   const [showExport, setShowExport]       = useState(false);
+  const [receiptRecord, setReceiptRecord] = useState(null);
 
   // Debounce the search box so we don't fire a request per keystroke.
   const [debouncedSearch, setDebouncedSearch] = useState('');
@@ -195,6 +197,7 @@ export default function CustodyOperationsPage() {
                   <th className="px-4 py-3">Ҳолат</th>
                   <th className="px-4 py-3">Блок</th>
                   <th className="px-4 py-3">Изоҳ</th>
+                  <th className="px-4 py-3"><span className="sr-only">Квитанция</span></th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
@@ -283,6 +286,17 @@ export default function CustodyOperationsPage() {
                       <td className="px-4 py-3 text-xs text-slate-500 max-w-50 truncate" title={r.notes}>
                         {r.notes || '—'}
                       </td>
+                      <td className="px-4 py-3 text-right">
+                        <button
+                          type="button"
+                          onClick={() => setReceiptRecord(r)}
+                          className="inline-flex items-center gap-1.5 rounded-lg px-2 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-100 hover:text-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+                          aria-label="Квитанцияни очиш"
+                        >
+                          <ReceiptText size={14} />
+                          <span className="hidden lg:inline">Квитанция</span>
+                        </button>
+                      </td>
                     </tr>
                   );
                 })}
@@ -319,6 +333,12 @@ export default function CustodyOperationsPage() {
       <ExportCustodyModal
         isOpen={showExport}
         onClose={() => setShowExport(false)}
+      />
+      <IssueReceiptModal
+        isOpen={Boolean(receiptRecord)}
+        onClose={() => setReceiptRecord(null)}
+        batchCode={receiptRecord?.batchCode}
+        record={receiptRecord}
       />
     </PageWrapper>
   );

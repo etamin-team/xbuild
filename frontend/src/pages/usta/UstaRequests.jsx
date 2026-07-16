@@ -4,13 +4,14 @@ import { Link } from 'react-router-dom';
 import DatePicker from 'react-datepicker';
 import 'react-datepicker/dist/react-datepicker.css';
 import {
-  ClipboardList, Plus, Package, Inbox, X, Send, Ban, CalendarClock,
+  ClipboardList, Plus, Package, Inbox, X, Send, Ban, CalendarClock, ReceiptText,
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import api from '../../api';
 import { PageWrapper } from '../../components/layout/PageWrapper';
 import { Button } from '../../components/common/Button';
 import { Modal } from '../../components/common/Modal';
+import { IssueReceiptModal } from '../../components/common/IssueReceiptModal';
 import { Combobox } from '../../components/common/Combobox';
 import { PageSkeleton } from '../../components/common/Skeleton';
 import { EmptyState } from '../../components/common/EmptyState';
@@ -49,6 +50,7 @@ export default function UstaRequests() {
   const [lines, setLines] = useState([]); // { materialId, name, unit, quantity }
   const [pickMaterialId, setPickMaterialId] = useState('');
   const [pickQty, setPickQty] = useState('');
+  const [receiptRequest, setReceiptRequest] = useState(null);
 
   const { data: requests = [], isLoading } = useQuery({
     queryKey: ['material-requests-mine'],
@@ -221,23 +223,42 @@ export default function UstaRequests() {
                       <p className="text-xs text-emerald-700 mt-2">Партия: {r.custodyBatchCode}</p>
                     )}
                   </div>
-                  {r.status === 'pending' && (
-                    <Button
-                      size="sm"
-                      variant="secondary"
-                      icon={<Ban size={14} />}
-                      loading={cancelMut.isPending}
-                      onClick={() => cancelMut.mutate(r._id)}
-                    >
-                      Бекор
-                    </Button>
-                  )}
+                  <div className="flex gap-2 shrink-0">
+                    {r.status === 'fulfilled' && r.custodyBatchCode && (
+                      <Button
+                        size="sm"
+                        variant="secondary"
+                        icon={<ReceiptText size={14} />}
+                        onClick={() => setReceiptRequest(r)}
+                      >
+                        Квитанция
+                      </Button>
+                    )}
+                    {r.status === 'pending' && (
+                      <Button
+                        size="sm"
+                        variant="secondary"
+                        icon={<Ban size={14} />}
+                        loading={cancelMut.isPending}
+                        onClick={() => cancelMut.mutate(r._id)}
+                      >
+                        Бекор
+                      </Button>
+                    )}
+                  </div>
                 </div>
               </div>
             );
           })}
         </div>
       )}
+
+      <IssueReceiptModal
+        isOpen={Boolean(receiptRequest)}
+        onClose={() => setReceiptRequest(null)}
+        batchCode={receiptRequest?.custodyBatchCode}
+        record={receiptRequest}
+      />
 
       <Modal
         isOpen={showCreate}

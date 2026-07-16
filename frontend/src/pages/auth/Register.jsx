@@ -5,6 +5,7 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import {
   AlertCircle,
+  Building2,
   Loader2,
   LockKeyhole,
   Mail,
