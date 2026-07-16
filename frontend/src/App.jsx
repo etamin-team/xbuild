@@ -291,7 +291,7 @@ export default function App() {
         <Route path="usta/transfer" element={<UstaTransfer />} />
 
         <Route path="ombor" element={<CustodyActions />} />
-        <Route path="ombor/requests" element={<OmborRequests />} />
+        <Route path="requests" element={<OmborRequests />} />
         <Route path="ombor/equipment" element={<OmborEquipment />} />
         <Route path="custody" element={<CustodyOperations />} />
         <Route path="custody/batch/:code" element={<CustodyBatch />} />

@@ -1,8 +1,10 @@
 import { useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
+import DatePicker from 'react-datepicker';
+import 'react-datepicker/dist/react-datepicker.css';
 import {
-  ClipboardList, Plus, Package, Inbox, X, Send, Ban,
+  ClipboardList, Plus, Package, Inbox, X, Send, Ban, CalendarClock,
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import api from '../../api';
@@ -41,6 +43,7 @@ export default function UstaRequests() {
   const [showCreate, setShowCreate] = useState(false);
   const [blockId, setBlockId] = useState('');
   const [floor, setFloor] = useState('');
+  const [requestedFor, setRequestedFor] = useState(null);
   const [notes, setNotes] = useState('');
   const [lines, setLines] = useState([]); // { materialId, name, unit, quantity }
   const [pickMaterialId, setPickMaterialId] = useState('');
@@ -86,6 +89,7 @@ export default function UstaRequests() {
       setLines([]);
       setNotes('');
       setFloor('');
+      setRequestedFor(null);
       setPickMaterialId('');
       setPickQty('');
     },
@@ -132,6 +136,7 @@ export default function UstaRequests() {
     createMut.mutate({
       blockId,
       floor: Number(floor),
+      requestedFor: requestedFor?.toISOString() || undefined,
       notes,
       items: lines.map((l) => ({ materialId: l.materialId, quantity: l.quantity })),
     });
@@ -192,6 +197,11 @@ export default function UstaRequests() {
                         </li>
                       ))}
                     </ul>
+                    {r.requestedFor && (
+                      <p className="text-xs text-violet-700 mt-2 inline-flex items-center gap-1">
+                        <CalendarClock size={13} /> Керакли вақт: {formatDateTime(r.requestedFor)}
+                      </p>
+                    )}
                     {r.rejectReason && (
                       <p className="text-xs text-rose-600 mt-2">Сабаб: {r.rejectReason}</p>
                     )}
@@ -293,6 +303,25 @@ export default function UstaRequests() {
                 ))}
               </ul>
             )}
+          </div>
+
+          <div>
+            <label className="label">Керакли сана ва вақт</label>
+            <DatePicker
+              selected={requestedFor}
+              onChange={setRequestedFor}
+              showTimeSelect
+              timeFormat="HH:mm"
+              timeIntervals={15}
+              timeCaption="Вақт"
+              dateFormat="dd.MM.yyyy HH:mm"
+              minDate={new Date()}
+              placeholderText="Сана ва вақтни танланг"
+              isClearable
+              className="input w-full"
+              wrapperClassName="w-full"
+            />
+            <p className="text-xs text-slate-400 mt-1">Ихтиёрий — календар ва соатдан танланг.</p>
           </div>
 
           <div>

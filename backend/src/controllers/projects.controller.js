@@ -38,7 +38,9 @@ const getAll = async (req, res, next) => {
       filter.parentId = { $ne: null };
     }
 
-    if (req.user.role !== 'admin' && req.user.role !== 'super_admin') {
+    if (req.user.role === 'usta') {
+      filter._id = { $in: req.user.assignedBlocks || [] };
+    } else if (req.user.role !== 'admin' && req.user.role !== 'super_admin') {
       if (req.user.assignedProjects?.length) {
         filter._id = { $in: req.user.assignedProjects };
       }

@@ -42,10 +42,17 @@ router.post('/', async (req, res, next) => {
       return error(res, 'Фақат уста заявка юбора олади', 403);
     }
 
-    const { items, blockId, floor, notes } = req.body;
+    const { items, blockId, floor, requestedFor, notes } = req.body;
     if (!isObjectId(blockId)) return error(res, 'Блокни танланг', 400);
     const floorNum = Number(floor);
     if (!Number.isInteger(floorNum)) return error(res, 'Қаватни танланг', 400);
+    const requestedForDate = requestedFor ? new Date(requestedFor) : null;
+    if (requestedFor && Number.isNaN(requestedForDate.getTime())) {
+      return error(res, 'Керакли вақт нотўғри', 400);
+    }
+    if (requestedForDate && requestedForDate <= new Date()) {
+      return error(res, 'Керакли вақт келажакда бўлиши керак', 400);
+    }
     if (!Array.isArray(items) || items.length === 0) {
       return error(res, 'Камида битта материал қўшинг', 400);
     }
@@ -57,7 +64,7 @@ router.post('/', async (req, res, next) => {
 
     if (req.user.role === 'usta') {
       const allowed = (req.user.assignedBlocks || []).map(String);
-      if (allowed.length && !allowed.includes(String(blockId))) {
+      if (!allowed.includes(String(blockId))) {
         return error(res, 'Бу блок сизга бириктирилмаган', 403);
       }
     }
@@ -99,6 +106,7 @@ router.post('/', async (req, res, next) => {
       blockId: block._id,
       floor: floorNum,
       floorLabel: floorLabelFor(block, floorNum),
+      requestedFor: requestedForDate,
       notes: notes || '',
       status: 'pending',
     });

@@ -38,7 +38,7 @@ export const GROUPS = [
     children: [
       { to: '/warehouse', label: 'Омборлар', roles: ['admin', 'super_admin', 'storekeeper', 'foreman', 'viewer'], module: 'warehouse' },
       { to: '/ombor',     label: 'Чиқариш / Қайтариш', roles: ['admin', 'super_admin', 'storekeeper'], module: 'warehouse' },
-      { to: '/ombor/requests', label: 'Заявкалар', roles: ['admin', 'super_admin', 'storekeeper', 'foreman', 'supervisor'], module: 'warehouse' },
+      { to: '/requests', label: 'Заявкалар', roles: ['admin', 'super_admin', 'storekeeper', 'foreman', 'supervisor'], module: 'warehouse' },
       { to: '/ombor/equipment', label: 'Ускуналар', roles: ['admin', 'super_admin', 'storekeeper'], module: 'warehouse' },
       { to: '/custody',   label: 'Чиқариш тарихи',     roles: ['admin', 'super_admin', 'storekeeper'], module: 'warehouse' },
       { to: '/materials', label: 'Материаллар', roles: ['admin', 'super_admin', 'storekeeper', 'foreman', 'supervisor', 'viewer'], module: 'warehouse' },

@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
-  ClipboardList, Package, CheckCircle2, XCircle, Inbox, User, Building2,
+  ClipboardList, Package, CheckCircle2, XCircle, Inbox, User, Building2, CalendarClock,
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import api from '../../api';
@@ -131,6 +131,11 @@ export default function OmborRequests() {
                         </li>
                       ))}
                     </ul>
+                    {r.requestedFor && (
+                      <p className="text-sm font-semibold text-violet-700 mt-2 inline-flex items-center gap-1">
+                        <CalendarClock size={14} /> Тайёрлаш вақти: {formatDateTime(r.requestedFor)}
+                      </p>
+                    )}
                     {r.notes && <p className="text-xs text-slate-500 mt-2">Изоҳ: {r.notes}</p>}
                     {r.rejectReason && <p className="text-xs text-rose-600 mt-2">Сабаб: {r.rejectReason}</p>}
                     {r.custodyBatchCode && (

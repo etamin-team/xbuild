@@ -104,6 +104,10 @@ const checkPermission = (resource, action) => (req, res, next) => {
       finance: ['view', 'create', 'edit'], reports: ['view', 'export'],
       sales: ['view', 'create', 'edit'], clients: ['view'], apartments: ['view'], projects: ['view']
     },
+    // Usta can view the request form's material catalog and assigned blocks only.
+    usta: {
+      projects: ['view'], materials: ['view']
+    },
     // Кузатувчи — read-only: projects / materials / warehouse / reports
     viewer: {
       projects: ['view'], stages: ['view'], materials: ['view'],
