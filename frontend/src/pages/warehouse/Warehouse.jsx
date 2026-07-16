@@ -911,12 +911,12 @@ export default function Warehouse() {
                 <p>
                   <span className="text-slate-400">Нарх:</span>{' '}
                   <span className={`font-semibold ${
-                    !(Number(selectedReceiptMaterial.unitPrice || selectedReceiptMaterial.lastPurchasePrice || selectedReceiptMaterial.currentCost) > 0)
+                    !(Number(selectedReceiptMaterial.currentCost || selectedReceiptMaterial.lastPurchasePrice || selectedReceiptMaterial.unitPrice) > 0)
                       ? 'text-amber-700'
                       : 'text-slate-800'
                   }`}
                   >
-                    {formatCurrency(selectedReceiptMaterial.unitPrice || selectedReceiptMaterial.lastPurchasePrice || selectedReceiptMaterial.currentCost || 0)}
+                    {formatCurrency(selectedReceiptMaterial.currentCost || selectedReceiptMaterial.lastPurchasePrice || selectedReceiptMaterial.unitPrice || 0)}
                   </span>
                 </p>
               )}
@@ -933,16 +933,16 @@ export default function Warehouse() {
                   {formatNumber(selectedReceiptMaterial.minStock ?? 0)}
                 </span>
               </p>
-              {canSeePrice && !(Number(selectedReceiptMaterial.unitPrice || selectedReceiptMaterial.lastPurchasePrice || selectedReceiptMaterial.currentCost) > 0) ? (
+              {canSeePrice && !(Number(selectedReceiptMaterial.currentCost || selectedReceiptMaterial.lastPurchasePrice || selectedReceiptMaterial.unitPrice) > 0) ? (
                 <p className="text-[11px] text-amber-800 font-medium">
-                  Каталог нархи йўқ.{' '}
-                  <Link to="/suppliers" className="underline underline-offset-2 hover:text-amber-950">
-                    Таъминотчилар → нарх қўйинг
+                  Материалда нарх йўқ.{' '}
+                  <Link to="/materials" className="underline underline-offset-2 hover:text-amber-950">
+                    Материаллар → нарх қўйинг (админ)
                   </Link>
                 </p>
               ) : (
                 <p className="text-[11px] text-slate-400">
-                  Нарх Таъминотчилар каталогидан олинади (админ / омборчи / таъминотчилар раҳбари).
+                  Нарх Материаллардан автоматик олинади. Омборчи нархни ўзгартирмайди.
                 </p>
               )}
             </div>

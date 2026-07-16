@@ -377,26 +377,26 @@ router.post('/:id/receipt', checkPermission('warehouse', 'edit'), async (req, re
       return error(res, 'Бу материал танланган етказиб берувчига бириктирилмаган', 400);
     }
 
-    // Only admin / super_admin / storekeeper / accountant may honor body unitCost.
-    // Foreman (and other roles) use supplier catalog / material cost fallbacks.
+    // Omborchi never sets price — Нарх always from Материаллар (then supplier catalog).
+    // Only admin / super_admin / accountant may honor body unitCost.
     const honorBodyCost = canSetUnitCost(req.user);
     const costFromBody = honorBodyCost && unitCost !== '' && unitCost != null
       ? normalizeNumber(unitCost)
       : null;
-    const catalogCost = normalizeNumber(catalogRow.unitPrice || 0);
     const materialCost = normalizeNumber(
       material.currentCost || material.lastPurchasePrice || 0,
     );
+    const catalogCost = normalizeNumber(catalogRow.unitPrice || 0);
     const cost = costFromBody != null && costFromBody > 0
       ? costFromBody
-      : (catalogCost > 0 ? catalogCost : materialCost);
+      : (materialCost > 0 ? materialCost : catalogCost);
     if (cost <= 0) {
       if (honorBodyCost) {
         return error(res, 'Нархни киритинг (0 дан катта бўлиши керак)', 400);
       }
       return error(
         res,
-        'Бу материал учун нарх ҳали киритилмаган. Таъминотчилар раҳбари ёки админдан сўранг',
+        'Бу материал учун нарх ҳали киритилмаган. Материалларда нарх қўйинг (админ)',
         400,
       );
     }

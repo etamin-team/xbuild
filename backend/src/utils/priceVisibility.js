@@ -1,12 +1,13 @@
 /**
  * Product / material cost visibility.
  * Foreman (prorab) and usta must not see catalog or stock unit prices.
- * Only admin / super_admin / storekeeper / accountant may set unitCost on receipt/adjust.
+ * Only admin / super_admin / accountant may set unitCost / catalog Нарх.
+ * Omborchi (storekeeper) never edits price — кирим takes Нарх from Материаллар.
  */
 
 const PRICE_HIDDEN_ROLES = new Set(['foreman', 'usta']);
 
-const UNIT_COST_WRITE_ROLES = new Set(['admin', 'super_admin', 'storekeeper', 'accountant']);
+const UNIT_COST_WRITE_ROLES = new Set(['admin', 'super_admin', 'accountant']);
 
 const MATERIAL_PRICE_KEYS = [
   'currentCost',

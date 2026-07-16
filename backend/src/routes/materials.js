@@ -13,7 +13,7 @@ router.use(authenticate);
 /** Catalog stock is a rolled-up cache of WarehouseStock — never accept client writes. */
 const STOCK_CACHE_KEYS = ['currentStock', 'totalReceived', 'totalIssued'];
 
-/** Admin / storekeeper / accountant may set catalog unit price; foreman/usta never. */
+/** Admin / accountant may set catalog unit price; omborchi never edits Нарх. */
 function canEditMaterialPrice(user) {
   return canSetUnitCost(user);
 }

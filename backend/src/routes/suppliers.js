@@ -16,7 +16,8 @@ const SUPPLIER_MANAGE_ROLES = ['admin', 'super_admin', 'supplier_head'];
 /** Omborchi may assign which materials a supplier delivers. */
 const SUPPLIER_MATERIALS_ROLES = ['admin', 'super_admin', 'supplier_head', 'storekeeper'];
 /** Price + min stock for кирим defaults — not only supplier_head (tenants often lack that role). */
-const SUPPLIER_PRICING_ROLES = ['admin', 'super_admin', 'supplier_head', 'storekeeper'];
+// Omborchi does not set prices — catalog Нарх is admin / supplier_head / accountant only.
+const SUPPLIER_PRICING_ROLES = ['admin', 'super_admin', 'supplier_head', 'accountant'];
 
 function requireRoles(roles, message) {
   return (req, res, next) => {
@@ -192,7 +193,7 @@ router.put(
 /**
  * PUT /api/v1/suppliers/:id/materials/:materialId/pricing
  * Body: { unitPrice, minStock }
- * Admin / storekeeper / supplier_head set кирим defaults; persists on Material too.
+ * Admin / storekeeper / supplier_head assign materials; pricing is admin / supplier_head / accountant only (not omborchi).
  */
 router.put(
   '/:id/materials/:materialId/pricing',

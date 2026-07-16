@@ -32,8 +32,8 @@ export default function Suppliers() {
   const canManage = hasRole('admin', 'super_admin', 'supplier_head');
   // Omborchi can assign materials to a supplier.
   const canAssignMaterials = hasRole('admin', 'super_admin', 'supplier_head', 'storekeeper');
-  // Price + min stock for кирим — admin / storekeeper / supplier_head (no supplier_head required).
-  const canSetPricing = hasRole('admin', 'super_admin', 'supplier_head', 'storekeeper');
+  // Нарх — never omborchi; admin / supplier_head / accountant only.
+  const canSetPricing = hasRole('admin', 'super_admin', 'supplier_head', 'accountant');
 
   const [showModal, setShowModal] = useState(false);
   const [editingSupplier, setEditingSupplier] = useState(null);
