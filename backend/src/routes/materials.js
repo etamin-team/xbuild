@@ -1,7 +1,9 @@
 const express = require('express');
 const router = express.Router();
+const mongoose = require('mongoose');
 const { authenticate, checkPermission } = require('../middleware/auth');
 const Material = require('../models/Material');
+const StockLayer = require('../models/StockLayer');
 const { success, created, paginated, notFound, error } = require('../utils/response');
 const { createMaterialNotifications, createMaterialPriceChangeNotifications } = require('../utils/materialNotifications');
 const { canViewProductPrices, canSetUnitCost, stripPricesForUser } = require('../utils/priceVisibility');
@@ -164,6 +166,111 @@ router.get('/lookup', checkPermission('materials', 'view'), async (req, res, nex
     if (!material) return notFound(res, 'Материал топилмади');
     const withStock = await attachAggregatedStock(req.tenantId, material);
     return success(res, stripPricesForUser(req.user, withStock, 'material'));
+  } catch (err) { next(err); }
+});
+
+/**
+ * GET /materials/:id/price-history
+ * Catalog price-change timeline + remaining FIFO lots (how much left at each price).
+ */
+router.get('/:id/price-history', checkPermission('materials', 'view'), async (req, res, next) => {
+  try {
+    if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+      return error(res, 'Invalid material id', 400);
+    }
+    const material = await Material.findOne({
+      _id: req.params.id,
+      tenantId: req.tenantId,
+      isActive: true,
+    }).lean();
+    if (!material) return notFound(res, 'Material not found');
+
+    const layers = await StockLayer.find({
+      tenantId: req.tenantId,
+      materialId: material._id,
+      remainingQty: { $gt: 0 },
+    })
+      .populate('warehouseId', 'name')
+      .populate('supplierId', 'name')
+      .sort({ receiptDate: 1, _id: 1 })
+      .lean();
+
+    const lots = layers.map((l) => ({
+      _id: l._id,
+      unitCost: Number(l.unitCost) || 0,
+      remainingQty: Number(l.remainingQty) || 0,
+      receivedQty: Number(l.receivedQty) || 0,
+      receiptDate: l.receiptDate,
+      isOpening: Boolean(l.isOpening),
+      batchNumber: l.batchNumber || null,
+      warehouse: l.warehouseId?.name || null,
+      warehouseId: l.warehouseId?._id || l.warehouseId || null,
+      supplierName: l.supplierId?.name || null,
+      value: (Number(l.remainingQty) || 0) * (Number(l.unitCost) || 0),
+    }));
+
+    // Collapse remaining lots by unit price for a quick “қолдиқ қайси нархда” view.
+    const byPriceMap = new Map();
+    for (const lot of lots) {
+      const key = String(lot.unitCost);
+      const prev = byPriceMap.get(key) || {
+        unitCost: lot.unitCost,
+        remainingQty: 0,
+        value: 0,
+        lotCount: 0,
+        oldestReceiptDate: lot.receiptDate,
+      };
+      prev.remainingQty += lot.remainingQty;
+      prev.value += lot.value;
+      prev.lotCount += 1;
+      if (lot.receiptDate && (!prev.oldestReceiptDate || lot.receiptDate < prev.oldestReceiptDate)) {
+        prev.oldestReceiptDate = lot.receiptDate;
+      }
+      byPriceMap.set(key, prev);
+    }
+    const remainingByPrice = [...byPriceMap.values()].sort((a, b) => a.unitCost - b.unitCost);
+
+    const priceChanges = (material.priceHistory || [])
+      .filter((h) => h && h.date != null && Number(h.price) >= 0)
+      .map((h, i, arr) => {
+        const price = Number(h.price) || 0;
+        const prev = i > 0 ? Number(arr[i - 1].price) || 0 : null;
+        return {
+          price,
+          date: h.date,
+          previousPrice: prev,
+          delta: prev == null ? null : price - prev,
+          supplierId: h.supplierId || null,
+          source: 'catalog',
+        };
+      })
+      .sort((a, b) => new Date(b.date) - new Date(a.date));
+
+    const remainingQty = lots.reduce((s, l) => s + l.remainingQty, 0);
+    const inventoryValue = lots.reduce((s, l) => s + l.value, 0);
+
+    const payload = {
+      material: {
+        _id: material._id,
+        name: material.name,
+        sku: material.sku,
+        unit: material.unit,
+        currentCost: material.currentCost || 0,
+        lastPurchasePrice: material.lastPurchasePrice || 0,
+      },
+      priceChanges,
+      remainingByPrice,
+      lots,
+      summary: {
+        remainingQty,
+        inventoryValue,
+        inventoryAvgCost: remainingQty > 0 ? inventoryValue / remainingQty : 0,
+        catalogPrice: Number(material.currentCost) || Number(material.lastPurchasePrice) || 0,
+        lotCount: lots.length,
+      },
+    };
+
+    return success(res, stripPricesForUser(req.user, payload, 'materialPriceHistory'));
   } catch (err) { next(err); }
 });
 

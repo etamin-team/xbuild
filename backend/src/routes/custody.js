@@ -109,17 +109,17 @@ async function claimEquipmentQuota(eq, issueQty) {
 async function releaseEquipmentQuota(equipmentId, tenantId, qty) {
   const n = Number(qty) || 0;
   if (n <= 0) return null;
+  // Prefer plain $inc (no aggregation pipeline — Mongoose rejects array updates
+  // unless updatePipeline is set). Clamp to 0 if issuedQuantity < n.
+  const released = await Equipment.findOneAndUpdate(
+    { _id: equipmentId, tenantId, issuedQuantity: { $gte: n } },
+    { $inc: { issuedQuantity: -n } },
+    { new: true },
+  );
+  if (released) return released;
   return Equipment.findOneAndUpdate(
     { _id: equipmentId, tenantId },
-    [
-      {
-        $set: {
-          issuedQuantity: {
-            $max: [0, { $subtract: [{ $ifNull: ['$issuedQuantity', 0] }, n] }],
-          },
-        },
-      },
-    ],
+    { $set: { issuedQuantity: 0 } },
     { new: true },
   );
 }
@@ -1108,9 +1108,10 @@ router.post('/transfer-to-block', async (req, res, next) => {
 /**
  * Restore material qty to WarehouseStock after a custody return.
  * Creates StockMovement(type='return') + FIFO layer so ledger stays consistent.
+ * `qty` may be a partial amount (used material stays with the usta).
  */
-async function restoreMaterialFromCustody({ custody, user, notes }) {
-  const qty = Number(custody.quantity) || 0;
+async function restoreMaterialFromCustody({ custody, user, notes, qty: qtyArg }) {
+  const qty = Number(qtyArg != null ? qtyArg : custody.quantity) || 0;
   if (qty <= 0) throw { httpError: 'Миқдор нотўғри' };
   if (!custody.warehouseId) throw { httpError: 'Омбор кўрсатилмаган — қайтариб бўлмайди' };
 
@@ -1235,6 +1236,10 @@ async function restoreMaterialFromCustody({ custody, user, notes }) {
  * POST /api/v1/custody/:id/return
  * Omborchi returns equipment OR unused material custody to the warehouse.
  * Materials restore WarehouseStock + StockMovement(type='return').
+ *
+ * Body:
+ *   quantity? — optional partial return amount (materials). Omit = full remaining.
+ *   notes?
  */
 router.post('/:id/return', async (req, res, next) => {
   try {
@@ -1243,54 +1248,144 @@ router.post('/:id/return', async (req, res, next) => {
     }
     if (!isObjectId(req.params.id)) return error(res, 'Invalid custody id', 400);
 
-    // Atomic claim so concurrent returns cannot both restore stock.
     const notes = req.body.notes;
-    const custody = await Custody.findOneAndUpdate(
-      { _id: req.params.id, tenantId: req.tenantId, status: 'active' },
-      {
-        $set: {
-          status: 'closed',
-          closedAt: new Date(),
-          closedReason: 'returned',
-          ...(notes ? { notes } : {}),
-        },
-      },
-      { new: false },
-    );
-    if (!custody) {
+    const active = await Custody.findOne({
+      _id: req.params.id,
+      tenantId: req.tenantId,
+      status: 'active',
+    });
+    if (!active) {
       const existing = await Custody.findOne({ _id: req.params.id, tenantId: req.tenantId });
       if (!existing) return notFound(res, 'Custody not found');
       return error(res, 'Custody is not active', 400);
     }
 
-    if (custody.itemType === 'equipment') {
+    const remaining = Number(active.quantity) || 0;
+    if (remaining <= 0) return error(res, 'Қайтариладиган қолдиқ йўқ', 400);
+
+    const rawQty = req.body.quantity;
+    let returnQty = remaining;
+    if (rawQty !== undefined && rawQty !== null && rawQty !== '') {
+      returnQty = Number(rawQty);
+      if (!Number.isFinite(returnQty) || returnQty <= 0) {
+        return error(res, 'Қайтариш миқдори 0 дан катта бўлиши керак', 400);
+      }
+      if (returnQty > remaining + 1e-9) {
+        return error(
+          res,
+          `Қайтариш миқдори устадаги қолдиқдан ошмаслиги керак (қолдиқ: ${remaining})`,
+          400,
+        );
+      }
+      // Clamp tiny float overshoot.
+      if (returnQty > remaining) returnQty = remaining;
+    }
+
+    const isFullReturn = returnQty >= remaining - 1e-9;
+
+    // ---- Equipment: still full-return only (quota release by custody qty) ----
+    if (active.itemType === 'equipment') {
+      if (!isFullReturn) {
+        return error(res, 'Ускунани қисман қайтариб бўлмайди', 400);
+      }
+      const custody = await Custody.findOneAndUpdate(
+        { _id: active._id, tenantId: req.tenantId, status: 'active' },
+        {
+          $set: {
+            status: 'closed',
+            closedAt: new Date(),
+            closedReason: 'returned',
+            ...(notes ? { notes } : {}),
+          },
+        },
+        { new: false },
+      );
+      if (!custody) return error(res, 'Custody is not active', 400);
       const eq = await releaseEquipmentQuota(custody.itemId, req.tenantId, custody.quantity);
       if (eq) await syncEquipmentAvailability(eq);
       const closed = await Custody.findById(custody._id);
       return success(res, closed, 'Ускуна омборга қайтарилди');
     }
 
-    if (custody.itemType === 'material') {
-      try {
-        await restoreMaterialFromCustody({ custody, user: req.user, notes });
-      } catch (e) {
-        // Re-open custody so the operator can retry after a stock failure.
-        await Custody.updateOne(
-          { _id: custody._id },
-          { $set: { status: 'active' }, $unset: { closedAt: 1, closedReason: 1 } },
-        );
-        if (e && e.httpError) return error(res, e.httpError, 400);
-        throw e;
-      }
-      const closed = await Custody.findById(custody._id);
-      return success(res, closed, 'Материал омборга қайтарилди');
+    if (active.itemType !== 'material') {
+      return error(res, 'Unknown itemType', 400);
     }
 
-    await Custody.updateOne(
-      { _id: custody._id },
-      { $set: { status: 'active' }, $unset: { closedAt: 1, closedReason: 1 } },
+    // ---- Material: full or partial return ----
+    let custody;
+    if (isFullReturn) {
+      // Atomic close so concurrent returns cannot both restore stock.
+      custody = await Custody.findOneAndUpdate(
+        { _id: active._id, tenantId: req.tenantId, status: 'active', quantity: { $gte: returnQty } },
+        {
+          $set: {
+            status: 'closed',
+            closedAt: new Date(),
+            closedReason: 'returned',
+            quantity: 0,
+            ...(notes ? { notes } : {}),
+          },
+        },
+        { new: false },
+      );
+      if (!custody) return error(res, 'Custody is not active', 400);
+      returnQty = Number(custody.quantity) || returnQty;
+    } else {
+      // Atomic decrement of remaining qty; leave custody active for the used portion.
+      custody = await Custody.findOneAndUpdate(
+        {
+          _id: active._id,
+          tenantId: req.tenantId,
+          status: 'active',
+          quantity: { $gte: returnQty },
+        },
+        {
+          $inc: { quantity: -returnQty },
+          ...(notes ? { $set: { notes } } : {}),
+        },
+        { new: false },
+      );
+      if (!custody) return error(res, 'Custody is not active ёки миқдор ўзгарди', 400);
+    }
+
+    try {
+      await restoreMaterialFromCustody({
+        custody,
+        user: req.user,
+        notes,
+        qty: returnQty,
+      });
+    } catch (e) {
+      // Undo custody mutation so the operator can retry.
+      if (isFullReturn) {
+        await Custody.updateOne(
+          { _id: custody._id },
+          {
+            $set: { status: 'active', quantity: Number(custody.quantity) || returnQty },
+            $unset: { closedAt: 1, closedReason: 1 },
+          },
+        );
+      } else {
+        await Custody.updateOne(
+          { _id: custody._id, status: 'active' },
+          { $inc: { quantity: returnQty } },
+        );
+      }
+      if (e && e.httpError) return error(res, e.httpError, 400);
+      throw e;
+    }
+
+    const latest = await Custody.findById(custody._id);
+    const left = Number(latest?.quantity) || 0;
+    const unit = custody.materialSnapshot?.unit || '';
+    if (isFullReturn || left <= 1e-9) {
+      return success(res, latest, 'Материал омборга қайтарилди');
+    }
+    return success(
+      res,
+      latest,
+      `Қисман қайтарилди: ${returnQty}${unit ? ` ${unit}` : ''}. Устада қолди: ${left}${unit ? ` ${unit}` : ''}`,
     );
-    return error(res, 'Unknown itemType', 400);
   } catch (err) { next(err); }
 });
 

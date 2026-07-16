@@ -175,6 +175,32 @@ function stripPriceHistoryPayload(payload) {
   return out;
 }
 
+/** Materials page price-history modal payload. */
+function stripMaterialPriceHistoryPayload(payload) {
+  const o = toPlain(payload);
+  if (!o || typeof o !== 'object') return o;
+  return {
+    material: o.material
+      ? {
+        _id: o.material._id,
+        name: o.material.name,
+        sku: o.material.sku,
+        unit: o.material.unit,
+      }
+      : o.material,
+    priceChanges: [],
+    remainingByPrice: [],
+    lots: [],
+    summary: {
+      remainingQty: o.summary?.remainingQty || 0,
+      inventoryValue: 0,
+      inventoryAvgCost: 0,
+      catalogPrice: 0,
+      lotCount: o.summary?.lotCount || 0,
+    },
+  };
+}
+
 function stripPricesForUser(user, payload, kind = 'material') {
   if (canViewProductPrices(user)) return payload;
 
@@ -192,6 +218,8 @@ function stripPricesForUser(user, payload, kind = 'material') {
         return stripAnalyticsDashboard(row);
       case 'priceHistory':
         return stripPriceHistoryPayload(row);
+      case 'materialPriceHistory':
+        return stripMaterialPriceHistoryPayload(row);
       default:
         return stripMaterialPrices(row);
     }
@@ -213,5 +241,6 @@ module.exports = {
   stripSupplierPrices,
   stripAnalyticsDashboard,
   stripPriceHistoryPayload,
+  stripMaterialPriceHistoryPayload,
   stripPricesForUser,
 };

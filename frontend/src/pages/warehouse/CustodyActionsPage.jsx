@@ -955,14 +955,33 @@ function ReturnMaterialTab() {
   const { data: ref = {}, isLoading } = useReference();
   const [ustaId, setUstaId] = useState('');
   const [custodyId, setCustodyId] = useState('');
+  const [returnQty, setReturnQty] = useState('');
   const [notes, setNotes] = useState('');
 
   const custodyForUsta = useMemo(() => {
     return (ref.activeMaterialCustody || []).filter((c) => c.issuedTo?._id === ustaId);
   }, [ref.activeMaterialCustody, ustaId]);
 
+  const selectedCustody = useMemo(
+    () => custodyForUsta.find((c) => String(c._id) === String(custodyId)) || null,
+    [custodyForUsta, custodyId],
+  );
+  const maxQty = Number(selectedCustody?.quantity) || 0;
+  const unit = selectedCustody?.materialSnapshot?.unit || '';
+  const qtyNum = Number(returnQty);
+  const qtyValid = Number.isFinite(qtyNum) && qtyNum > 0 && qtyNum <= maxQty + 1e-9;
+
+  const selectCustody = (id) => {
+    setCustodyId(id);
+    const row = custodyForUsta.find((c) => String(c._id) === String(id));
+    setReturnQty(row?.quantity != null ? String(row.quantity) : '');
+  };
+
   const returnMut = useMutation({
-    mutationFn: () => api.post(`/custody/${custodyId}/return`, { notes: notes || undefined }),
+    mutationFn: () => api.post(`/custody/${custodyId}/return`, {
+      quantity: qtyNum,
+      notes: notes || undefined,
+    }),
     onSuccess: (res) => {
       toast.success(res?.message || 'Материал омборга қайтарилди');
       qc.invalidateQueries({ queryKey: ['custody-reference'] });
@@ -971,7 +990,10 @@ function ReturnMaterialTab() {
       qc.invalidateQueries({ queryKey: ['materials'] });
       qc.invalidateQueries({ queryKey: ['wh-stock'] });
       qc.invalidateQueries({ queryKey: ['warehouse-stock'] });
-      setUstaId(''); setCustodyId(''); setNotes('');
+      setUstaId('');
+      setCustodyId('');
+      setReturnQty('');
+      setNotes('');
     },
     onError: (e) => toast.error(e?.message || 'Хато'),
   });
@@ -981,13 +1003,13 @@ function ReturnMaterialTab() {
   return (
     <div className="space-y-4 max-w-2xl">
       <div className="p-3 rounded-xl bg-blue-50 border border-blue-100 text-xs text-blue-800">
-        Ишлатилмаган материални устадан омборга қайтариш — қолдиқ тикланади.
+        Ишлатилмаган миқдорни қисман ёки тўлиқ омборга қайтаринг. Ишлатилган қисм устада қолади.
       </div>
       <div>
         <label className="label">Уста *</label>
         <Combobox
           value={ustaId}
-          onChange={(v) => { setUstaId(v); setCustodyId(''); }}
+          onChange={(v) => { setUstaId(v); setCustodyId(''); setReturnQty(''); }}
           options={ref.ustas || []}
           optionLabel={ustaLabel}
           optionSubLabel={ustaSubLabel}
@@ -1010,7 +1032,7 @@ function ReturnMaterialTab() {
           <label className="label">Материал *</label>
           <Combobox
             value={custodyId}
-            onChange={setCustodyId}
+            onChange={selectCustody}
             options={custodyForUsta}
             optionLabel={custodyLabel}
             optionSubLabel={custodySubLabel}
@@ -1019,6 +1041,50 @@ function ReturnMaterialTab() {
             emptyMessage="Материал топилмади"
             required
           />
+        </div>
+      )}
+
+      {selectedCustody && (
+        <div>
+          <label className="label">Қайтариш миқдори *</label>
+          <div className="flex items-center gap-2">
+            <input
+              type="number"
+              inputMode="decimal"
+              min="0"
+              step="any"
+              max={maxQty}
+              value={returnQty}
+              onChange={(e) => setReturnQty(e.target.value)}
+              className="input"
+              placeholder={`Макс. ${formatNumber(maxQty)}`}
+            />
+            {unit ? <span className="text-sm text-slate-500 shrink-0">{unit}</span> : null}
+            <Button
+              type="button"
+              variant="secondary"
+              onClick={() => setReturnQty(String(maxQty))}
+              disabled={!maxQty}
+            >
+              Ҳаммаси
+            </Button>
+          </div>
+          <p className="mt-1.5 text-xs text-slate-500">
+            Устада қолдиқ: <span className="font-semibold text-slate-700">{formatNumber(maxQty)}{unit ? ` ${unit}` : ''}</span>
+            {qtyValid && qtyNum < maxQty - 1e-9 && (
+              <>
+                {' '}· қайтарилгач устада қолади:{' '}
+                <span className="font-semibold text-slate-700">
+                  {formatNumber(maxQty - qtyNum)}{unit ? ` ${unit}` : ''}
+                </span>
+              </>
+            )}
+          </p>
+          {returnQty !== '' && !qtyValid && (
+            <p className="mt-1 text-xs text-red-600">
+              0 дан катта ва {formatNumber(maxQty)}{unit ? ` ${unit}` : ''} дан ошмаган миқдор киритинг
+            </p>
+          )}
         </div>
       )}
 
@@ -1036,7 +1102,7 @@ function ReturnMaterialTab() {
         <Button
           icon={<Undo2 size={15} />}
           loading={returnMut.isPending}
-          disabled={!custodyId}
+          disabled={!custodyId || !qtyValid}
           onClick={() => returnMut.mutate()}
         >
           Омборга қайтариш

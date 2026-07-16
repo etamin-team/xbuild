@@ -4,14 +4,15 @@ import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import toast from 'react-hot-toast';
-import { Plus, Package, AlertTriangle, Pencil, QrCode, Printer, ArrowDownWideNarrow, ArrowUpNarrowWide } from 'lucide-react';
+import { Plus, Package, AlertTriangle, Pencil, QrCode, Printer, ArrowDownWideNarrow, ArrowUpNarrowWide, History } from 'lucide-react';
 import api from '../../api';
 import { PageWrapper } from '../../components/layout/PageWrapper';
 import { Button } from '../../components/common/Button';
 import { Modal } from '../../components/common/Modal';
 import { PageSkeleton } from '../../components/common/Skeleton';
 import { EmptyState } from '../../components/common/EmptyState';
-import { formatCurrency, formatNumber } from '../../utils/format';
+import { Spinner } from '../../components/common/Spinner';
+import { formatCurrency, formatNumber, formatDateTime } from '../../utils/format';
 import { useAuthStore } from '../../store/authStore';
 import { SumInput } from '../../components/common/SumInput';
 import { useLabelPrint } from '../../components/common/LabelPrint';
@@ -79,6 +80,166 @@ function catalogPriceChange(item) {
   return { from, to, date: last?.date };
 }
 
+function MaterialPriceHistoryModal({ material, isOpen, onClose }) {
+  const { data, isLoading, isError, error } = useQuery({
+    queryKey: ['material-price-history', material?._id],
+    queryFn: () => api.get(`/materials/${material._id}/price-history`),
+    select: (r) => r?.data || r,
+    enabled: Boolean(isOpen && material?._id),
+  });
+
+  const unit = data?.material?.unit || material?.unit || '';
+  const summary = data?.summary || {};
+  const remainingByPrice = data?.remainingByPrice || [];
+  const lots = data?.lots || [];
+  const priceChanges = data?.priceChanges || [];
+
+  return (
+    <Modal
+      isOpen={isOpen}
+      onClose={onClose}
+      title={`Нарх тарихи: ${material?.name || ''}`}
+      size="lg"
+      footer={<Button variant="secondary" onClick={onClose}>Ёпиш</Button>}
+    >
+      {isLoading && (
+        <div className="flex flex-col items-center justify-center gap-3 py-12">
+          <Spinner size="lg" />
+          <p className="text-sm text-slate-400">Юкланмоқда...</p>
+        </div>
+      )}
+      {isError && (
+        <p className="text-sm text-red-600">{error?.message || 'Тарихни юклаб бўлмади'}</p>
+      )}
+      {!isLoading && !isError && (
+        <div className="space-y-5">
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+            <div className="rounded-xl bg-slate-50 border border-slate-100 px-3 py-2">
+              <p className="text-[11px] text-slate-500">Каталог нархи</p>
+              <p className="text-sm font-semibold text-slate-900">{formatCurrency(summary.catalogPrice)}</p>
+            </div>
+            <div className="rounded-xl bg-slate-50 border border-slate-100 px-3 py-2">
+              <p className="text-[11px] text-slate-500">Қолдиқ</p>
+              <p className="text-sm font-semibold text-slate-900">
+                {formatNumber(summary.remainingQty)}{unit ? ` ${unit}` : ''}
+              </p>
+            </div>
+            <div className="rounded-xl bg-slate-50 border border-slate-100 px-3 py-2">
+              <p className="text-[11px] text-slate-500">Қолдиқ ўртача</p>
+              <p className="text-sm font-semibold text-slate-900">{formatCurrency(summary.inventoryAvgCost)}</p>
+            </div>
+            <div className="rounded-xl bg-slate-50 border border-slate-100 px-3 py-2">
+              <p className="text-[11px] text-slate-500">Жами қиймат</p>
+              <p className="text-sm font-semibold text-slate-900">{formatCurrency(summary.inventoryValue)}</p>
+            </div>
+          </div>
+
+          <section>
+            <h3 className="text-sm font-semibold text-slate-900 mb-2">Қолдиқ қайси нархда (FIFO)</h3>
+            {remainingByPrice.length === 0 ? (
+              <p className="text-xs text-slate-500">Омборда қолдиқ йўқ — нарх қатламлари йўқ.</p>
+            ) : (
+              <div className="overflow-x-auto rounded-xl border border-slate-200">
+                <table className="w-full text-sm">
+                  <thead>
+                    <tr className="bg-slate-50 text-left text-[11px] uppercase tracking-wide text-slate-500">
+                      <th className="px-3 py-2">Нарх</th>
+                      <th className="px-3 py-2">Қолдиқ</th>
+                      <th className="px-3 py-2">Жами</th>
+                      <th className="px-3 py-2">Партия</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {remainingByPrice.map((row) => (
+                      <tr key={String(row.unitCost)} className="border-t border-slate-100">
+                        <td className="px-3 py-2 font-medium text-slate-900">{formatCurrency(row.unitCost)}</td>
+                        <td className="px-3 py-2">
+                          {formatNumber(row.remainingQty)}{unit ? ` ${unit}` : ''}
+                        </td>
+                        <td className="px-3 py-2">{formatCurrency(row.value)}</td>
+                        <td className="px-3 py-2 text-xs text-slate-500">{row.lotCount} та</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </section>
+
+          {lots.length > 0 && (
+            <section>
+              <h3 className="text-sm font-semibold text-slate-900 mb-2">Партиялар бўйича</h3>
+              <div className="overflow-x-auto rounded-xl border border-slate-200 max-h-56 overflow-y-auto">
+                <table className="w-full text-sm">
+                  <thead className="sticky top-0 bg-slate-50">
+                    <tr className="text-left text-[11px] uppercase tracking-wide text-slate-500">
+                      <th className="px-3 py-2">Сана</th>
+                      <th className="px-3 py-2">Нарх</th>
+                      <th className="px-3 py-2">Қолдиқ</th>
+                      <th className="px-3 py-2">Омбор</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {lots.map((lot) => (
+                      <tr key={lot._id} className="border-t border-slate-100">
+                        <td className="px-3 py-2 text-xs text-slate-600 whitespace-nowrap">
+                          {lot.receiptDate ? formatDateTime(lot.receiptDate) : '—'}
+                          {lot.isOpening ? (
+                            <span className="ml-1 text-[10px] text-amber-700">очилиш</span>
+                          ) : null}
+                        </td>
+                        <td className="px-3 py-2">{formatCurrency(lot.unitCost)}</td>
+                        <td className="px-3 py-2">
+                          {formatNumber(lot.remainingQty)}{unit ? ` ${unit}` : ''}
+                        </td>
+                        <td className="px-3 py-2 text-xs text-slate-500">
+                          {lot.warehouse || '—'}
+                          {lot.supplierName ? ` · ${lot.supplierName}` : ''}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </section>
+          )}
+
+          <section>
+            <h3 className="text-sm font-semibold text-slate-900 mb-2">Каталог нарх ўзгаришлари</h3>
+            {priceChanges.length === 0 ? (
+              <p className="text-xs text-slate-500">Ҳали нарх ўзгариши қайд этилмаган.</p>
+            ) : (
+              <ul className="space-y-2">
+                {priceChanges.map((h, idx) => (
+                  <li
+                    key={`${h.date}-${h.price}-${idx}`}
+                    className="flex items-start justify-between gap-3 rounded-xl border border-slate-100 px-3 py-2"
+                  >
+                    <div>
+                      <p className="text-sm font-medium text-slate-900">{formatCurrency(h.price)}</p>
+                      <p className="text-[11px] text-slate-500">
+                        {h.date ? formatDateTime(h.date) : '—'}
+                        {h.previousPrice != null && (
+                          <> · олдинги: {formatCurrency(h.previousPrice)}</>
+                        )}
+                      </p>
+                    </div>
+                    {h.delta != null && h.delta !== 0 && (
+                      <span className={`text-xs font-semibold shrink-0 ${h.delta > 0 ? 'text-emerald-700' : 'text-red-600'}`}>
+                        {h.delta > 0 ? '+' : ''}{formatCurrency(h.delta)}
+                      </span>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
+        </div>
+      )}
+    </Modal>
+  );
+}
+
 export default function Materials() {
   const qc = useQueryClient();
   const { hasRole } = useAuthStore();
@@ -88,6 +249,7 @@ export default function Materials() {
   const [showModal, setShowModal] = useState(false);
   const [search, setSearch] = useState('');
   const [editingMaterial, setEditingMaterial] = useState(null);
+  const [historyMaterial, setHistoryMaterial] = useState(null);
   const [selected, setSelected] = useState(() => new Set());
   const [lowOnly, setLowOnly] = useState(false);
   /** null = default API order; 'desc' = қолдиқ катта → кичик; 'asc' = кичик → катта */
@@ -356,6 +518,15 @@ export default function Materials() {
                             className="p-2 rounded-lg text-slate-400 hover:text-emerald-600 hover:bg-emerald-50 transition-colors">
                             <QrCode size={15} />
                           </button>
+                          {canSeePrice && (
+                            <button
+                              title="Нарх тарихи"
+                              onClick={() => setHistoryMaterial(item)}
+                              className="p-2 rounded-lg text-slate-400 hover:text-violet-600 hover:bg-violet-50 transition-colors"
+                            >
+                              <History size={15} />
+                            </button>
+                          )}
                           <button title="Таҳрирлаш"
                             onClick={() => { setEditingMaterial(item); setShowModal(true); }}
                             className="p-2 rounded-lg text-slate-400 hover:text-blue-600 hover:bg-blue-50 transition-colors">
@@ -371,6 +542,12 @@ export default function Materials() {
           </table>
         </div>
       )}
+
+      <MaterialPriceHistoryModal
+        material={historyMaterial}
+        isOpen={Boolean(historyMaterial)}
+        onClose={() => setHistoryMaterial(null)}
+      />
 
       <Modal
         isOpen={showModal}
