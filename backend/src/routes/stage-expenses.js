@@ -16,8 +16,12 @@ const CATS_LIST = ['materials','labor','equipment','logistics','admin','other'];
 
 router.use(authenticate);
 
-async function checkFloorLimit({ tenantId, stageId, addAmount, user, excludeAmount = 0 }) {
-  return checkFloorLimitByStage({ tenantId, stageId, addAmount, user, excludeAmount });
+async function checkFloorLimit({
+  tenantId, stageId, addAmount, user, excludeAmount = 0, materialId = null, materialName = null,
+}) {
+  return checkFloorLimitByStage({
+    tenantId, stageId, addAmount, user, excludeAmount, materialId, materialName,
+  });
 }
 
 async function syncStageBudgetFromExpenses(stageId, tenantId) {
@@ -507,7 +511,14 @@ router.post('/', authorize('admin', 'super_admin', 'foreman'), async (req, res, 
       return error(res, 'Сумма 0 дан катта бўлиши керак (нархни киритинг)', 400);
     }
 
-    const limitMsg = await checkFloorLimit({ tenantId: req.tenantId, stageId, addAmount: amtN, user: req.user });
+    const limitMsg = await checkFloorLimit({
+      tenantId: req.tenantId,
+      stageId,
+      addAmount: amtN,
+      user: req.user,
+      materialId: materialId || null,
+      materialName: description || null,
+    });
     if (limitMsg) return error(res, limitMsg, 403);
 
     const expense = await StageExpense.create({

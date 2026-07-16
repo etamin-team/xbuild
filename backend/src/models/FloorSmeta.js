@@ -8,6 +8,11 @@ const itemSchema = new mongoose.Schema({
   unitPrice:   { type: Number, default: 0, min: 0 },
   amount:      { type: Number, default: 0, min: 0 },
   notes:       { type: String, default: '' },
+  // Overspend tolerance for this line (admin-editable). Floor allowance =
+  // Σ(amount × limitPct/100). Default 105 (= +5%).
+  limitPct:    { type: Number, default: 105, min: 100, max: 500 },
+  // Optional link to Material catalog for per-material spend enforcement.
+  materialId:  { type: mongoose.Schema.Types.ObjectId, ref: 'Material', default: null },
 }, { _id: true });
 
 // Admin-approved extra budget granted after the smeta limit (105%) was reached.

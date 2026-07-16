@@ -39,7 +39,23 @@ function fmtM(v) {
 }
 
 function makeRow() {
-  return { _key: Date.now()+Math.random(), category:'materials', description:'', unit:'', qty:'', unitPrice:'', amount:'', notes:'' };
+  return {
+    _key: Date.now() + Math.random(),
+    category: 'materials',
+    description: '',
+    unit: '',
+    qty: '',
+    unitPrice: '',
+    amount: '',
+    notes: '',
+    limitPct: '105',
+  };
+}
+
+function normalizeLimitPctInput(raw) {
+  const n = Number(raw);
+  if (!Number.isFinite(n)) return 105;
+  return Math.min(500, Math.max(100, Math.round(n)));
 }
 
 // Traffic-light styling for floor spend vs its smeta limit (planned × 105% + increments).
@@ -69,9 +85,11 @@ function PlanForm({ floor, onSaved }) {
     (floor?.items?.length ? floor.items : [makeRow()]).map(it => ({
       ...it, _key: it._id || (Date.now()+Math.random()),
       qty: String(it.qty ?? ''), unitPrice: String(it.unitPrice ?? ''), amount: String(it.amount ?? ''),
+      limitPct: String(it.limitPct ?? 105),
     }))
   );
   const [saving, setSaving]     = useState(false);
+  const [savingLimits, setSavingLimits] = useState(false);
   const [approving, setApproving] = useState(false);
   const [applyingTpl, setApplyingTpl] = useState(false);
   const isApproved = floor?.status === 'approved';
@@ -80,8 +98,9 @@ function PlanForm({ floor, onSaved }) {
     setRows((floor?.items?.length ? floor.items : [makeRow()]).map(it => ({
       ...it, _key: it._id || (Date.now()+Math.random()),
       qty: String(it.qty ?? ''), unitPrice: String(it.unitPrice ?? ''), amount: String(it.amount ?? ''),
+      limitPct: String(it.limitPct ?? 105),
     })));
-  }, [floor?._id]);
+  }, [floor?._id, floor?.updatedAt]);
 
   const upd = (key, ch) => setRows(prev => prev.map(r => {
     if (r._key !== key) return r;
@@ -95,6 +114,11 @@ function PlanForm({ floor, onSaved }) {
   }));
 
   const grandTotal = rows.reduce((s, r) => s + (parseFloat(r.amount)||0), 0);
+  const allowedTotal = rows.reduce((s, r) => {
+    const amt = parseFloat(r.amount) || 0;
+    const pct = normalizeLimitPctInput(r.limitPct);
+    return s + Math.round(amt * (pct / 100));
+  }, 0);
   const validRows  = rows.filter(r => r.description?.trim() && parseFloat(r.amount) > 0);
 
   const handleSave = async () => {
@@ -102,15 +126,35 @@ function PlanForm({ floor, onSaved }) {
     setSaving(true);
     try {
       await api.put(`/floor-smeta/${floor._id}`, { items: validRows.map(r => ({
+        ...(r._id ? { _id: r._id } : {}),
         category: r.category, description: r.description.trim(),
         unit: r.unit, qty: parseFloat(r.qty)||1, unitPrice: parseFloat(r.unitPrice)||0, amount: parseFloat(r.amount),
         notes: r.notes||'',
+        ...(canApprove ? { limitPct: normalizeLimitPctInput(r.limitPct) } : {}),
       })) });
       qc.invalidateQueries({ queryKey: ['floor-smeta'] });
+      qc.invalidateQueries({ queryKey: ['floor-smeta-summary'] });
       notify.success('Смета сақланди');
       onSaved?.();
     } catch(e) { notify.error(e.message||'Хато'); }
     finally { setSaving(false); }
+  };
+
+  /** Admin: update line limit% on approved smeta without resetting to draft. */
+  const handleSaveLimits = async () => {
+    const payload = validRows
+      .filter((r) => r._id)
+      .map((r) => ({ _id: r._id, limitPct: normalizeLimitPctInput(r.limitPct) }));
+    if (!payload.length) { notify.error('Сақланадиган позиция йўқ'); return; }
+    setSavingLimits(true);
+    try {
+      await api.patch(`/floor-smeta/${floor._id}/item-limits`, { items: payload });
+      qc.invalidateQueries({ queryKey: ['floor-smeta'] });
+      qc.invalidateQueries({ queryKey: ['floor-smeta-summary'] });
+      notify.success('Позиция лимитлари сақланди');
+      onSaved?.();
+    } catch (e) { notify.error(e.message || 'Хато'); }
+    finally { setSavingLimits(false); }
   };
 
   const handleApprove = async () => {
@@ -132,7 +176,14 @@ function PlanForm({ floor, onSaved }) {
     try {
       const res = await api.post(`/floor-smeta/${floor._id}/apply-template`);
       const items = res.data?.items || [];
-      setRows(items.map(it => ({ ...it, _key: it._id||(Date.now()+Math.random()), qty:String(it.qty), unitPrice:String(it.unitPrice), amount:String(it.amount) })));
+      setRows(items.map(it => ({
+        ...it,
+        _key: it._id || (Date.now() + Math.random()),
+        qty: String(it.qty),
+        unitPrice: String(it.unitPrice),
+        amount: String(it.amount),
+        limitPct: String(it.limitPct ?? 105),
+      })));
       qc.invalidateQueries({ queryKey: ['floor-smeta'] });
       notify.success('Шаблон юкланди!');
     } catch(e) { notify.error(e.message||'Хато'); }
@@ -177,7 +228,7 @@ function PlanForm({ floor, onSaved }) {
           </div>
 
           <div className="overflow-x-auto">
-            <table className="w-full text-xs min-w-[680px]">
+            <table className="w-full text-xs min-w-[760px]">
               <thead>
                 <tr className="border-b border-slate-100 bg-slate-50/60">
                   <th className="text-left px-3 py-2 text-[10px] font-bold text-slate-400 uppercase w-[120px]">Тоифа</th>
@@ -186,39 +237,50 @@ function PlanForm({ floor, onSaved }) {
                   <th className="text-left px-3 py-2 text-[10px] font-bold text-slate-400 uppercase w-[55px]">Ўлчов</th>
                   <th className="text-right px-3 py-2 text-[10px] font-bold text-slate-400 uppercase w-[110px]">Бирлик нарх</th>
                   <th className="text-right px-3 py-2 text-[10px] font-bold text-slate-400 uppercase w-[115px]">Жами</th>
+                  {canApprove && (
+                    <th className="text-right px-3 py-2 text-[10px] font-bold text-violet-500 uppercase w-[72px]" title="Админ: позиция лимити % (105 = +5%)">
+                      Лимит %
+                    </th>
+                  )}
                   <th className="w-6"/>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-50">
                 {rows.map(row => {
                   const cat = CAT[row.category] || CATS[0];
+                  const rowLocked = isApproved && !canApprove;
                   return (
                     <tr key={row._key} className="hover:bg-slate-50/40 transition-colors group">
                       <td className="px-2 py-1.5">
                         <select value={row.category} onChange={e => upd(row._key,{category:e.target.value})}
-                          className="w-full text-xs border border-slate-200 rounded-lg px-1.5 py-1 focus:outline-none focus:ring-2 focus:ring-indigo-200 bg-white">
+                          disabled={isApproved}
+                          className="w-full text-xs border border-slate-200 rounded-lg px-1.5 py-1 focus:outline-none focus:ring-2 focus:ring-indigo-200 bg-white disabled:bg-slate-50">
                           {CATS.map(c => <option key={c.value} value={c.value}>{c.label}</option>)}
                         </select>
                       </td>
                       <td className="px-2 py-1.5">
                         <input type="text" value={row.description} onChange={e=>upd(row._key,{description:e.target.value})}
                           placeholder={`${cat.label} тавсифи...`}
-                          className="w-full text-xs border border-slate-200 rounded-lg px-2 py-1 focus:outline-none focus:ring-2 focus:ring-indigo-200" />
+                          disabled={isApproved}
+                          className="w-full text-xs border border-slate-200 rounded-lg px-2 py-1 focus:outline-none focus:ring-2 focus:ring-indigo-200 disabled:bg-slate-50" />
                       </td>
                       <td className="px-2 py-1.5">
                         <input type="number" min="0" step="any" value={row.qty} onChange={e=>upd(row._key,{qty:e.target.value})}
-                          placeholder="1" className="w-full text-xs border border-slate-200 rounded-lg px-1.5 py-1 focus:outline-none focus:ring-2 focus:ring-indigo-200 text-right" />
+                          placeholder="1" disabled={isApproved}
+                          className="w-full text-xs border border-slate-200 rounded-lg px-1.5 py-1 focus:outline-none focus:ring-2 focus:ring-indigo-200 text-right disabled:bg-slate-50" />
                       </td>
                       <td className="px-2 py-1.5">
                         <input type="text" value={row.unit} onChange={e=>upd(row._key,{unit:e.target.value})}
-                          placeholder="м²" className="w-full text-xs border border-slate-200 rounded-lg px-1.5 py-1 focus:outline-none focus:ring-2 focus:ring-indigo-200" />
+                          placeholder="м²" disabled={isApproved}
+                          className="w-full text-xs border border-slate-200 rounded-lg px-1.5 py-1 focus:outline-none focus:ring-2 focus:ring-indigo-200 disabled:bg-slate-50" />
                       </td>
                       <td className="px-2 py-1.5">
                         <SumInput
                           value={row.unitPrice}
                           onChange={(raw) => upd(row._key, { unitPrice: raw === '' ? '' : String(raw) })}
                           placeholder="0"
-                          className="w-full text-xs border border-slate-200 rounded-lg px-1.5 py-1 focus:outline-none focus:ring-2 focus:ring-indigo-200 text-right"
+                          disabled={isApproved}
+                          className="w-full text-xs border border-slate-200 rounded-lg px-1.5 py-1 focus:outline-none focus:ring-2 focus:ring-indigo-200 text-right disabled:bg-slate-50"
                         />
                       </td>
                       <td className="px-2 py-1.5">
@@ -226,11 +288,30 @@ function PlanForm({ floor, onSaved }) {
                           value={row.amount}
                           onChange={(raw) => upd(row._key, { amount: raw === '' ? '' : String(raw) })}
                           placeholder="0"
-                          className="w-full text-xs border border-slate-200 rounded-lg px-1.5 py-1 focus:outline-none focus:ring-2 focus:ring-indigo-200 text-right font-bold bg-slate-50"
+                          disabled={isApproved}
+                          className="w-full text-xs border border-slate-200 rounded-lg px-1.5 py-1 focus:outline-none focus:ring-2 focus:ring-indigo-200 text-right font-bold bg-slate-50 disabled:opacity-80"
                         />
                       </td>
+                      {canApprove && (
+                        <td className="px-2 py-1.5">
+                          <div className="flex items-center gap-0.5 justify-end">
+                            <input
+                              type="number"
+                              min="100"
+                              max="500"
+                              step="1"
+                              value={row.limitPct ?? 105}
+                              onChange={(e) => upd(row._key, { limitPct: e.target.value })}
+                              disabled={rowLocked}
+                              className="w-14 text-xs border border-violet-200 rounded-lg px-1 py-1 focus:outline-none focus:ring-2 focus:ring-violet-200 text-right font-semibold text-violet-800 bg-violet-50/60"
+                              title="Масалан 105 = +5%, 110 = +10%"
+                            />
+                            <span className="text-[10px] text-violet-500">%</span>
+                          </div>
+                        </td>
+                      )}
                       <td className="px-1 py-1.5 text-center">
-                        {rows.length > 1 && (
+                        {!isApproved && rows.length > 1 && (
                           <button onClick={()=>setRows(p=>p.filter(r=>r._key!==row._key))}
                             className="p-0.5 rounded text-slate-300 hover:text-red-500 hover:bg-red-50 transition-colors opacity-0 group-hover:opacity-100">
                             <X size={11}/>
@@ -246,18 +327,41 @@ function PlanForm({ floor, onSaved }) {
 
           <div className="px-5 py-3 border-t border-slate-100 bg-slate-50 flex items-center justify-between gap-3 flex-wrap">
             <div className="flex gap-1.5 flex-wrap">
-              {CATS.slice(0,4).map(c => (
+              {!isApproved && CATS.slice(0,4).map(c => (
                 <button key={c.value} onClick={()=>setRows(p=>[...p,{...makeRow(),category:c.value}])}
                   className={`flex items-center gap-1 text-[10px] font-semibold px-2 py-1 rounded-lg border ${c.bg} border-current/20 hover:opacity-80`}>
                   <Plus size={9}/>{c.label}
                 </button>
               ))}
+              {isApproved && canApprove && (
+                <p className="text-[11px] text-violet-700 bg-violet-50 border border-violet-100 rounded-lg px-2.5 py-1">
+                  Тасдиқланган сметада фақат <strong>Лимит %</strong> ўзгартирилади (админ).
+                </p>
+              )}
             </div>
             <div className="flex items-center gap-3 ml-auto">
               <div className="text-right">
-                <p className="text-[10px] text-slate-400">Жами</p>
-                <p className="text-base font-bold text-indigo-700">{formatCurrency(grandTotal)}</p>
+                <p className="text-[10px] text-slate-400">Жами / рухсат</p>
+                <p className="text-base font-bold text-indigo-700">
+                  {formatCurrency(grandTotal)}
+                  {canApprove && (
+                    <span className="text-xs font-semibold text-violet-600 ml-1.5">
+                      → {formatCurrency(allowedTotal)}
+                    </span>
+                  )}
+                </p>
               </div>
+              {isApproved && canApprove && (
+                <button
+                  type="button"
+                  onClick={handleSaveLimits}
+                  disabled={savingLimits}
+                  className="flex items-center gap-1.5 text-xs font-semibold px-3 py-2 rounded-xl bg-violet-600 text-white hover:bg-violet-700 disabled:opacity-50"
+                >
+                  {savingLimits ? <Loader2 size={12} className="animate-spin" /> : <ShieldCheck size={12} />}
+                  Лимитларни сақлаш
+                </button>
+              )}
               {!isApproved && (
                 <button onClick={handleSave} disabled={saving||!validRows.length}
                   className="flex items-center gap-1.5 text-xs font-bold bg-indigo-600 text-white px-4 py-2 rounded-xl hover:bg-indigo-700 disabled:opacity-50">
@@ -432,11 +536,15 @@ function AnalysisTab({ floor, summary }) {
                 <th className="text-left px-4 py-2 text-[10px] font-bold text-slate-400 uppercase">Ўлчов</th>
                 <th className="text-right px-4 py-2 text-[10px] font-bold text-slate-400 uppercase">Нарх</th>
                 <th className="text-right px-4 py-2 text-[10px] font-bold text-slate-400 uppercase">Режа</th>
+                <th className="text-right px-4 py-2 text-[10px] font-bold text-violet-500 uppercase">Лимит %</th>
+                <th className="text-right px-4 py-2 text-[10px] font-bold text-slate-400 uppercase">Рухсат</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-50">
               {floor.items.map((it,i) => {
                 const c = CAT[it.category] || CATS[5];
+                const pct = normalizeLimitPctInput(it.limitPct ?? 105);
+                const lineAllowed = Math.round((Number(it.amount) || 0) * (pct / 100));
                 return (
                   <tr key={i} className="hover:bg-slate-50/40">
                     <td className="px-4 py-2"><span className={`text-[9px] font-bold px-1.5 py-0.5 rounded ${c.bg}`}>{c.label}</span></td>
@@ -445,6 +553,8 @@ function AnalysisTab({ floor, summary }) {
                     <td className="px-4 py-2 text-slate-400">{it.unit}</td>
                     <td className="px-4 py-2 text-right text-slate-600">{formatCurrency(it.unitPrice)}</td>
                     <td className="px-4 py-2 text-right font-bold text-slate-900">{formatCurrency(it.amount)}</td>
+                    <td className="px-4 py-2 text-right font-semibold text-violet-700">{pct}%</td>
+                    <td className="px-4 py-2 text-right text-slate-700">{formatCurrency(lineAllowed)}</td>
                   </tr>
                 );
               })}
@@ -453,6 +563,13 @@ function AnalysisTab({ floor, summary }) {
               <tr>
                 <td colSpan={5} className="px-4 py-2.5 text-xs font-bold text-slate-700 text-right">ЖАМИ:</td>
                 <td className="px-4 py-2.5 text-right text-sm font-bold text-indigo-700">{formatCurrency(floor.totalAmount||0)}</td>
+                <td />
+                <td className="px-4 py-2.5 text-right text-sm font-bold text-violet-700">
+                  {formatCurrency((floor.items || []).reduce((s, it) => {
+                    const pct = normalizeLimitPctInput(it.limitPct ?? 105);
+                    return s + Math.round((Number(it.amount) || 0) * (pct / 100));
+                  }, 0))}
+                </td>
               </tr>
             </tfoot>
           </table>
@@ -972,7 +1089,9 @@ function FloorLimitPanel({ floor, row, canApprove }) {
           <p className={`text-sm font-bold ${z.text}`}>{formatCurrency(directActual)}</p>
         </div>
         <div>
-          <p className="text-[10px] text-slate-400 mb-0.5">Рухсат лимит ({limitPct}%{approvedExtra > 0 ? ' + ошириш' : ''})</p>
+          <p className="text-[10px] text-slate-400 mb-0.5" title="Позициялар лимит % йиғиндиси (мас. 105/110) + ошириш">
+            Рухсат лимит (~{limitPct}%{approvedExtra > 0 ? ' + ошириш' : ''})
+          </p>
           <p className="text-sm font-bold text-slate-800">{formatCurrency(allowed)}</p>
         </div>
         <div>

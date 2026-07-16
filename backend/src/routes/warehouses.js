@@ -565,7 +565,12 @@ router.post('/:id/issue', checkPermission('warehouse', 'edit'), async (req, res,
       }).select('currentCost').lean();
       const estCost = (Number(peek?.currentCost) || 0) * qty;
       const limitMsg = await checkFloorLimitByStage({
-        tenantId: req.tenantId, stageId, addAmount: estCost, user: req.user,
+        tenantId: req.tenantId,
+        stageId,
+        addAmount: estCost,
+        user: req.user,
+        materialId,
+        materialName: material.name,
       });
       if (limitMsg) return error(res, limitMsg, 403);
     }
@@ -619,7 +624,12 @@ router.post('/:id/issue', checkPermission('warehouse', 'edit'), async (req, res,
       if (stageScoped) {
         const actualCost = Number(consumption.totalCost) || 0;
         const limitMsg = await checkFloorLimitByStage({
-          tenantId: req.tenantId, stageId, addAmount: actualCost, user: req.user,
+          tenantId: req.tenantId,
+          stageId,
+          addAmount: actualCost,
+          user: req.user,
+          materialId,
+          materialName: material.name,
         });
         if (limitMsg) {
           const err = new Error(limitMsg);

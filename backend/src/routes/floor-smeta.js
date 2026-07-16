@@ -8,7 +8,13 @@ const StageExpense = require('../models/StageExpense');
 const Stage       = require('../models/Stage');
 const { success, created, error, notFound } = require('../utils/response');
 const { floorLabel, floorLabelFor, computeUndergroundCount } = require('../utils/floors');
-const { computeAllowance, spendZone, getFloorDirectSpend } = require('../utils/floorLimit');
+const {
+  computeAllowance,
+  spendZone,
+  getFloorDirectSpend,
+  normalizeLimitPct,
+  DEFAULT_LIMIT_PCT,
+} = require('../utils/floorLimit');
 
 router.use(authenticate);
 
@@ -89,17 +95,40 @@ router.put('/:id', authorize('admin','super_admin','foreman'), async (req, res, 
     const floor = await FloorSmeta.findOne({ _id: req.params.id, tenantId: req.tenantId });
     if (!floor) return notFound(res);
 
+    const canSetLimit = ['admin', 'super_admin'].includes(req.user.role);
+    const prevById = new Map((floor.items || []).map((it) => [String(it._id), it]));
+
     const cleaned = (items || [])
       .filter(it => it.description?.trim() && (it.amount > 0 || it.qty > 0))
-      .map(it => ({
-        category:    it.category    || 'other',
-        description: String(it.description).trim(),
-        unit:        it.unit        || '',
-        qty:         Number(it.qty) || 1,
-        unitPrice:   Number(it.unitPrice) || 0,
-        amount:      Number(it.amount)    || 0,
-        notes:       it.notes || '',
-      }));
+      .map(it => {
+        const prev = it._id ? prevById.get(String(it._id)) : null;
+        let limitPct = DEFAULT_LIMIT_PCT;
+        if (canSetLimit) {
+          limitPct = normalizeLimitPct(it.limitPct, prev?.limitPct || DEFAULT_LIMIT_PCT);
+        } else if (prev?.limitPct != null) {
+          // Foreman cannot raise/lower line limits — keep existing.
+          limitPct = normalizeLimitPct(prev.limitPct, DEFAULT_LIMIT_PCT);
+        }
+        const row = {
+          category:    it.category    || 'other',
+          description: String(it.description).trim(),
+          unit:        it.unit        || '',
+          qty:         Number(it.qty) || 1,
+          unitPrice:   Number(it.unitPrice) || 0,
+          amount:      Number(it.amount)    || 0,
+          notes:       it.notes || '',
+          limitPct,
+        };
+        if (it._id && mongoose.Types.ObjectId.isValid(it._id)) {
+          row._id = it._id;
+        }
+        if (canSetLimit && it.materialId && mongoose.Types.ObjectId.isValid(it.materialId)) {
+          row.materialId = it.materialId;
+        } else if (prev?.materialId) {
+          row.materialId = prev.materialId;
+        }
+        return row;
+      });
 
     floor.items       = cleaned;
     floor.totalAmount = cleaned.reduce((s, i) => s + i.amount, 0);
@@ -107,6 +136,43 @@ router.put('/:id', authorize('admin','super_admin','foreman'), async (req, res, 
     if (notes !== undefined) floor.notes = notes;
     await floor.save();
     return success(res, floor);
+  } catch (err) { next(err); }
+});
+
+/**
+ * PATCH /floor-smeta/:id/item-limits
+ * Admin-only: update per-line limitPct on an approved (or draft) smeta
+ * without resetting status to draft.
+ * Body: { items: [{ _id, limitPct }] }
+ */
+router.patch('/:id/item-limits', authorize('admin', 'super_admin'), async (req, res, next) => {
+  try {
+    const floor = await FloorSmeta.findOne({ _id: req.params.id, tenantId: req.tenantId });
+    if (!floor) return notFound(res);
+
+    const updates = Array.isArray(req.body?.items) ? req.body.items : [];
+    if (!updates.length) return error(res, 'items required', 400);
+
+    const byId = new Map(
+      updates
+        .filter((u) => u && u._id)
+        .map((u) => [String(u._id), normalizeLimitPct(u.limitPct, DEFAULT_LIMIT_PCT)]),
+    );
+    if (!byId.size) return error(res, 'Valid item _id + limitPct required', 400);
+
+    let changed = 0;
+    for (const item of floor.items) {
+      const next = byId.get(String(item._id));
+      if (next == null) continue;
+      if (normalizeLimitPct(item.limitPct, DEFAULT_LIMIT_PCT) !== next) {
+        item.limitPct = next;
+        changed += 1;
+      }
+    }
+    if (!changed) return success(res, floor, 'Ўзгариш йўқ');
+
+    await floor.save();
+    return success(res, floor, 'Позиция лимитлари янгиланди');
   } catch (err) { next(err); }
 });
 

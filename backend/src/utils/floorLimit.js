@@ -8,18 +8,100 @@ const { floorLabel } = require('./floors');
 // Shared floor-smeta overspend logic (used by floor-smeta + stage-expenses + custody).
 
 const DEFAULT_LIMIT_PCT = 105;
+const MIN_LIMIT_PCT = 100;
+const MAX_LIMIT_PCT = 500;
 
 function fmtSum(n) {
   return `${Math.round(n || 0).toLocaleString('ru-RU')} сўм`;
 }
 
-// Effective spending cap for a floor: planned × limit% + admin-approved increments.
+function normalizeLimitPct(raw, fallback = DEFAULT_LIMIT_PCT) {
+  const n = Number(raw);
+  if (!Number.isFinite(n)) return fallback;
+  return Math.min(MAX_LIMIT_PCT, Math.max(MIN_LIMIT_PCT, Math.round(n)));
+}
+
+function itemLimitPct(item, floorDefault = DEFAULT_LIMIT_PCT) {
+  return normalizeLimitPct(item?.limitPct, floorDefault);
+}
+
+function normName(s) {
+  return String(s || '')
+    .trim()
+    .toLowerCase()
+    .replace(/\s+/g, ' ');
+}
+
+/** Match smeta lines to a material (by materialId, else description ≈ name). */
+function matchSmetaItems(floor, { materialId, materialName } = {}) {
+  const items = Array.isArray(floor?.items) ? floor.items : [];
+  if (!items.length) return [];
+
+  if (materialId) {
+    const byId = items.filter((it) => it.materialId && String(it.materialId) === String(materialId));
+    if (byId.length) return byId;
+  }
+
+  const name = normName(materialName);
+  if (!name) return [];
+
+  const exact = items.filter((it) => normName(it.description) === name);
+  if (exact.length) return exact;
+
+  // Loose contains match (either direction) for free-text smeta lines.
+  return items.filter((it) => {
+    const d = normName(it.description);
+    if (!d) return false;
+    return d.includes(name) || name.includes(d);
+  });
+}
+
+function lineAllowance(items, floorDefault = DEFAULT_LIMIT_PCT) {
+  return items.reduce((sum, it) => {
+    const amt = Number(it.amount) || 0;
+    const pct = itemLimitPct(it, floorDefault);
+    return sum + Math.round(amt * (pct / 100));
+  }, 0);
+}
+
+/**
+ * Effective spending cap for a floor.
+ * When items exist: sum(item.amount × item.limitPct/100) + increments
+ * (each line can be 105%, 110%, …). Else fall back to floor.totalAmount × floor.limitPct.
+ */
 function computeAllowance(floor) {
   const planned = (floor && floor.totalAmount) || 0;
-  const limitPct = (floor && floor.limitPct) || DEFAULT_LIMIT_PCT;
+  const floorDefault = normalizeLimitPct(floor?.limitPct, DEFAULT_LIMIT_PCT);
+  const items = Array.isArray(floor?.items) ? floor.items : [];
   const approvedExtra = ((floor && floor.increments) || []).reduce((s, i) => s + (i.amount || 0), 0);
-  const allowed = Math.round(planned * (limitPct / 100)) + approvedExtra;
-  return { planned, limitPct, approvedExtra, allowed };
+
+  let allowedFromItems = 0;
+  let weightedPctSum = 0;
+
+  if (items.length) {
+    for (const it of items) {
+      const amt = Number(it.amount) || 0;
+      const pct = itemLimitPct(it, floorDefault);
+      allowedFromItems += Math.round(amt * (pct / 100));
+      weightedPctSum += amt * pct;
+    }
+  } else {
+    allowedFromItems = Math.round(planned * (floorDefault / 100));
+    weightedPctSum = planned * floorDefault;
+  }
+
+  const allowed = allowedFromItems + approvedExtra;
+  // Display label: planned-weighted average of line limit percents.
+  const limitPct = planned > 0 ? Math.round(weightedPctSum / planned) : floorDefault;
+
+  return {
+    planned,
+    limitPct,
+    floorDefaultPct: floorDefault,
+    approvedExtra,
+    allowedFromItems,
+    allowed,
+  };
 }
 
 // Traffic-light zone based on floor-attributed (direct) spend vs plan/allowance.
@@ -78,11 +160,53 @@ async function getFloorDirectSpend(tenantId, projectId, floorNumber) {
   };
 }
 
+/** Spend for one material on a floor (custody by itemId + expenses by materialId). */
+async function getMaterialFloorSpend(tenantId, projectId, floorNumber, materialId) {
+  if (!materialId) return { expenseSpend: 0, custodySpend: 0, current: 0 };
+
+  const tid = new mongoose.Types.ObjectId(String(tenantId));
+  const pid = new mongoose.Types.ObjectId(String(projectId));
+  const mid = new mongoose.Types.ObjectId(String(materialId));
+  const floorNum = Number(floorNumber);
+
+  const floorStageIds = (await Stage.find({
+    tenantId: tid,
+    projectId: pid,
+    floorNumber: floorNum,
+  }).select('_id').lean()).map((s) => s._id);
+
+  let expenseSpend = 0;
+  if (floorStageIds.length) {
+    const expenses = await StageExpense.find({
+      tenantId: tid,
+      stageId: { $in: floorStageIds },
+      materialId: mid,
+    }).select('amount').lean();
+    expenseSpend = expenses.reduce((s, e) => s + (e.amount || 0), 0);
+  }
+
+  const custodies = await Custody.find({
+    tenantId: tid,
+    itemType: 'material',
+    itemId: mid,
+    transferredToBlock: pid,
+    transferredToFloor: floorNum,
+  }).select('quantity materialSnapshot').lean();
+
+  const custodySpend = custodies.reduce((s, c) => s + custodyRowCost(c), 0);
+
+  return {
+    expenseSpend,
+    custodySpend,
+    current: expenseSpend + custodySpend,
+  };
+}
+
 /**
- * Enforce floor smeta cap (planned × limitPct + increments).
- * Admins/super_admins bypass (they approve overruns via increments).
- * Draft smetas are not enforced — only status === 'approved' applies a cap.
- * Returns error message string when over cap, else null.
+ * Enforce floor smeta cap (per-line limitPct sum + increments).
+ * When materialId/materialName is provided and matches smeta lines, also enforce
+ * that material's own line allowance (so 110% cement ≠ borrowing unused rebar %).
+ * Admins/super_admins bypass. Draft smetas are not enforced.
  */
 async function checkFloorSpendLimit({
   tenantId,
@@ -90,9 +214,9 @@ async function checkFloorSpendLimit({
   floorNumber,
   addAmount,
   user,
-  // When checking an update that replaces existing amount, pass excludeAmount
-  // so it is subtracted from current spend first.
   excludeAmount = 0,
+  materialId = null,
+  materialName = null,
 }) {
   if (user && ['admin', 'super_admin'].includes(user.role)) return null;
   if (!projectId || floorNumber === null || floorNumber === undefined || floorNumber === '') return null;
@@ -103,25 +227,49 @@ async function checkFloorSpendLimit({
     projectId,
     floorNumber: Number(floorNumber),
   }).lean();
-  if (!floor || !(floor.totalAmount > 0)) return null; // nothing planned → no cap
-  // Draft budgets are planning-only; enforcement starts once the smeta is approved.
+  if (!floor || !(floor.totalAmount > 0)) return null;
   if (floor.status !== 'approved') return null;
 
-  const { planned, limitPct, allowed } = computeAllowance(floor);
+  const { planned, limitPct, allowed, floorDefaultPct } = computeAllowance(floor);
   const { current } = await getFloorDirectSpend(tenantId, projectId, floorNumber);
   const baseline = Math.max(0, current - (Number(excludeAmount) || 0));
   const projected = baseline + addAmount;
-
-  if (projected <= allowed) return null;
-
   const label = floor.label || floorLabel(Number(floorNumber));
-  return `${label} сметаси лимитидан ошди (режа: ${fmtSum(planned)}, рухсат ${limitPct}%: ${fmtSum(allowed)}, `
-    + `жорий: ${fmtSum(baseline)}, қўшилмоқда: ${fmtSum(addAmount)}). `
-    + `Лимитдан ошиқ материал/харажат учун админ тасдиғи (лимитни ошириш) керак.`;
+
+  if (projected > allowed) {
+    return `${label} сметаси лимитидан ошди (режа: ${fmtSum(planned)}, рухсат ~${limitPct}%: ${fmtSum(allowed)}, `
+      + `жорий: ${fmtSum(baseline)}, қўшилмоқда: ${fmtSum(addAmount)}). `
+      + `Лимитдан ошиқ материал/харажат учун админ тасдиғи (лимитни ошириш) керак.`;
+  }
+
+  // Per-material line check (only when we can match smeta rows).
+  const matched = matchSmetaItems(floor, { materialId, materialName });
+  if (!matched.length || !materialId) return null;
+
+  const linePlanned = matched.reduce((s, it) => s + (Number(it.amount) || 0), 0);
+  const lineAllowed = lineAllowance(matched, floorDefaultPct);
+  const linePct = linePlanned > 0
+    ? Math.round((lineAllowed / linePlanned) * 100)
+    : itemLimitPct(matched[0], floorDefaultPct);
+
+  const { current: lineCurrent } = await getMaterialFloorSpend(
+    tenantId, projectId, floorNumber, materialId,
+  );
+  const lineBaseline = Math.max(0, lineCurrent - (Number(excludeAmount) || 0));
+  const lineProjected = lineBaseline + addAmount;
+
+  if (lineProjected <= lineAllowed) return null;
+
+  const matLabel = materialName || matched[0]?.description || 'материал';
+  return `${label} — «${matLabel}» лимитидан ошди (режа: ${fmtSum(linePlanned)}, рухсат ${linePct}%: ${fmtSum(lineAllowed)}, `
+    + `жорий: ${fmtSum(lineBaseline)}, қўшилмоқда: ${fmtSum(addAmount)}). `
+    + `Бу позиция учун лимит% ни админ ошириши ёки лимитни ошириш керак.`;
 }
 
 /** Convenience wrapper used by stage-expense routes (resolve floor via stage). */
-async function checkFloorLimitByStage({ tenantId, stageId, addAmount, user, excludeAmount = 0 }) {
+async function checkFloorLimitByStage({
+  tenantId, stageId, addAmount, user, excludeAmount = 0, materialId = null, materialName = null,
+}) {
   if (!stageId) return null;
   const stage = await Stage.findOne({ _id: stageId, tenantId }).select('floorNumber projectId').lean();
   if (!stage || stage.floorNumber === null || stage.floorNumber === undefined) return null;
@@ -132,14 +280,22 @@ async function checkFloorLimitByStage({ tenantId, stageId, addAmount, user, excl
     addAmount,
     user,
     excludeAmount,
+    materialId,
+    materialName,
   });
 }
 
 module.exports = {
   DEFAULT_LIMIT_PCT,
+  MIN_LIMIT_PCT,
+  MAX_LIMIT_PCT,
+  normalizeLimitPct,
+  itemLimitPct,
+  matchSmetaItems,
   computeAllowance,
   spendZone,
   getFloorDirectSpend,
+  getMaterialFloorSpend,
   checkFloorSpendLimit,
   checkFloorLimitByStage,
   custodyRowCost,

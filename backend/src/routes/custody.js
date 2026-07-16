@@ -343,6 +343,8 @@ async function issueOneMaterial({ tenantId, user, itemId, quantity, warehouseId,
       floorNumber: floor,
       addAmount: estCost,
       user,
+      materialId: itemId,
+      materialName: stockPeek.name || material.name,
     });
     if (limitMsg) throw { httpError: limitMsg };
   }
@@ -399,6 +401,8 @@ async function issueOneMaterial({ tenantId, user, itemId, quantity, warehouseId,
         floorNumber: floor,
         addAmount: actualCost,
         user,
+        materialId: itemId,
+        materialName: stock.name || material.name,
       });
       if (limitMsg) throw { httpError: limitMsg };
     }
@@ -555,28 +559,49 @@ router.post('/issue-batch', async (req, res, next) => {
       normalized.push({ ...it, itemFloor, itemFloorLabel: itemFloor !== null ? floorLabelFor(destBlock, itemFloor) : null });
     }
 
-    // Preflight: sum estimated costs per floor and check 105% (+ increments) cap once.
+    // Preflight: floor-total + per-material line limits (item.limitPct, e.g. 110%).
     if (destBlockId) {
       const costByFloor = new Map();
+      const costByFloorMat = new Map(); // `${floor}|${materialId}` → { addAmount, name }
       for (const it of normalized) {
         const qty = Number(it.quantity);
         if (!Number.isFinite(qty) || qty <= 0) continue;
+        // eslint-disable-next-line no-await-in-loop
         const stock = await WarehouseStock.findOne({
           tenantId: req.tenantId,
           warehouseId,
           materialId: it.materialId,
           isActive: { $ne: false },
-        }).select('currentCost').lean();
+        }).select('currentCost name').lean();
         const est = (Number(stock?.currentCost) || 0) * qty;
         costByFloor.set(it.itemFloor, (costByFloor.get(it.itemFloor) || 0) + est);
+        const mk = `${it.itemFloor}|${it.materialId}`;
+        const prev = costByFloorMat.get(mk) || { addAmount: 0, name: stock?.name || '', materialId: it.materialId, floor: it.itemFloor };
+        prev.addAmount += est;
+        if (stock?.name) prev.name = stock.name;
+        costByFloorMat.set(mk, prev);
       }
       for (const [fl, addAmount] of costByFloor.entries()) {
+        // eslint-disable-next-line no-await-in-loop
         const limitMsg = await checkFloorSpendLimit({
           tenantId: req.tenantId,
           projectId: destBlockId,
           floorNumber: fl,
           addAmount,
           user: req.user,
+        });
+        if (limitMsg) return error(res, limitMsg, 403);
+      }
+      for (const row of costByFloorMat.values()) {
+        // eslint-disable-next-line no-await-in-loop
+        const limitMsg = await checkFloorSpendLimit({
+          tenantId: req.tenantId,
+          projectId: destBlockId,
+          floorNumber: row.floor,
+          addAmount: row.addAmount,
+          user: req.user,
+          materialId: row.materialId,
+          materialName: row.name,
         });
         if (limitMsg) return error(res, limitMsg, 403);
       }
@@ -986,16 +1011,41 @@ router.post('/transfer-to-block', async (req, res, next) => {
 
     if (newlyAttributed.length > 0) {
       const byFloor = new Map();
+      const byFloorMat = new Map();
       for (const row of newlyAttributed) {
-        byFloor.set(row.floor, (byFloor.get(row.floor) || 0) + custodyRowCost(row.custody));
+        const cost = custodyRowCost(row.custody);
+        byFloor.set(row.floor, (byFloor.get(row.floor) || 0) + cost);
+        const mk = `${row.floor}|${row.custody.itemId}`;
+        const prev = byFloorMat.get(mk) || {
+          floor: row.floor,
+          materialId: row.custody.itemId,
+          name: row.custody.materialSnapshot?.name || '',
+          addAmount: 0,
+        };
+        prev.addAmount += cost;
+        byFloorMat.set(mk, prev);
       }
       for (const [fl, addAmount] of byFloor.entries()) {
+        // eslint-disable-next-line no-await-in-loop
         const limitMsg = await checkFloorSpendLimit({
           tenantId: req.tenantId,
           projectId: block._id,
           floorNumber: fl,
           addAmount,
           user: req.user,
+        });
+        if (limitMsg) return error(res, limitMsg, 403);
+      }
+      for (const row of byFloorMat.values()) {
+        // eslint-disable-next-line no-await-in-loop
+        const limitMsg = await checkFloorSpendLimit({
+          tenantId: req.tenantId,
+          projectId: block._id,
+          floorNumber: row.floor,
+          addAmount: row.addAmount,
+          user: req.user,
+          materialId: row.materialId,
+          materialName: row.name,
         });
         if (limitMsg) return error(res, limitMsg, 403);
       }
