@@ -8,17 +8,8 @@ import { Button } from '../../components/common/Button';
 import { LoadingOverlay } from '../../components/common/Spinner';
 import { EmptyState } from '../../components/common/EmptyState';
 import { formatDateTime, formatNumber } from '../../utils/format';
-import { printHtmlViaIframe } from '../../components/common/qrLabel';
 import { useAuthStore } from '../../store/authStore';
-
-function escapeHtml(value) {
-  return String(value ?? '')
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#39;');
-}
+import { printIssueThermalReceipt } from '../../utils/printIssueThermalReceipt';
 
 export default function CustodyBatchPage() {
   const { code } = useParams();
@@ -79,80 +70,12 @@ export default function CustodyBatchPage() {
   );
 
   const printIssueReceipt = () => {
-    const company = tenant?.name || 'XBuild';
-    const rows = (data.items || []).map((it, i) => `
-      <tr>
-        <td class="n">${i + 1}</td>
-        <td class="name">${escapeHtml(it.name || '—')}</td>
-        <td class="floor">${escapeHtml(it.floorLabel || '—')}</td>
-        <td class="qty">${formatNumber(it.quantity)} ${escapeHtml(it.unit || '')}</td>
-      </tr>
-    `).join('');
-    const html = `<!DOCTYPE html>
-<html><head><meta charset="utf-8" />
-<title>Чиқариш квитанцияси — ${escapeHtml(data.batchCode)}</title>
-<style>
-  @page { size: 80mm auto; margin: 4mm; }
-  * { box-sizing: border-box; }
-  body { font-family: 'Courier New', Courier, monospace; font-size: 12px; color: #111; margin: 0; }
-  .wrap { width: 72mm; margin: 0 auto; }
-  .center { text-align: center; }
-  .title { font-size: 15px; font-weight: 800; margin: 0 0 2px; }
-  .sub { font-size: 11px; margin: 0 0 8px; }
-  .line { border-top: 1px dashed #222; margin: 8px 0; }
-  .meta { font-size: 11px; line-height: 1.45; }
-  table { width: 100%; border-collapse: collapse; margin-top: 6px; }
-  th { text-align: left; font-size: 10px; border-bottom: 1px solid #222; padding: 3px 0; }
-  td { padding: 4px 0; vertical-align: top; border-bottom: 1px dotted #ccc; font-size: 11px; }
-  td.n { width: 14px; color: #666; }
-  td.floor { width: 52px; white-space: nowrap; }
-  td.qty { width: 58px; text-align: right; white-space: nowrap; font-weight: 700; }
-  .code { font-size: 12px; font-weight: 800; }
-  .foot { margin-top: 10px; font-size: 10px; color: #555; }
-  .signs { display: flex; justify-content: space-between; margin-top: 18px; font-size: 10px; }
-  .signs div { width: 45%; text-align: center; border-top: 1px solid #222; padding-top: 4px; }
-</style></head><body>
-<div class="wrap">
-  <div class="center">
-    <p class="title">${escapeHtml(company)}</p>
-    <p class="sub">МАТЕРИАЛ ЧИҚАРИШ КВИТАНЦИЯСИ</p>
-  </div>
-  <div class="line"></div>
-  <div class="meta">
-    <div><b>Партия:</b> ${escapeHtml(data.batchCode)}</div>
-    <div><b>Сана:</b> ${escapeHtml(formatDateTime(data.issuedAt))}</div>
-    <div><b>Уста:</b> ${escapeHtml(usta)}</div>
-    <div><b>Омбор:</b> ${escapeHtml(data.warehouse?.name || '—')}</div>
-    ${blockName ? `<div><b>Блок:</b> ${escapeHtml(blockName)}</div>` : ''}
-    <div><b>Берган:</b> ${escapeHtml(issuedBy)}</div>
-  </div>
-  <div class="line"></div>
-  <table>
-    <thead><tr><th>#</th><th>Материал</th><th>Қават</th><th>Миқдор</th></tr></thead>
-    <tbody>${rows}</tbody>
-  </table>
-  <div class="line"></div>
-  <div class="meta"><b>Жами:</b> ${(data.items || []).length} тур</div>
-  <div class="center" style="margin:10px 0 4px">
-    <img id="receipt-qr" alt="QR" width="120" height="120" />
-  </div>
-  <div class="center code">${escapeHtml(data.batchCode)}</div>
-  <p class="foot center">QR сканерлаб партия таркибини кўринг.</p>
-  <div class="signs"><div>Омборчи</div><div>Уста</div></div>
-</div>
-<script src="https://cdn.jsdelivr.net/npm/qrcode@1.5.3/build/qrcode.min.js"><\/script>
-<script>
-  (function(){
-    var url = ${JSON.stringify(batchUrl)};
-    if (window.QRCode && QRCode.toDataURL) {
-      QRCode.toDataURL(url, { width: 120, margin: 1 }, function(err, dataUrl) {
-        if (!err) document.getElementById('receipt-qr').src = dataUrl;
-      });
-    }
-  })();
-<\/script>
-</body></html>`;
-    printHtmlViaIframe(html);
+    printIssueThermalReceipt({
+      ...data,
+      ustaName: usta,
+      blockName,
+      issuerName: issuedBy,
+    }, { companyName: tenant?.name || 'XBuild' });
   };
 
   return (

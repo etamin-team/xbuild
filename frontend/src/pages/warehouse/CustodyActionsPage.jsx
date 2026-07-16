@@ -11,7 +11,8 @@ import { LoadingOverlay } from '../../components/common/Spinner';
 import { Combobox } from '../../components/common/Combobox';
 import { cn } from '../../utils/cn';
 import { formatDate, formatDateTime, formatNumber } from '../../utils/format';
-import { floorLabelFor, undergroundConfig, printHtmlViaIframe } from '../../components/common/qrLabel';
+import { floorLabelFor, undergroundConfig } from '../../components/common/qrLabel';
+import { printIssueThermalReceipt } from '../../utils/printIssueThermalReceipt';
 import { useAuthStore } from '../../store/authStore';
 
 const TABS = [
@@ -117,14 +118,6 @@ const custodySubLabel = (c) => {
   if (c.batchCode) bits.push(c.batchCode);
   return bits.join(' · ');
 };
-function escapeHtml(value) {
-  return String(value ?? '')
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#39;');
-}
 
 function IssueMaterialTab() {
   const qc = useQueryClient();
@@ -388,121 +381,24 @@ function IssueMaterialTab() {
     ? `${batch.issuedBy.firstName || ''} ${batch.issuedBy.lastName || ''}`.trim()
     : `${currentUser?.firstName || ''} ${currentUser?.lastName || ''}`.trim();
 
+  /** 80mm thermal / check-style roll — not A4 document. */
   const printNakladnoy = (payload) => {
     const doc = payload || batch;
     if (!doc?.batchCode) return;
-    const company = tenant?.name || 'XBuild';
-    const ustaTxt = doc.usta
-      ? `${doc.usta.firstName || ''} ${doc.usta.lastName || ''}`.trim()
-      : ustaLabelText;
-    const whTxt = doc.warehouse?.name || warehouseLabelText || '—';
-    const blockTxt = doc.block
-      ? (doc.block.name || doc.block.blockName || doc.block.code || '')
-      : blockLabelText;
-    const issuerTxt = doc.issuedBy
-      ? `${doc.issuedBy.firstName || ''} ${doc.issuedBy.lastName || ''}`.trim()
-      : issuerLabelText;
-    const url = `${window.location.origin}/custody/batch/${doc.batchCode}`;
-    const rows = (doc.items || []).map((it, i) => `
-      <tr>
-        <td class="n">${i + 1}</td>
-        <td class="name">${escapeHtml(it.name || '—')}</td>
-        <td class="unit">${escapeHtml(it.unit || '')}</td>
-        <td class="qty">${formatNumber(it.quantity)}</td>
-        <td class="floor">${escapeHtml(it.floorLabel || '—')}</td>
-      </tr>
-    `).join('');
-    const html = `<!DOCTYPE html>
-<html><head><meta charset="utf-8" />
-<title>Накладной — ${escapeHtml(doc.batchCode)}</title>
-<style>
-  @page { size: A4; margin: 12mm; }
-  * { box-sizing: border-box; }
-  body { font-family: Arial, Helvetica, sans-serif; font-size: 11pt; color: #0f172a; margin: 0; }
-  .page { max-width: 190mm; margin: 0 auto; }
-  .header { text-align: center; padding-bottom: 10px; border-bottom: 2px solid #0f172a; margin-bottom: 12px; }
-  .org { font-size: 16pt; font-weight: 800; letter-spacing: .02em; }
-  .title { font-size: 13pt; font-weight: 700; margin-top: 4px; }
-  .docnum { font-size: 9pt; color: #64748b; margin-top: 3px; }
-  table.info { width: 100%; border-collapse: collapse; margin-bottom: 12px; }
-  table.info td { padding: 5px 6px; vertical-align: top; border-bottom: 1px solid #e2e8f0; font-size: 10pt; }
-  table.info .lbl { width: 34%; color: #64748b; }
-  table.info .val { font-weight: 600; }
-  table.lines { width: 100%; border-collapse: collapse; margin-top: 6px; }
-  table.lines th { background: #f1f5f9; text-align: left; font-size: 8.5pt; padding: 6px 5px; border: 1px solid #cbd5e1; text-transform: uppercase; letter-spacing: .04em; color: #475569; }
-  table.lines td { padding: 6px 5px; border: 1px solid #e2e8f0; font-size: 10pt; vertical-align: top; }
-  td.n { width: 28px; text-align: center; color: #64748b; }
-  td.qty { text-align: right; font-weight: 700; white-space: nowrap; }
-  td.unit, td.floor { white-space: nowrap; color: #334155; }
-  .total { margin-top: 8px; font-size: 10pt; }
-  .qr-wrap { display: flex; align-items: center; gap: 14px; margin-top: 14px; }
-  .code { font-family: monospace; font-weight: 800; letter-spacing: .04em; }
-  .foot { margin-top: 10px; font-size: 8.5pt; color: #64748b; line-height: 1.5; }
-  .signs { display: flex; justify-content: space-between; margin-top: 28px; }
-  .signs .col { width: 45%; text-align: center; font-size: 9pt; color: #475569; }
-  .signs .line { border-top: 1px solid #94a3b8; margin: 28px auto 4px; width: 80%; }
-  @media print { body { print-color-adjust: exact; -webkit-print-color-adjust: exact; } }
-</style></head><body>
-<div class="page">
-  <div class="header">
-    <div class="org">${escapeHtml(company)}</div>
-    <div class="title">ЧИҚАРИШ НАКЛАДНОЙСИ</div>
-    <div class="docnum">№ ${escapeHtml(doc.batchCode)} &nbsp;•&nbsp; ${escapeHtml(formatDateTime(doc.issuedAt || new Date()))}</div>
-  </div>
-  <table class="info">
-    <tr><td class="lbl">Олувчи (уста)</td><td class="val">${escapeHtml(ustaTxt || '—')}</td></tr>
-    <tr><td class="lbl">Омбор</td><td class="val">${escapeHtml(whTxt || '—')}</td></tr>
-    ${blockTxt ? `<tr><td class="lbl">Блок / объект</td><td class="val">${escapeHtml(blockTxt)}</td></tr>` : ''}
-    <tr><td class="lbl">Берган (омборчи)</td><td class="val">${escapeHtml(issuerTxt || '—')}</td></tr>
-  </table>
-  <table class="lines">
-    <thead>
-      <tr>
-        <th>#</th>
-        <th>Материал</th>
-        <th>Ўлчов</th>
-        <th>Миқдор</th>
-        <th>Қават</th>
-      </tr>
-    </thead>
-    <tbody>${rows}</tbody>
-  </table>
-  <p class="total"><b>Жами позиция:</b> ${(doc.items || []).length} тур</p>
-  <div class="qr-wrap">
-    <img id="receipt-qr" alt="QR" width="110" height="110" />
-    <div>
-      <div class="code">${escapeHtml(doc.batchCode)}</div>
-      <p class="foot" style="margin:4px 0 0">QR сканерлаб партия таркибини кўринг. Ушбу накладной берилган материалларнинг расмий ҳужжатидир.</p>
-    </div>
-  </div>
-  <div class="signs">
-    <div class="col"><div class="line"></div>Омборчи имзоси</div>
-    <div class="col"><div class="line"></div>Уста имзоси</div>
-  </div>
-</div>
-<script src="https://cdn.jsdelivr.net/npm/qrcode@1.5.3/build/qrcode.min.js"><\/script>
-<script>
-  (function(){
-    var url = ${JSON.stringify(url)};
-    function draw() {
-      if (window.QRCode && QRCode.toDataURL) {
-        QRCode.toDataURL(url, { width: 110, margin: 1 }, function(err, dataUrl) {
-          if (!err) {
-            var el = document.getElementById('receipt-qr');
-            if (el) el.src = dataUrl;
-          }
-        });
-      }
-    }
-    draw();
-    setTimeout(function(){ window.print(); }, 400);
-  })();
-<\/script>
-</body></html>`;
-    printHtmlViaIframe(html);
+    printIssueThermalReceipt({
+      ...doc,
+      usta: doc.usta || undefined,
+      ustaName: ustaLabelText,
+      warehouseName: doc.warehouse?.name || warehouseLabelText,
+      blockName: doc.block
+        ? (doc.block.name || doc.block.blockName || doc.block.code || '')
+        : blockLabelText,
+      issuerName: doc.issuedBy
+        ? `${doc.issuedBy.firstName || ''} ${doc.issuedBy.lastName || ''}`.trim()
+        : issuerLabelText,
+    }, { companyName: tenant?.name || 'XBuild' });
   };
 
-  // Keep alias used by modal button
   const printIssueReceipt = () => printNakladnoy(batch);
 
   if (isLoading) return <LoadingOverlay />;
@@ -784,12 +680,12 @@ function IssueMaterialTab() {
       <Modal
         isOpen={!!batch}
         onClose={() => setBatch(null)}
-        title="Чиқариш накладнойси"
+        title="Чиқариш квитанцияси"
         size="md"
         footer={(
           <>
             <Button variant="secondary" onClick={() => setBatch(null)}>Ёпиш</Button>
-            <Button icon={<Printer size={14} />} onClick={printIssueReceipt}>Накладной чоп этиш</Button>
+            <Button icon={<Printer size={14} />} onClick={printIssueReceipt}>Квитанция чоп этиш</Button>
           </>
         )}
       >
@@ -849,7 +745,7 @@ function IssueMaterialTab() {
                 <QRCodeSVG value={batchUrl} size={72} level="M" />
               </div>
               <p className="text-xs text-slate-500 leading-relaxed">
-                Накладной автоматик чоп этилади. Керак бўлса яна «Накладной чоп этиш»ни босинг.
+                80мм лента квитанция автоматик чоп этилади (A4 эмас). Керак бўлса яна «Квитанция чоп этиш»ни босинг.
               </p>
             </div>
           </div>
