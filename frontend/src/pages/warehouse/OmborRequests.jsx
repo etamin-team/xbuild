@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
-  ClipboardList, Package, CheckCircle2, XCircle, Inbox, User, Building2, CalendarClock, Printer,
+  ClipboardList, Package, CheckCircle2, XCircle, Inbox, User, Building2, CalendarClock, Printer, LoaderCircle, Clock3,
 } from 'lucide-react';
 import { QRCodeSVG } from 'qrcode.react';
 import toast from 'react-hot-toast';
@@ -18,10 +18,17 @@ import { cn } from '../../utils/cn';
 import { printIssueThermalReceipt } from '../../utils/printIssueThermalReceipt';
 
 const TABS = [
-  { key: 'pending', label: 'Кутилмоқда' },
+  { key: 'pending', label: 'Янги' },
+  { key: 'collecting', label: 'Йиғиляпти' },
+  { key: 'awaiting_stock', label: 'Кутилмоқда' },
   { key: 'fulfilled', label: 'Бажарилган' },
   { key: 'rejected', label: 'Рад этилган' },
 ];
+
+const STATUS = {
+  collecting: { label: 'Йиғиляпти', cls: 'bg-blue-50 text-blue-700' },
+  awaiting_stock: { label: 'Кутилмоқда', cls: 'bg-amber-50 text-amber-700' },
+};
 
 export default function OmborRequests() {
   const qc = useQueryClient();
@@ -34,6 +41,8 @@ export default function OmborRequests() {
   const [rejectId, setRejectId] = useState(null);
   const [rejectReason, setRejectReason] = useState('');
   const [receipt, setReceipt] = useState(null);
+  const [awaitStockId, setAwaitStockId] = useState(null);
+  const [expectedStockAt, setExpectedStockAt] = useState('');
 
   const { data: requests = [], isLoading } = useQuery({
     queryKey: ['material-requests', tab],
@@ -69,6 +78,26 @@ export default function OmborRequests() {
       qc.invalidateQueries({ queryKey: ['custody-mine'] });
       setFulfillId(null);
       setWarehouseId('');
+    },
+    onError: (e) => toast.error(e?.message || 'Хато'),
+  });
+
+  const startCollectingMut = useMutation({
+    mutationFn: (id) => api.post(`/material-requests/${id}/start-collecting`),
+    onSuccess: (res) => {
+      toast.success(res?.message || 'Заявка йиғишга олинди');
+      qc.invalidateQueries({ queryKey: ['material-requests'] });
+    },
+    onError: (e) => toast.error(e?.message || 'Хато'),
+  });
+
+  const awaitStockMut = useMutation({
+    mutationFn: ({ id, expectedAt }) => api.post(`/material-requests/${id}/await-stock`, { expectedStockAt: new Date(expectedAt).toISOString() }),
+    onSuccess: (res) => {
+      toast.success(res?.message || 'Кутиш вақти сақланди');
+      qc.invalidateQueries({ queryKey: ['material-requests'] });
+      setAwaitStockId(null);
+      setExpectedStockAt('');
     },
     onError: (e) => toast.error(e?.message || 'Хато'),
   });
@@ -155,26 +184,47 @@ export default function OmborRequests() {
                         </li>
                       ))}
                     </ul>
-                    {r.requestedFor && (
-                      <p className="text-sm font-semibold text-violet-700 mt-2 inline-flex items-center gap-1">
-                        <CalendarClock size={14} /> Тайёрлаш вақти: {formatDateTime(r.requestedFor)}
-                      </p>
-                    )}
+                    <div className="mt-2 flex flex-wrap items-center gap-2">
+                      {STATUS[r.status] && <span className={cn('rounded-full px-2 py-0.5 text-[11px] font-semibold', STATUS[r.status].cls)}>{STATUS[r.status].label}</span>}
+                      {r.requestedFor && (
+                        <p className="text-sm font-semibold text-violet-700 inline-flex items-center gap-1">
+                          <CalendarClock size={14} /> Тайёрлаш вақти: {formatDateTime(r.requestedFor)}
+                        </p>
+                      )}
+                      {r.expectedStockAt && (
+                        <p className="text-sm font-semibold text-amber-700 inline-flex items-center gap-1">
+                          <Clock3 size={14} /> Келиши: {formatDateTime(r.expectedStockAt)}
+                        </p>
+                      )}
+                    </div>
                     {r.notes && <p className="text-xs text-slate-500 mt-2">Изоҳ: {r.notes}</p>}
                     {r.rejectReason && <p className="text-xs text-rose-600 mt-2">Сабаб: {r.rejectReason}</p>}
                     {r.custodyBatchCode && (
                       <p className="text-xs text-emerald-700 mt-2 font-mono">Партия: {r.custodyBatchCode}</p>
                     )}
                   </div>
-                  {tab === 'pending' && canFulfill && (
-                    <div className="flex gap-2 shrink-0">
-                      <Button
-                        size="sm"
-                        icon={<CheckCircle2 size={14} />}
-                        onClick={() => { setFulfillId(r._id); setWarehouseId(''); }}
-                      >
-                        Чиқариш
-                      </Button>
+                  {canFulfill && ['pending', 'collecting', 'awaiting_stock'].includes(r.status) && (
+                    <div className="flex flex-wrap gap-2 shrink-0">
+                      {['pending', 'awaiting_stock'].includes(r.status) && (
+                        <Button
+                          size="sm"
+                          icon={<LoaderCircle size={14} />}
+                          loading={startCollectingMut.isPending}
+                          onClick={() => startCollectingMut.mutate(r._id)}
+                        >
+                          Йиғишга олиш
+                        </Button>
+                      )}
+                      {r.status === 'collecting' && (
+                        <Button size="sm" icon={<CheckCircle2 size={14} />} onClick={() => { setFulfillId(r._id); setWarehouseId(''); }}>
+                          Чиқариш
+                        </Button>
+                      )}
+                      {r.status !== 'awaiting_stock' && (
+                        <Button size="sm" variant="secondary" icon={<Clock3 size={14} />} onClick={() => { setAwaitStockId(r._id); setExpectedStockAt(''); }}>
+                          Йўқ
+                        </Button>
+                      )}
                       <Button
                         size="sm"
                         variant="secondary"
@@ -191,6 +241,37 @@ export default function OmborRequests() {
           })}
         </div>
       )}
+
+      <Modal
+        isOpen={!!awaitStockId}
+        onClose={() => setAwaitStockId(null)}
+        title="Материал келиши кутилмоқда"
+        footer={(
+          <>
+            <Button variant="secondary" onClick={() => setAwaitStockId(null)}>Ёпиш</Button>
+            <Button
+              icon={<Clock3 size={14} />}
+              loading={awaitStockMut.isPending}
+              onClick={() => {
+                if (!expectedStockAt) return toast.error('Келиш сана ва вақтини киритинг');
+                awaitStockMut.mutate({ id: awaitStockId, expectedAt: expectedStockAt });
+              }}
+            >
+              Сақлаш
+            </Button>
+          </>
+        )}
+      >
+        <label className="label">Келиш сана ва вақти *</label>
+        <input
+          type="datetime-local"
+          className="input w-full"
+          min={new Date().toISOString().slice(0, 16)}
+          value={expectedStockAt}
+          onChange={(e) => setExpectedStockAt(e.target.value)}
+        />
+        <p className="mt-2 text-xs text-slate-500">Заявка «Кутилмоқда» табига ўтади.</p>
+      </Modal>
 
       <Modal
         isOpen={!!fulfillId}

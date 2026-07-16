@@ -21,7 +21,9 @@ import { useAuthStore } from '../../store/authStore';
 import { cn } from '../../utils/cn';
 
 const STATUS = {
-  pending: { label: 'Кутилмоқда', cls: 'bg-amber-100 text-amber-800' },
+  pending: { label: 'Янги', cls: 'bg-slate-100 text-slate-700' },
+  collecting: { label: 'Йиғиляпти', cls: 'bg-blue-100 text-blue-800' },
+  awaiting_stock: { label: 'Кутилмоқда', cls: 'bg-amber-100 text-amber-800' },
   fulfilled: { label: 'Берилди', cls: 'bg-emerald-100 text-emerald-800' },
   rejected: { label: 'Рад этилди', cls: 'bg-rose-100 text-rose-800' },
   cancelled: { label: 'Бекор', cls: 'bg-slate-100 text-slate-600' },
@@ -216,6 +218,11 @@ export default function UstaRequests() {
                         <CalendarClock size={13} /> Керакли вақт: {formatDateTime(r.requestedFor)}
                       </p>
                     )}
+                    {r.expectedStockAt && (
+                      <p className="text-xs text-amber-700 mt-2 inline-flex items-center gap-1">
+                        <CalendarClock size={13} /> Материал келиши: {formatDateTime(r.expectedStockAt)}
+                      </p>
+                    )}
                     {r.rejectReason && (
                       <p className="text-xs text-rose-600 mt-2">Сабаб: {r.rejectReason}</p>
                     )}
@@ -234,7 +241,7 @@ export default function UstaRequests() {
                         Квитанция
                       </Button>
                     )}
-                    {r.status === 'pending' && (
+                    {['pending', 'collecting', 'awaiting_stock'].includes(r.status) && (
                       <Button
                         size="sm"
                         variant="secondary"

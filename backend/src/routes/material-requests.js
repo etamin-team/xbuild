@@ -196,10 +196,54 @@ router.post('/:id/cancel', async (req, res, next) => {
     if (String(row.requestedBy) !== String(req.user._id) && !STAFF_ROLES.includes(req.user.role)) {
       return error(res, 'Forbidden', 403);
     }
-    if (row.status !== 'pending') return error(res, 'Фақат кутилаётган заявкани бекор қилиш мумкин', 400);
+    if (!['pending', 'collecting', 'awaiting_stock'].includes(row.status)) {
+      return error(res, 'Фақат очиқ заявкани бекор қилиш мумкин', 400);
+    }
     row.status = 'cancelled';
     await row.save();
     return success(res, row, 'Заявка бекор қилинди');
+  } catch (err) { next(err); }
+});
+
+/**
+ * POST /api/v1/material-requests/:id/start-collecting
+ * Storekeeper starts picking the request. A waiting request can resume here.
+ */
+router.post('/:id/start-collecting', async (req, res, next) => {
+  try {
+    if (!STAFF_ROLES.includes(req.user.role)) return error(res, 'Forbidden', 403);
+    if (!isObjectId(req.params.id)) return error(res, 'Invalid id', 400);
+    const row = await MaterialRequest.findOneAndUpdate(
+      { _id: req.params.id, tenantId: req.tenantId, status: { $in: ['pending', 'awaiting_stock'] } },
+      { $set: { status: 'collecting', collectingBy: req.user._id, collectingAt: new Date() } },
+      { new: true },
+    );
+    if (!row) return error(res, 'Заявка топилмади ёки статусни ўзгартириб бўлмайди', 400);
+    await notifyMaterialRequestStatus({ tenantId: req.tenantId, actor: req.user, request: row, statusLabel: 'йиғиляпти' });
+    return success(res, await populateRequest(MaterialRequest.findById(row._id)), 'Заявка йиғишга олинди');
+  } catch (err) { next(err); }
+});
+
+/**
+ * POST /api/v1/material-requests/:id/await-stock
+ * Body: { expectedStockAt } — material is unavailable and an expected arrival is required.
+ */
+router.post('/:id/await-stock', async (req, res, next) => {
+  try {
+    if (!STAFF_ROLES.includes(req.user.role)) return error(res, 'Forbidden', 403);
+    if (!isObjectId(req.params.id)) return error(res, 'Invalid id', 400);
+    const expectedStockAt = new Date(req.body.expectedStockAt);
+    if (Number.isNaN(expectedStockAt.getTime()) || expectedStockAt <= new Date()) {
+      return error(res, 'Келиш сана ва вақти келажакда бўлиши керак', 400);
+    }
+    const row = await MaterialRequest.findOneAndUpdate(
+      { _id: req.params.id, tenantId: req.tenantId, status: { $in: ['pending', 'collecting'] } },
+      { $set: { status: 'awaiting_stock', awaitingStockBy: req.user._id, awaitingStockAt: new Date(), expectedStockAt } },
+      { new: true },
+    );
+    if (!row) return error(res, 'Заявка топилмади ёки статусни ўзгартириб бўлмайди', 400);
+    await notifyMaterialRequestStatus({ tenantId: req.tenantId, actor: req.user, request: row, statusLabel: 'материал келиши кутилмоқда' });
+    return success(res, await populateRequest(MaterialRequest.findById(row._id)), 'Кутиш вақти сақланди');
   } catch (err) { next(err); }
 });
 
@@ -212,7 +256,7 @@ router.post('/:id/reject', async (req, res, next) => {
     if (!isObjectId(req.params.id)) return error(res, 'Invalid id', 400);
 
     const row = await MaterialRequest.findOneAndUpdate(
-      { _id: req.params.id, tenantId: req.tenantId, status: 'pending' },
+      { _id: req.params.id, tenantId: req.tenantId, status: { $in: ['pending', 'collecting', 'awaiting_stock'] } },
       {
         $set: {
           status: 'rejected',
@@ -253,7 +297,7 @@ router.post('/:id/fulfill', async (req, res, next) => {
     if (!warehouse) return notFound(res, 'Омбор топилмади');
 
     const claimed = await MaterialRequest.findOneAndUpdate(
-      { _id: req.params.id, tenantId: req.tenantId, status: 'pending' },
+      { _id: req.params.id, tenantId: req.tenantId, status: { $in: ['pending', 'collecting'] } },
       { $set: { status: 'fulfilled', fulfilledBy: req.user._id, fulfilledAt: new Date(), warehouseId } },
       { new: false },
     );
@@ -266,7 +310,7 @@ router.post('/:id/fulfill', async (req, res, next) => {
       isActive: true,
     }).select('firstName lastName');
     if (!usta) {
-      await MaterialRequest.updateOne({ _id: claimed._id }, { $set: { status: 'pending', fulfilledBy: null, fulfilledAt: null, warehouseId: null } });
+      await MaterialRequest.updateOne({ _id: claimed._id }, { $set: { status: claimed.status, fulfilledBy: null, fulfilledAt: null, warehouseId: null } });
       return error(res, 'Уста топилмади', 400);
     }
 
@@ -329,7 +373,7 @@ router.post('/:id/fulfill', async (req, res, next) => {
       }
       await MaterialRequest.updateOne(
         { _id: claimed._id },
-        { $set: { status: 'pending', fulfilledBy: null, fulfilledAt: null, warehouseId: null } },
+        { $set: { status: claimed.status, fulfilledBy: null, fulfilledAt: null, warehouseId: null } },
       );
       if (e && e.httpError) return error(res, e.httpError, 400);
       throw e;
