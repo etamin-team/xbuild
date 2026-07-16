@@ -12,6 +12,7 @@ import { Modal } from '../../components/common/Modal';
 import { Button } from '../../components/common/Button';
 import { MapPickerModal } from '../../components/common/MapPickerModal';
 import { SumInput } from '../../components/common/SumInput';
+import { omitEmptyObjectIds } from '../../utils/objectIds';
 import { MAX_FLOOR_PLANS, projectFormSchema, projectToDefaults } from './projectFormSchema';
 
 export function ProjectFormModal({ apiConfig, isOpen, onClose, project = null, onSuccess, parentProject = null }) {
@@ -163,10 +164,10 @@ export function ProjectFormModal({ apiConfig, isOpen, onClose, project = null, o
   const onSubmit = handleSubmit(async (formData) => {
     const { pricePerSqm, defaultArea, ...projectData } = formData;
 
-    const payload = {
+    const payload = omitEmptyObjectIds({
       ...projectData,
       images: floorPlanImages.map((i) => i.url).filter(Boolean),
-    };
+    }, ['parentId']);
     if (parentProject) payload.parentId = String(parentProject._id);
     if (pickedLocation?.lat && pickedLocation?.lng) payload.location = pickedLocation;
     else if (isEdit) payload.location = {};

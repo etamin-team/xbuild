@@ -6,6 +6,18 @@ const Apartment = require('../models/Apartment');
 const { success, created, paginated, error, notFound } = require('../utils/response');
 const { calculateProjectActualBudget, mapProjectActualBudgets } = require('../utils/projectBudget');
 const { computeUndergroundCount } = require('../utils/floors');
+const { sanitizeObjectIds, sanitizeObjectIdArray } = require('../utils/objectIds');
+
+const OPTIONAL_PROJECT_OBJECT_ID_KEYS = ['parentId'];
+
+function sanitizeProjectBody(body) {
+  const next = { ...body };
+  sanitizeObjectIds(next, OPTIONAL_PROJECT_OBJECT_ID_KEYS);
+  if (Array.isArray(next.responsibleUsers)) {
+    next.responsibleUsers = sanitizeObjectIdArray(next.responsibleUsers);
+  }
+  return next;
+}
 
 function generateBlockQrCode() {
   return `BLK-${uuidv4().replace(/-/g, '').slice(0, 8).toUpperCase()}`;
@@ -241,7 +253,8 @@ const getOne = async (req, res, next) => {
 
 const create = async (req, res, next) => {
   try {
-    const project = new Project({ ...req.body, tenantId: req.tenantId, createdBy: req.user._id });
+    const body = sanitizeProjectBody(req.body);
+    const project = new Project({ ...body, tenantId: req.tenantId, createdBy: req.user._id });
     await project.save();
 
     if (req.body.createDefaultStages) {
@@ -265,9 +278,10 @@ const create = async (req, res, next) => {
 
 const update = async (req, res, next) => {
   try {
+    const body = sanitizeProjectBody(req.body);
     const project = await Project.findOneAndUpdate(
       { _id: req.params.id, tenantId: req.tenantId },
-      { ...req.body, updatedAt: new Date() },
+      { ...body, updatedAt: new Date() },
       { new: true, runValidators: true }
     );
     if (!project) return notFound(res);

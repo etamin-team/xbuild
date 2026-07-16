@@ -4,8 +4,13 @@ const { authenticate, checkPermission } = require('../middleware/auth');
 const Apartment = require('../models/sales-department/SalesApartment');
 const Sale = require('../models/sales-department/DepartmentSale');
 const { success, created, paginated, notFound } = require('../utils/response');
+const { sanitizeObjectIds } = require('../utils/objectIds');
 
 router.use(authenticate);
+
+const OPTIONAL_APARTMENT_OBJECT_ID_KEYS = [
+  'clientId', 'saleId', 'linkedUnitId', 'linkedBasementId',
+];
 
 router.get('/', checkPermission('apartments', 'view'), async (req, res, next) => {
   try {
@@ -24,7 +29,9 @@ router.get('/', checkPermission('apartments', 'view'), async (req, res, next) =>
 
 router.post('/', checkPermission('apartments', 'create'), async (req, res, next) => {
   try {
-    const apt = new Apartment({ ...req.body, tenantId: req.tenantId, createdBy: req.user._id });
+    const body = { ...req.body };
+    sanitizeObjectIds(body, OPTIONAL_APARTMENT_OBJECT_ID_KEYS);
+    const apt = new Apartment({ ...body, tenantId: req.tenantId, createdBy: req.user._id });
     await apt.save();
     return created(res, apt);
   } catch (err) { next(err); }
@@ -113,7 +120,9 @@ router.get('/:id/history', checkPermission('apartments', 'view'), async (req, re
 
 router.put('/:id', checkPermission('apartments', 'edit'), async (req, res, next) => {
   try {
-    const apt = await Apartment.findOneAndUpdate({ _id: req.params.id, tenantId: req.tenantId }, req.body, { new: true });
+    const body = { ...req.body };
+    sanitizeObjectIds(body, OPTIONAL_APARTMENT_OBJECT_ID_KEYS);
+    const apt = await Apartment.findOneAndUpdate({ _id: req.params.id, tenantId: req.tenantId }, body, { new: true });
     if (!apt) return notFound(res);
     return success(res, apt, 'Updated');
   } catch (err) { next(err); }

@@ -7,8 +7,11 @@ const { createMaterialNotifications, createMaterialPriceChangeNotifications } = 
 const { canViewProductPrices, canSetUnitCost, stripPricesForUser } = require('../utils/priceVisibility');
 const WarehouseStock = require('../models/WarehouseStock');
 const { attachAggregatedStock, activeStockFilter } = require('../utils/materialStock');
+const { sanitizeObjectIds } = require('../utils/objectIds');
 
 router.use(authenticate);
+
+const OPTIONAL_MATERIAL_OBJECT_ID_KEYS = ['warehouseId'];
 
 /** Catalog stock is a rolled-up cache of WarehouseStock — never accept client writes. */
 const STOCK_CACHE_KEYS = ['currentStock', 'totalReceived', 'totalIssued'];
@@ -91,6 +94,7 @@ router.post('/', checkPermission('materials', 'create'), async (req, res, next) 
     if (!brand?.trim()) return error(res, 'brand is required', 400);
 
     const payload = applyMaterialPricePolicy(req, req.body);
+    sanitizeObjectIds(payload, OPTIONAL_MATERIAL_OBJECT_ID_KEYS);
     const material = new Material({
       ...payload,
       manufacturer: manufacturer.trim(),
@@ -187,6 +191,7 @@ router.put('/:id', checkPermission('materials', 'edit'), async (req, res, next) 
     if (!nextBrand?.trim()) return error(res, 'brand is required', 400);
 
     const payload = applyMaterialPricePolicy(req, req.body);
+    sanitizeObjectIds(payload, OPTIONAL_MATERIAL_OBJECT_ID_KEYS);
     const previous = existing.toObject();
 
     const setPayload = { ...payload };

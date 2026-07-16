@@ -8,8 +8,11 @@ const Worker = require('../models/Worker');
 const { success, created, paginated, notFound, error } = require('../utils/response');
 const { syncProjectActualBudget } = require('../utils/projectBudget');
 const { getDefaultSmetaItems }    = require('../utils/smetaTemplates');
+const { sanitizeObjectIds } = require('../utils/objectIds');
 
 router.use(authenticate);
+
+const OPTIONAL_STAGE_OBJECT_ID_KEYS = ['projectId', 'smetaApprovedBy'];
 
 router.get('/', async (req, res, next) => {
   try {
@@ -34,8 +37,11 @@ router.post('/', authorize('admin', 'super_admin'), async (req, res, next) => {
     const defaultItems = getDefaultSmetaItems(stageType);
     const smetaBudget  = defaultItems.reduce((s, i) => s + (i.amount || 0), 0);
 
+    const body = { ...req.body };
+    sanitizeObjectIds(body, OPTIONAL_STAGE_OBJECT_ID_KEYS);
+
     const stage = new Stage({
-      ...req.body,
+      ...body,
       tenantId:   req.tenantId,
       createdBy:  req.user._id,
       smetaItems: defaultItems,
@@ -122,9 +128,12 @@ router.put('/:id', authorize('admin', 'super_admin'), async (req, res, next) => 
     const currentStage = await Stage.findOne({ _id: req.params.id, tenantId: req.tenantId }).select('projectId');
     if (!currentStage) return notFound(res);
 
+    const body = { ...req.body };
+    sanitizeObjectIds(body, OPTIONAL_STAGE_OBJECT_ID_KEYS);
+
     const stage = await Stage.findOneAndUpdate(
       { _id: req.params.id, tenantId: req.tenantId },
-      req.body,
+      body,
       { new: true }
     ).populate('projectId', 'name floors');
     await syncProjectActualBudget(stage.projectId._id || stage.projectId, req.tenantId);

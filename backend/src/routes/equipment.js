@@ -1,16 +1,18 @@
 const express = require('express');
 const router = express.Router();
-const mongoose = require('mongoose');
 const { authenticate, authorize, checkPermission } = require('../middleware/auth');
 const Equipment = require('../models/Equipment');
 const { CATEGORIES, categoryForType } = require('../constants/equipment');
 const { success, created, paginated, notFound, error } = require('../utils/response');
 const { stripPricesForUser } = require('../utils/priceVisibility');
+const { optionalObjectId, sanitizeObjectIds } = require('../utils/objectIds');
 
 router.use(authenticate);
 
 // Auto-техника (supervisor/foreman) + омбор ускуналари (storekeeper); lookup also used on custody batch (usta).
 const EQUIPMENT_LOOKUP_ROLES = ['admin', 'super_admin', 'supervisor', 'foreman', 'storekeeper', 'usta'];
+const OPTIONAL_EQUIPMENT_OBJECT_ID_KEYS = ['assignedProject'];
+const OPTIONAL_FUEL_OBJECT_ID_KEYS = ['projectId'];
 
 function qrCodeForId(id) {
   const hex = String(id).replace(/[^a-f0-9]/gi, '').slice(-8).toUpperCase() || 'EQ';
@@ -18,7 +20,7 @@ function qrCodeForId(id) {
 }
 
 function isObjectId(value) {
-  return mongoose.Types.ObjectId.isValid(value);
+  return !!optionalObjectId(value);
 }
 
 router.get('/', checkPermission('equipment', 'view'), async (req, res, next) => {
@@ -105,6 +107,7 @@ router.post('/', checkPermission('equipment', 'create'), async (req, res, next) 
       body.quantity = 1;
     }
     if (body.qrCode) body.qrCode = String(body.qrCode).trim().toUpperCase();
+    sanitizeObjectIds(body, OPTIONAL_EQUIPMENT_OBJECT_ID_KEYS);
 
     const eq = new Equipment({ ...body, tenantId: req.tenantId, createdBy: req.user._id });
     if (!eq.qrCode) eq.qrCode = qrCodeForId(eq._id);
@@ -151,6 +154,7 @@ router.put('/:id', checkPermission('equipment', 'edit'), async (req, res, next) 
     if (body.qrCode != null && body.qrCode !== '') {
       body.qrCode = String(body.qrCode).trim().toUpperCase();
     }
+    sanitizeObjectIds(body, OPTIONAL_EQUIPMENT_OBJECT_ID_KEYS);
     const eq = await Equipment.findOneAndUpdate(
       { _id: req.params.id, tenantId: req.tenantId },
       body,
@@ -179,9 +183,11 @@ router.delete('/:id', checkPermission('equipment', 'delete'), async (req, res, n
 
 router.post('/:id/fuel', checkPermission('equipment', 'edit'), async (req, res, next) => {
   try {
+    const fuelEntry = { ...req.body, date: req.body.date || new Date() };
+    sanitizeObjectIds(fuelEntry, OPTIONAL_FUEL_OBJECT_ID_KEYS);
     const eq = await Equipment.findOneAndUpdate(
       { _id: req.params.id, tenantId: req.tenantId },
-      { $push: { fuelLog: { ...req.body, date: req.body.date || new Date() } }, $inc: { totalMotoHours: req.body.motoHours || 0 } },
+      { $push: { fuelLog: fuelEntry }, $inc: { totalMotoHours: req.body.motoHours || 0 } },
       { new: true }
     );
     if (!eq) return notFound(res);

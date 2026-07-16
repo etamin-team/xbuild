@@ -1,5 +1,6 @@
 const express = require('express');
 const { success, created, paginated, notFound, error } = require('../../utils/response');
+const { optionalObjectId } = require('../../utils/objectIds');
 
 /**
  * Shared CRM tasks router for CRM and Sales Department modules.
@@ -124,19 +125,20 @@ function createCrmTasksRouter({
     try {
       const { clientId, saleId, type, title, description, dueDate, priority, assignedTo } = req.body;
       if (!clientId) return error(res, 'Мижоз танланмаган', 400);
+      if (!optionalObjectId(clientId)) return error(res, 'Мижоз танланмаган', 400);
       if (!title) return error(res, 'Вазифа номи талаб қилинади', 400);
       if (!dueDate) return error(res, 'Сана талаб қилинади', 400);
 
       const task = await TaskModel.create({
         tenantId: req.tenantId,
         clientId,
-        saleId: saleId || undefined,
+        saleId: optionalObjectId(saleId),
         type: type || 'call',
         title,
         description: description || '',
         dueDate: new Date(dueDate),
         priority: priority || 'medium',
-        assignedTo: assignedTo || req.user._id,
+        assignedTo: optionalObjectId(assignedTo) || req.user._id,
         createdBy: req.user._id,
       });
 
@@ -158,7 +160,10 @@ function createCrmTasksRouter({
       if (description !== undefined) update.description = description;
       if (dueDate) update.dueDate = new Date(dueDate);
       if (priority) update.priority = priority;
-      if (assignedTo) update.assignedTo = assignedTo;
+      if (assignedTo !== undefined) {
+        const cleaned = optionalObjectId(assignedTo);
+        if (cleaned) update.assignedTo = cleaned;
+      }
       if (result !== undefined) update.result = result;
 
       if (status) {

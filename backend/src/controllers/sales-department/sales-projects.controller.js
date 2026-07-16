@@ -4,7 +4,18 @@ const Stage = require('../../models/Stage');
 const Apartment = require('../../models/sales-department/SalesApartment');
 const { success, created, paginated, error, notFound } = require('../../utils/response');
 const { calculateProjectActualBudget, mapProjectActualBudgets } = require('../../utils/projectBudget');
+const { sanitizeObjectIds, sanitizeObjectIdArray } = require('../../utils/objectIds');
 
+const OPTIONAL_PROJECT_OBJECT_ID_KEYS = ['parentId'];
+
+function sanitizeProjectBody(body) {
+  const next = { ...body };
+  sanitizeObjectIds(next, OPTIONAL_PROJECT_OBJECT_ID_KEYS);
+  if (Array.isArray(next.responsibleUsers)) {
+    next.responsibleUsers = sanitizeObjectIdArray(next.responsibleUsers);
+  }
+  return next;
+}
 const getAll = async (req, res, next) => {
   try {
     const { page = 1, limit = 200, status, search, grouped, parentId } = req.query;
@@ -223,7 +234,8 @@ const getOne = async (req, res, next) => {
 
 const create = async (req, res, next) => {
   try {
-    const project = new Project({ ...req.body, tenantId: req.tenantId, createdBy: req.user._id });
+    const body = sanitizeProjectBody(req.body);
+    const project = new Project({ ...body, tenantId: req.tenantId, createdBy: req.user._id });
     await project.save();
 
     if (req.body.createDefaultStages) {
@@ -247,9 +259,10 @@ const create = async (req, res, next) => {
 
 const update = async (req, res, next) => {
   try {
+    const body = sanitizeProjectBody(req.body);
     const project = await Project.findOneAndUpdate(
       { _id: req.params.id, tenantId: req.tenantId },
-      { ...req.body, updatedAt: new Date() },
+      { ...body, updatedAt: new Date() },
       { new: true, runValidators: true }
     );
     if (!project) return notFound(res);

@@ -1,6 +1,5 @@
 const express = require('express');
 const router = express.Router();
-const mongoose = require('mongoose');
 const { authenticate, checkPermission } = require('../middleware/auth');
 const Purchase = require('../models/Purchase');
 const Material = require('../models/Material');
@@ -12,11 +11,14 @@ const Supplier = require('../models/Supplier');
 const { success, created, paginated, notFound, error } = require('../utils/response');
 const costing = require('../services/costing');
 const { syncMaterialAggregate } = require('../utils/materialStock');
+const { optionalObjectId, sanitizeObjectIds } = require('../utils/objectIds');
 
 router.use(authenticate);
 
-function isObjectId(v) { return mongoose.Types.ObjectId.isValid(v); }
+function isObjectId(v) { return !!optionalObjectId(v); }
 function normalizeNumber(v, fallback = 0) { const n = Number(v); return Number.isFinite(n) ? n : fallback; }
+
+const OPTIONAL_PURCHASE_OBJECT_ID_KEYS = ['supplierId', 'warehouseId', 'responsibleId'];
 
 async function generateNumber(tenantId, type) {
   const prefix = type === 'order' ? 'PO' : 'PR';
@@ -175,10 +177,11 @@ router.put('/:id', checkPermission('warehouse', 'edit'), async (req, res, next) 
 
     const { items, ...rest } = req.body;
     const update = { ...rest };
+    sanitizeObjectIds(update, OPTIONAL_PURCHASE_OBJECT_ID_KEYS);
 
     if (items?.length) {
       const processedItems = items.map((item) => ({
-        materialId: item.materialId,
+        materialId: optionalObjectId(item.materialId),
         name: item.name || '',
         sku: item.sku || '',
         unit: item.unit || '',
@@ -189,6 +192,11 @@ router.put('/:id', checkPermission('warehouse', 'edit'), async (req, res, next) 
         batchNumber: item.batchNumber || '',
         receivedQuantity: item.receivedQuantity || 0,
       }));
+      for (let i = 0; i < processedItems.length; i += 1) {
+        if (!processedItems[i].materialId) {
+          return error(res, `${i + 1}-позиция: материални танланг`, 400);
+        }
+      }
       update.items = processedItems;
       update.totalAmount = processedItems.reduce((sum, i) => sum + i.totalPrice, 0);
     }

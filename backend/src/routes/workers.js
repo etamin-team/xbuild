@@ -3,8 +3,12 @@ const router = express.Router();
 const { authenticate, checkPermission } = require('../middleware/auth');
 const Worker = require('../models/Worker');
 const { success, created, paginated, notFound } = require('../utils/response');
+const { sanitizeObjectIds } = require('../utils/objectIds');
 
 router.use(authenticate);
+
+const OPTIONAL_WORKER_OBJECT_ID_KEYS = ['assignedProject'];
+const OPTIONAL_ATTENDANCE_OBJECT_ID_KEYS = ['stageId'];
 
 router.get('/', checkPermission('workers', 'view'), async (req, res, next) => {
   try {
@@ -24,7 +28,9 @@ router.get('/', checkPermission('workers', 'view'), async (req, res, next) => {
 
 router.post('/', checkPermission('workers', 'create'), async (req, res, next) => {
   try {
-    const worker = new Worker({ ...req.body, tenantId: req.tenantId, createdBy: req.user._id });
+    const body = { ...req.body };
+    sanitizeObjectIds(body, OPTIONAL_WORKER_OBJECT_ID_KEYS);
+    const worker = new Worker({ ...body, tenantId: req.tenantId, createdBy: req.user._id });
     await worker.save();
     return created(res, worker);
   } catch (err) { next(err); }
@@ -40,7 +46,9 @@ router.get('/:id', checkPermission('workers', 'view'), async (req, res, next) =>
 
 router.put('/:id', checkPermission('workers', 'edit'), async (req, res, next) => {
   try {
-    const worker = await Worker.findOneAndUpdate({ _id: req.params.id, tenantId: req.tenantId }, req.body, { new: true });
+    const body = { ...req.body };
+    sanitizeObjectIds(body, OPTIONAL_WORKER_OBJECT_ID_KEYS);
+    const worker = await Worker.findOneAndUpdate({ _id: req.params.id, tenantId: req.tenantId }, body, { new: true });
     if (!worker) return notFound(res);
     return success(res, worker, 'Updated');
   } catch (err) { next(err); }
@@ -55,9 +63,11 @@ router.delete('/:id', checkPermission('workers', 'delete'), async (req, res, nex
 
 router.post('/:id/attendance', checkPermission('workers', 'edit'), async (req, res, next) => {
   try {
+    const entry = { ...req.body, date: req.body.date || new Date() };
+    sanitizeObjectIds(entry, OPTIONAL_ATTENDANCE_OBJECT_ID_KEYS);
     const worker = await Worker.findOneAndUpdate(
       { _id: req.params.id, tenantId: req.tenantId },
-      { $push: { attendance: { ...req.body, date: req.body.date || new Date() } } },
+      { $push: { attendance: entry } },
       { new: true }
     );
     if (!worker) return notFound(res);

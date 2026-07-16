@@ -30,6 +30,11 @@ const {
   convertToPdf,
   downloadBuffer,
 } = require('../services/contractGenerator');
+const { sanitizeObjectIds, optionalObjectId } = require('../utils/objectIds');
+
+const OPTIONAL_SALE_OBJECT_ID_KEYS = [
+  'salesManagerId', 'promoCodeId', 'contractTemplateId', 'cancelledBy',
+];
 
 const DOCX_MIME = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
 
@@ -454,9 +459,12 @@ router.post('/', async (req, res, next) => {
         }
       : { cashAmount: 0, mortgageAmount: 0 };
 
+    const body = { ...req.body };
+    sanitizeObjectIds(body, OPTIONAL_SALE_OBJECT_ID_KEYS);
+
     const sale = new Sale({
-      ...req.body, tenantId: req.tenantId, contractNumber,
-      salesManagerId: req.body.salesManagerId || req.user._id,
+      ...body, tenantId: req.tenantId, contractNumber,
+      salesManagerId: optionalObjectId(body.salesManagerId) || req.user._id,
       totalPrice,
       initialPayment,
       remainingAmount,
@@ -466,7 +474,7 @@ router.post('/', async (req, res, next) => {
       paymentPlanMethod: req.body.paymentPlanMethod || 'auto',
       mixedPayment,
 
-      ...(req.body.contractTemplateId ? { contractTemplateId: req.body.contractTemplateId } : {}),
+      ...(optionalObjectId(req.body.contractTemplateId) ? { contractTemplateId: optionalObjectId(req.body.contractTemplateId) } : {}),
       createdBy: req.user._id,
 
       ...(promoCodeDoc ? {
@@ -574,11 +582,11 @@ router.post('/', async (req, res, next) => {
     await client.save();
 
     let generatedContract = null;
-    if (req.body.contractTemplateId) {
+    if (optionalObjectId(req.body.contractTemplateId)) {
       try {
         generatedContract = await generateContractForSale({
           sale, client, apartment: apt, project, manager,
-          templateId: req.body.contractTemplateId,
+          templateId: optionalObjectId(req.body.contractTemplateId),
           mixedPayment: sale.mixedPayment,
           tenantId: req.tenantId,
           user: req.user,
@@ -640,7 +648,9 @@ router.put('/:id', async (req, res, next) => {
   try {
     const sale = await Sale.findOne({ _id: req.params.id, tenantId: req.tenantId });
     if (!sale) return notFound(res);
-    Object.assign(sale, req.body);
+    const body = { ...req.body };
+    sanitizeObjectIds(body, OPTIONAL_SALE_OBJECT_ID_KEYS);
+    Object.assign(sale, body);
 
     const paymentFieldsChanged = ['paymentType', 'totalPrice', 'initialPayment', 'contractDate', 'installmentMonths', 'installmentAmount', 'paymentPlanMethod']
       .some((field) => Object.prototype.hasOwnProperty.call(req.body, field));

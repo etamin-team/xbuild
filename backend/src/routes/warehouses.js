@@ -1,6 +1,5 @@
 const express = require('express');
 const router = express.Router();
-const mongoose = require('mongoose');
 const { authenticate, checkPermission } = require('../middleware/auth');
 const Warehouse = require('../models/Warehouse');
 const WarehouseStock = require('../models/WarehouseStock');
@@ -21,13 +20,23 @@ const {
 const costing = require('../services/costing');
 const { checkFloorLimitByStage } = require('../utils/floorLimit');
 const { syncMaterialAggregate, activeStockFilter } = require('../utils/materialStock');
+const { optionalObjectId, sanitizeObjectIds } = require('../utils/objectIds');
 
 router.use(authenticate);
 
 const MOVEMENT_TYPES = ['receipt', 'issue', 'transfer', 'adjustment', 'return', 'writeoff'];
 
+/** Optional ObjectId keys commonly sent as "" from warehouse operation forms. */
+const OPTIONAL_MOVEMENT_OBJECT_ID_KEYS = [
+  'projectId', 'stageId', 'supplierId', 'toWarehouseId', 'materialId',
+  'fromWarehouseId', 'clientId',
+];
+
+/** Optional ObjectId keys on warehouse create/update. */
+const OPTIONAL_WAREHOUSE_OBJECT_ID_KEYS = ['manager'];
+
 function isObjectId(value) {
-  return mongoose.Types.ObjectId.isValid(value);
+  return !!optionalObjectId(value);
 }
 
 function normalizeNumber(value, fallback = 0) {
@@ -184,7 +193,9 @@ router.get('/', checkPermission('warehouse', 'view'), async (req, res, next) => 
 
 router.post('/', checkPermission('warehouse', 'create'), async (req, res, next) => {
   try {
-    const warehouse = new Warehouse({ ...req.body, tenantId: req.tenantId, createdBy: req.user._id });
+    const body = { ...req.body };
+    sanitizeObjectIds(body, OPTIONAL_WAREHOUSE_OBJECT_ID_KEYS);
+    const warehouse = new Warehouse({ ...body, tenantId: req.tenantId, createdBy: req.user._id });
     await warehouse.save();
     return created(res, warehouse);
   } catch (err) { next(err); }
@@ -203,9 +214,11 @@ router.put('/:id', checkPermission('warehouse', 'edit'), async (req, res, next) 
     const accessible = await ensureWarehouseAccess(req, req.params.id);
     if (!accessible) return notFound(res);
 
+    const body = { ...req.body };
+    sanitizeObjectIds(body, OPTIONAL_WAREHOUSE_OBJECT_ID_KEYS);
     const warehouse = await Warehouse.findOneAndUpdate(
       { _id: req.params.id, tenantId: req.tenantId },
-      req.body,
+      body,
       { new: true }
     );
 
@@ -347,6 +360,7 @@ async function validateMaterialAndWarehouse(req, warehouseId, materialId) {
 
 router.post('/:id/receipt', checkPermission('warehouse', 'edit'), async (req, res, next) => {
   try {
+    sanitizeObjectIds(req.body, OPTIONAL_MOVEMENT_OBJECT_ID_KEYS);
     const {
       materialId, quantity, unitCost, batchNumber, invoiceNumber, supplierId, supplierName,
       projectId, stageId, notes, brand, manufacturer, location, minStock,
@@ -464,8 +478,8 @@ router.post('/:id/receipt', checkPermission('warehouse', 'edit'), async (req, re
       invoiceNumber,
       supplierId,
       supplierName: resolvedSupplierName,
-      projectId,
-      stageId: undefined,
+      projectId: optionalObjectId(projectId),
+      stageId: optionalObjectId(stageId),
       actionLabel: 'Приход',
       actorRole: req.user.role,
       notes,
@@ -514,6 +528,7 @@ router.post('/:id/issue', checkPermission('warehouse', 'edit'), async (req, res,
     // floor tracking should use POST /custody/issue — that path creates Custody
     // and enforces the floor 105% smeta cap. When stageId is set here we still
     // apply the floor check so site-attributed расход cannot bypass the cap.
+    sanitizeObjectIds(req.body, OPTIONAL_MOVEMENT_OBJECT_ID_KEYS);
     const { materialId, quantity, projectId, stageId, notes } = req.body;
     const qty = normalizeNumber(quantity);
     if (!isObjectId(materialId)) return error(res, 'Valid materialId is required', 400);
@@ -605,8 +620,8 @@ router.post('/:id/issue', checkPermission('warehouse', 'edit'), async (req, res,
         totalCost: consumption.totalCost,
         stockBefore,
         stockAfter,
-        projectId,
-        stageId,
+        projectId: optionalObjectId(projectId),
+        stageId: optionalObjectId(stageId),
         actionLabel: 'Расход',
         actorRole: req.user.role,
         notes,
@@ -665,6 +680,7 @@ router.post('/:id/issue', checkPermission('warehouse', 'edit'), async (req, res,
 
 router.post('/:id/transfer', checkPermission('warehouse', 'edit'), async (req, res, next) => {
   try {
+    sanitizeObjectIds(req.body, OPTIONAL_MOVEMENT_OBJECT_ID_KEYS);
     const { materialId, quantity, toWarehouseId, notes } = req.body;
     const qty = normalizeNumber(quantity);
     if (!isObjectId(materialId) || !isObjectId(toWarehouseId)) return error(res, 'Valid materialId and toWarehouseId are required', 400);
@@ -837,6 +853,7 @@ router.post('/:id/transfer', checkPermission('warehouse', 'edit'), async (req, r
 
 router.post('/:id/writeoff', checkPermission('warehouse', 'edit'), async (req, res, next) => {
   try {
+    sanitizeObjectIds(req.body, OPTIONAL_MOVEMENT_OBJECT_ID_KEYS);
     const { materialId, quantity, reasonCode, notes } = req.body;
     const qty = normalizeNumber(quantity);
     if (!isObjectId(materialId)) return error(res, 'Valid materialId is required', 400);
@@ -947,6 +964,7 @@ router.post('/:id/writeoff', checkPermission('warehouse', 'edit'), async (req, r
 
 router.post('/:id/adjust', checkPermission('warehouse', 'edit'), async (req, res, next) => {
   try {
+    sanitizeObjectIds(req.body, OPTIONAL_MOVEMENT_OBJECT_ID_KEYS);
     const { materialId, quantity, reasonCode, notes, unitCost } = req.body;
     const targetQuantity = normalizeNumber(quantity, NaN);
     if (!isObjectId(materialId)) return error(res, 'Valid materialId is required', 400);

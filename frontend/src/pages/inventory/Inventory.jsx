@@ -9,6 +9,7 @@ import { Modal } from '../../components/common/Modal';
 import { PageSkeleton, TableCardSkeleton } from '../../components/common/Skeleton';
 import { EmptyState } from '../../components/common/EmptyState';
 import { formatDate, formatCurrency, formatNumber } from '../../utils/format';
+import { omitEmptyObjectIds } from '../../utils/objectIds';
 import { useNotify } from '../../hooks/useNotify';
 import { useAuthStore } from '../../store/authStore';
 import { useConfirm } from '../../hooks/useConfirm';
@@ -103,7 +104,8 @@ export default function Inventory() {
 
   const onSubmit = handleSubmit(data => {
     if (!data.periodStart) { notify.error('Давр бошланишини кўрсатинг'); return; }
-    createMut.mutate(data);
+    const payload = omitEmptyObjectIds(data, ['responsibleId']);
+    createMut.mutate(payload);
   });
 
   const toggleExpand = (id) => {

@@ -14,6 +14,7 @@ import { Combobox } from '../../components/common/Combobox';
 import { PageSkeleton, TableCardSkeleton } from '../../components/common/Skeleton';
 import { EmptyState } from '../../components/common/EmptyState';
 import { formatCurrency, formatDateTime, formatNumber } from '../../utils/format';
+import { omitEmptyObjectIds } from '../../utils/objectIds';
 import { useNotify } from '../../hooks/useNotify';
 import { useAuthStore } from '../../store/authStore';
 import { SumInput } from '../../components/common/SumInput';
@@ -410,10 +411,12 @@ export default function Warehouse() {
   }, [stock]);
 
   const submitOperation = operationForm.handleSubmit((values) => {
-    const payload = {
+    // Optional ObjectId dropdowns use "" for "Танланмаган" — omit so Mongoose
+    // never receives projectId: "" (Cast to ObjectId failed).
+    const payload = omitEmptyObjectIds({
       ...values,
       quantity: Number(values.quantity),
-    };
+    }, ['projectId', 'stageId', 'toWarehouseId', 'supplierId']);
 
     if (operationType === 'receipt') {
       delete payload.stageId;

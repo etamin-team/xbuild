@@ -5,9 +5,12 @@ const HrmCandidate = require('../models/HrmCandidate');
 const HrmVacancy = require('../models/HrmVacancy');
 const HrmEmployee = require('../models/HrmEmployee');
 const { success, created, paginated, notFound } = require('../utils/response');
+const { sanitizeObjectIds } = require('../utils/objectIds');
 
 router.use(authenticate);
 router.use(authorize('admin', 'super_admin', 'supervisor'));
+
+const OPTIONAL_CANDIDATE_OBJECT_ID_KEYS = ['responsibleId'];
 
 router.get('/', async (req, res, next) => {
   try {
@@ -30,7 +33,9 @@ router.get('/', async (req, res, next) => {
 
 router.post('/', async (req, res, next) => {
   try {
-    const candidate = new HrmCandidate({ ...req.body, tenantId: req.tenantId, createdBy: req.user._id });
+    const body = { ...req.body };
+    sanitizeObjectIds(body, OPTIONAL_CANDIDATE_OBJECT_ID_KEYS);
+    const candidate = new HrmCandidate({ ...body, tenantId: req.tenantId, createdBy: req.user._id });
     await candidate.save();
     return created(res, candidate);
   } catch (err) { next(err); }
@@ -38,9 +43,11 @@ router.post('/', async (req, res, next) => {
 
 router.put('/:id', async (req, res, next) => {
   try {
+    const body = { ...req.body };
+    sanitizeObjectIds(body, OPTIONAL_CANDIDATE_OBJECT_ID_KEYS);
     const candidate = await HrmCandidate.findOneAndUpdate(
       { _id: req.params.id, tenantId: req.tenantId },
-      req.body,
+      body,
       { new: true }
     );
     if (!candidate) return notFound(res);

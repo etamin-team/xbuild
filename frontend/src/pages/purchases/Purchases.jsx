@@ -14,6 +14,7 @@ import { Modal } from '../../components/common/Modal';
 import { PageSkeleton } from '../../components/common/Skeleton';
 import { EmptyState } from '../../components/common/EmptyState';
 import { formatDate, formatCurrency } from '../../utils/format';
+import { omitEmptyObjectIds } from '../../utils/objectIds';
 import { useNotify } from '../../hooks/useNotify';
 import { useAuthStore } from '../../store/authStore';
 import { useConfirm } from '../../hooks/useConfirm';
@@ -188,7 +189,7 @@ export default function Purchases() {
       setError('warehouseId', { message: 'Кирим учун омборни танланг' });
       return;
     }
-    const payload = {
+    const payload = omitEmptyObjectIds({
       ...formData,
       type: docType,
       items: formData.items.map(item => ({
@@ -196,7 +197,7 @@ export default function Purchases() {
         quantity: parseFloat(item.quantity) || 0,
         unitPrice: parseFloat(item.unitPrice) || 0,
       })),
-    };
+    }, ['supplierId', 'warehouseId', 'responsibleId']);
     createMut.mutate(payload);
   });
 

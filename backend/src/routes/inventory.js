@@ -9,6 +9,7 @@ const Warehouse = require('../models/Warehouse');
 const { success, created, paginated, notFound, error } = require('../utils/response');
 const costing = require('../services/costing');
 const { syncMaterialAggregate } = require('../utils/materialStock');
+const { optionalObjectId } = require('../utils/objectIds');
 
 router.use(authenticate);
 
@@ -239,7 +240,7 @@ router.post('/', checkPermission('warehouse', 'edit'), async (req, res, next) =>
       status: 'in_progress',
       periodStart: start,
       periodEnd: end,
-      responsibleId,
+      responsibleId: optionalObjectId(responsibleId),
       items,
       notes,
       createdBy: req.user._id,

@@ -3,6 +3,7 @@ const User = require('../../models/User');
 const { checkPermission } = require('../../middleware/auth');
 const { success, created, paginated, notFound, error } = require('../../utils/response');
 const { pickAllowedFields, CLIENT_UPDATE_FIELDS } = require('../../utils/pickFields');
+const { sanitizeObjectIds, optionalObjectId } = require('../../utils/objectIds');
 
 const SOURCE_LABELS = {
   website: 'Sayt', referral: 'Tavsiya', instagram: 'Instagram',
@@ -142,10 +143,12 @@ function createClientsRouter({ Client, Sale, clientLookupCollection, salesDept =
 
   router.post('/', checkPermission('clients', 'create'), async (req, res, next) => {
     try {
+      const body = { ...req.body };
+      sanitizeObjectIds(body, ['assignedTo']);
       const client = new Client({
-        ...req.body,
+        ...body,
         tenantId: req.tenantId,
-        assignedTo: req.body.assignedTo || req.user._id,
+        assignedTo: optionalObjectId(body.assignedTo) || req.user._id,
         createdBy: req.user._id,
       });
       await client.save();
@@ -178,9 +181,11 @@ function createClientsRouter({ Client, Sale, clientLookupCollection, salesDept =
         return error(res, 'Sold client can only be edited by admin', 403);
       }
 
+      const updates = pickAllowedFields(req.body, CLIENT_UPDATE_FIELDS);
+      sanitizeObjectIds(updates, ['assignedTo']);
       const client = await Client.findOneAndUpdate(
         { _id: req.params.id, tenantId: req.tenantId },
-        pickAllowedFields(req.body, CLIENT_UPDATE_FIELDS),
+        updates,
         { new: true },
       );
       if (!client) return notFound(res);
