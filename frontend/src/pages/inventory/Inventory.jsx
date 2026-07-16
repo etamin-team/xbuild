@@ -93,7 +93,10 @@ export default function Inventory() {
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['inventory'] });
       qc.invalidateQueries({ queryKey: ['inventory-detail', expandedId] });
-      notify.success('Инвентаризация якунланди');
+      qc.invalidateQueries({ queryKey: ['warehouse-stock'] });
+      qc.invalidateQueries({ queryKey: ['wh-stock'] });
+      qc.invalidateQueries({ queryKey: ['materials'] });
+      notify.success('Инвентаризация якунланди — қолдиқ янгиланди');
     },
     onError: e => notify.error(e.message || 'Хато юз берди'),
   });
@@ -185,7 +188,7 @@ export default function Inventory() {
                         <Button
                           size="sm"
                           icon={<CheckCircle size={13} />}
-                          onClick={async e => { e.stopPropagation(); const ok = await confirm({ title: 'Инвентаризацияни якунлаш', message: 'Инвентаризация якунланади ва маълумотлар қотиб қолади. Кейин ўзгартириш мумкин бўлмайди.', confirmText: 'Ҳа, якунлаш', variant: 'warning' }); if (ok) completeMut.mutate(inv._id); }}
+                          onClick={async e => { e.stopPropagation(); const ok = await confirm({ title: 'Инвентаризацияни якунлаш', message: 'Фарқлар омбор қолдиғига қўлланади (корректировка). Кейин ўзгартириш мумкин бўлмайди.', confirmText: 'Ҳа, якунлаш', variant: 'warning' }); if (ok) completeMut.mutate(inv._id); }}
                           loading={completeMut.isPending}
                         >
                           Якунлаш

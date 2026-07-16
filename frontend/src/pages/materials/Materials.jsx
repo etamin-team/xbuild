@@ -60,7 +60,13 @@ const defaultValues = {
   currentCost: '',
 };
 
-const isLowStock = (m) => Number(m.currentStock) <= Number(m.minStock || 0);
+// Only flag when a positive min threshold is set — otherwise every empty catalog
+// row (currentStock 0, minStock 0) falsely looks "low".
+const isLowStock = (m) => {
+  const min = Number(m.minStock) || 0;
+  if (min <= 0) return false;
+  return Number(m.currentStock) <= min;
+};
 
 function catalogPriceChange(item) {
   const history = Array.isArray(item?.priceHistory) ? item.priceHistory : [];

@@ -5,10 +5,15 @@ const Material = require('../models/Material');
 const { success, created, paginated, notFound, error } = require('../utils/response');
 const { createMaterialNotifications, createMaterialPriceChangeNotifications } = require('../utils/materialNotifications');
 const { canViewProductPrices, stripPricesForUser } = require('../utils/priceVisibility');
+const WarehouseStock = require('../models/WarehouseStock');
+const { attachAggregatedStock, activeStockFilter } = require('../utils/materialStock');
 
 router.use(authenticate);
 
 const PRICE_ADMIN_ROLES = ['admin', 'super_admin'];
+
+/** Catalog stock is a rolled-up cache of WarehouseStock — never accept client writes. */
+const STOCK_CACHE_KEYS = ['currentStock', 'totalReceived', 'totalIssued'];
 
 function canEditMaterialPrice(user) {
   return user && PRICE_ADMIN_ROLES.includes(user.role);
@@ -17,6 +22,7 @@ function canEditMaterialPrice(user) {
 /** Strip price fields unless actor is admin — storekeeper cannot "correct" catalog price. */
 function applyMaterialPricePolicy(req, body) {
   const next = { ...body };
+  for (const key of STOCK_CACHE_KEYS) delete next[key];
   if (!canEditMaterialPrice(req.user)) {
     delete next.currentCost;
     delete next.lastPurchasePrice;
@@ -51,7 +57,14 @@ router.get('/', checkPermission('materials', 'view'), async (req, res, next) => 
     const { page = 1, limit = 50, category, search, warehouseId } = req.query;
     const filter = { tenantId: req.tenantId, isActive: true };
     if (category) filter.category = category;
-    if (warehouseId) filter.warehouseId = warehouseId;
+    // Filter by live WarehouseStock rows — NOT Material.warehouseId (stale catalog field).
+    if (warehouseId) {
+      const stockMatIds = await WarehouseStock.find(activeStockFilter({
+        tenantId: req.tenantId,
+        warehouseId,
+      })).distinct('materialId');
+      filter._id = { $in: stockMatIds };
+    }
     if (search) filter.$or = [
       { name: { $regex: search, $options: 'i' } },
       { sku: { $regex: search, $options: 'i' } }
@@ -60,9 +73,14 @@ router.get('/', checkPermission('materials', 'view'), async (req, res, next) => 
       Material.find(filter).sort({ name: 1 }).skip((page - 1) * limit).limit(parseInt(limit)),
       Material.countDocuments(filter)
     ]);
+    // WarehouseStock is authoritative — overlay sums (and self-heal Material cache).
+    // When ?warehouseId= is set, overlay that warehouse's qty only (do not persist).
+    const withStock = await attachAggregatedStock(req.tenantId, materials, {
+      warehouseId: warehouseId || null,
+    });
     const rows = canViewProductPrices(req.user)
-      ? materials
-      : stripPricesForUser(req.user, materials, 'material');
+      ? withStock
+      : stripPricesForUser(req.user, withStock, 'material');
     return paginated(res, rows, total, page, limit);
   } catch (err) { next(err); }
 });
@@ -85,6 +103,7 @@ router.post('/', checkPermission('materials', 'create'), async (req, res, next) 
       material.currentCost = 0;
       material.lastPurchasePrice = 0;
     }
+    material.currentStock = 0;
     if (!material.barcode) material.barcode = barcodeForId(material._id);
     await saveWithUniqueBarcode(material);
 
@@ -140,7 +159,8 @@ router.get('/lookup', checkPermission('materials', 'view'), async (req, res, nex
       try { await material.save(); } catch { /* ignore unique race */ }
     }
     if (!material) return notFound(res, 'Материал топилмади');
-    return success(res, stripPricesForUser(req.user, material, 'material'));
+    const withStock = await attachAggregatedStock(req.tenantId, material);
+    return success(res, stripPricesForUser(req.user, withStock, 'material'));
   } catch (err) { next(err); }
 });
 
@@ -152,7 +172,8 @@ router.get('/:id', checkPermission('materials', 'view'), async (req, res, next) 
       material.barcode = barcodeForId(material._id);
       await material.save();
     }
-    return success(res, stripPricesForUser(req.user, material, 'material'));
+    const withStock = await attachAggregatedStock(req.tenantId, material);
+    return success(res, stripPricesForUser(req.user, withStock, 'material'));
   } catch (err) { next(err); }
 });
 
@@ -235,7 +256,8 @@ router.put('/:id', checkPermission('materials', 'edit'), async (req, res, next) 
       });
     }
 
-    return success(res, material);
+    const withStock = await attachAggregatedStock(req.tenantId, material);
+    return success(res, withStock);
   } catch (err) { next(err); }
 });
 

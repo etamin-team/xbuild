@@ -9,13 +9,14 @@ const Worker = require('../models/Worker');
 const Apartment = require('../models/Apartment');
 const { success } = require('../utils/response');
 const { computeTotalDebt } = require('../utils/finance');
+const { attachAggregatedStock } = require('../utils/materialStock');
 
 router.use(authenticate);
 
 router.get('/summary', checkPermission('reports', 'view'), async (req, res, next) => {
   try {
     const t = req.tenantId;
-    const [projectTotal, projectActive, sales, workers, materials, apts] = await Promise.all([
+    const [projectTotal, projectActive, sales, workers, materialsRaw, apts] = await Promise.all([
       Project.countDocuments({ tenantId: t }),
       Project.countDocuments({ tenantId: t, status: 'in_progress' }),
       Sale.find({ tenantId: t, status: { $ne: 'cancelled' } }),
@@ -24,6 +25,7 @@ router.get('/summary', checkPermission('reports', 'view'), async (req, res, next
       Apartment.find({ tenantId: t }),
     ]);
 
+    const materials = await attachAggregatedStock(t, materialsRaw, { persist: false });
     const totalRevenue = sales.reduce((s, x) => s + (x.totalPrice || 0), 0);
     const totalPaid    = sales.reduce((s, x) => s + (x.paidAmount  || 0), 0);
     const warehouseValue = materials.reduce((s, m) => s + ((m.currentStock || 0) * (m.currentCost || 0)), 0);

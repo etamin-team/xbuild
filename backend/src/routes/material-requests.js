@@ -279,10 +279,21 @@ router.post('/:id/fulfill', async (req, res, next) => {
     } catch (e) {
       for (const a of applied) {
         try {
-          await custodyIssue.revertStock(a.stockDocId, a.qty);
+          const materialId = a.custody?.itemId;
+          await custodyIssue.revertStock(a.stockDocId, a.qty, {
+            tenantId: req.tenantId,
+            materialId,
+          });
           if (a.consumed) {
             const costing = require('../services/costing');
             await costing.revertConsumption(a.consumed);
+            if (materialId) {
+              await costing.recalcStockCost({
+                tenantId: req.tenantId,
+                warehouseId,
+                materialId,
+              });
+            }
           }
           if (a.movementId) {
             const StockMovement = require('../models/StockMovement');

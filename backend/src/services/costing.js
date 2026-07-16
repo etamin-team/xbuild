@@ -37,33 +37,62 @@ async function addLayer({
 }
 
 /**
- * Lazily migrate pre-existing stock that has no layers yet into a single
- * "opening" layer at its current average cost. Safe no-op if layers already
- * exist or there's nothing on hand. `openingQty`/`openingCost` let callers pass
- * the pre-decrement values when the aggregate was already touched.
+ * Ensure FIFO layers cover `openingQty` on hand.
+ *
+ * Callers pass the pre-decrement WarehouseStock qty (or current on-hand for
+ * receipts / reverses). We ONLY top up a deficit — never reduce surplus layers
+ * (that would wipe real lots under concurrency).
+ *
+ * Why not `countDocuments > 0 → no-op`?
+ * Exhausted layers (remainingQty=0) still count, and concurrent first-movements
+ * can create an undersized opening layer. Both leave Σ(remainingQty) < stock
+ * and cause consumeFIFO shortfalls / stuck issues after failed reverts.
  */
 async function ensureOpeningLayer({ tenantId, warehouseId, materialId, openingQty, openingCost, userId }) {
-  const qty = Number(openingQty) || 0;
-  if (qty <= 0) return null;
-  const existing = await StockLayer.countDocuments({ tenantId, warehouseId, materialId });
-  if (existing > 0) return null;
-  try {
-    return await addLayer({
-      tenantId,
-      warehouseId,
-      materialId,
-      qty,
-      unitCost: Number(openingCost) || 0,
-      userId,
-      // Very old date so opening stock is always consumed before new receipts.
-      receiptDate: new Date(0),
-      isOpening: true,
-    });
-  } catch (err) {
-    // A concurrent first-movement already created the opening layer — no-op.
-    if (err && err.code === 11000) return null;
-    throw err;
+  const expected = Number(openingQty) || 0;
+  if (expected <= EPS) return null;
+
+  const cost = Number(openingCost) || 0;
+
+  // Up to 2 attempts: create-or-inc, then re-measure after a unique-index race.
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    // eslint-disable-next-line no-await-in-loop
+    const layers = await StockLayer.find({ tenantId, warehouseId, materialId })
+      .select('remainingQty')
+      .lean();
+    const have = layers.reduce((s, l) => s + (l.remainingQty || 0), 0);
+    const gap = expected - have;
+    if (gap <= EPS) return null;
+
+    // Prefer bumping the existing opening layer (unique partial index).
+    // eslint-disable-next-line no-await-in-loop
+    const bumped = await StockLayer.findOneAndUpdate(
+      { tenantId, warehouseId, materialId, isOpening: true },
+      { $inc: { remainingQty: gap, receivedQty: gap } },
+      { new: true },
+    );
+    if (bumped) return bumped;
+
+    try {
+      // eslint-disable-next-line no-await-in-loop
+      return await addLayer({
+        tenantId,
+        warehouseId,
+        materialId,
+        qty: gap,
+        unitCost: cost,
+        userId,
+        // Very old date so opening / repair stock is consumed before new receipts.
+        receiptDate: new Date(0),
+        isOpening: true,
+      });
+    } catch (err) {
+      // Concurrent first-movement won the unique index — retry to $inc the gap.
+      if (err && err.code === 11000) continue;
+      throw err;
+    }
   }
+  return null;
 }
 
 /**
@@ -227,26 +256,19 @@ async function backfillOpeningLayers() {
     let count = 0;
     for await (const s of cursor) {
       // eslint-disable-next-line no-await-in-loop
-      const has = await StockLayer.countDocuments({
-        tenantId: s.tenantId, warehouseId: s.warehouseId, materialId: s.materialId,
-      });
-      if (has > 0) continue;
-      // eslint-disable-next-line no-await-in-loop
-      await addLayer({
+      const created = await ensureOpeningLayer({
         tenantId: s.tenantId,
         warehouseId: s.warehouseId,
         materialId: s.materialId,
-        qty: s.currentStock,
-        unitCost: s.currentCost || 0,
+        openingQty: s.currentStock,
+        openingCost: s.currentCost || 0,
         userId: s.createdBy,
-        receiptDate: new Date(0),
-        isOpening: true,
       });
-      count += 1;
+      if (created) count += 1;
     }
     if (count > 0) {
       // eslint-disable-next-line no-console
-      console.log(`[costing] Backfilled ${count} opening cost layer(s) for existing stock`);
+      console.log(`[costing] Backfilled/healed ${count} opening cost layer(s) for existing stock`);
     }
   } catch (err) {
     // eslint-disable-next-line no-console

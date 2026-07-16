@@ -17,6 +17,7 @@ import { useAuthStore } from '../../store/authStore';
 const TABS = [
   { id: 'issue-material',   label: 'Материал чиқариш', icon: Package },
   { id: 'issue-equipment',  label: 'Ускуна чиқариш',   icon: Wrench },
+  { id: 'return-material',  label: 'Материал қайтариш', icon: Undo2 },
   { id: 'return-equipment', label: 'Ускуна қайтариш',  icon: Undo2 },
 ];
 
@@ -24,8 +25,8 @@ export default function CustodyActionsPage() {
   const [tab, setTab] = useState('issue-material');
 
   return (
-    <PageWrapper title="Чиқариш / қайтариш" subtitle="Устага материал ва ускуна чиқариш ёки ускунани қайтариш">
-      <div className="flex gap-1 p-1 bg-slate-100 rounded-xl mb-5 max-w-2xl">
+    <PageWrapper title="Чиқариш / қайтариш" subtitle="Устага материал ва ускуна чиқариш ёки омборга қайтариш">
+      <div className="flex flex-wrap gap-1 p-1 bg-slate-100 rounded-xl mb-5 max-w-4xl">
         {TABS.map((t) => {
           const Icon = t.icon;
           const active = tab === t.id;
@@ -34,7 +35,7 @@ export default function CustodyActionsPage() {
               key={t.id}
               onClick={() => setTab(t.id)}
               className={cn(
-                'flex-1 flex items-center justify-center gap-2 px-3 py-2 rounded-lg text-sm font-medium transition-all',
+                'flex-1 min-w-[140px] flex items-center justify-center gap-2 px-3 py-2 rounded-lg text-sm font-medium transition-all',
                 active
                   ? 'bg-white text-slate-900 shadow-sm'
                   : 'text-slate-500 hover:text-slate-700',
@@ -49,6 +50,7 @@ export default function CustodyActionsPage() {
 
       {tab === 'issue-material'   && <IssueMaterialTab />}
       {tab === 'issue-equipment'  && <IssueEquipmentTab />}
+      {tab === 'return-material'  && <ReturnMaterialTab />}
       {tab === 'return-equipment' && <ReturnEquipmentTab />}
     </PageWrapper>
   );
@@ -101,15 +103,18 @@ const equipmentLabel = (eq) => {
 };
 
 const custodyLabel = (c) => {
-  const name = c.equipmentSnapshot?.name || '';
+  const name = c.equipmentSnapshot?.name || c.materialSnapshot?.name || '';
   const plate = c.equipmentSnapshot?.plateNumber ? ` (${c.equipmentSnapshot.plateNumber})` : '';
   const qty = c.quantity && c.quantity > 1 ? ` ×${c.quantity}` : '';
-  return `${name}${plate}${qty}`;
+  const unit = c.materialSnapshot?.unit ? ` ${c.materialSnapshot.unit}` : '';
+  return `${name}${plate}${qty}${unit}`;
 };
 const custodySubLabel = (c) => {
   const bits = [];
   if (c.issuedAt) bits.push(`Олинган: ${formatDateTime(c.issuedAt)}`);
   if (c.dueAt) bits.push(`Қайтариш: ${formatDate(c.dueAt)}`);
+  if (c.warehouseId?.name) bits.push(`Омбор: ${c.warehouseId.name}`);
+  if (c.batchCode) bits.push(c.batchCode);
   return bits.join(' · ');
 };
 function escapeHtml(value) {
@@ -177,16 +182,26 @@ function IssueMaterialTab() {
     setItems((prev) => prev.map((it) => ({ ...it, floor: '', key: itemKey(it.materialId, '') })));
   };
 
-  const { data: stock = [], isFetching: stockLoading } = useQuery({
-    queryKey: ['wh-stock', warehouseId],
-    queryFn: () => api.get(`/warehouses/${warehouseId}/stock`),
-    select: (r) => r?.data || [],
+  const {
+    data: stock = [],
+    isFetching: stockLoading,
+    isError: stockError,
+    error: stockErr,
+  } = useQuery({
+    // inStock=1 → server filters WarehouseStock.currentStock > 0 (not Material cache)
+    queryKey: ['wh-stock', warehouseId, 'inStock'],
+    queryFn: () => api.get(`/warehouses/${warehouseId}/stock?inStock=1`),
+    select: (r) => (r?.data || []).filter((s) => Number(s.currentStock) > 0),
     enabled: !!warehouseId,
   });
 
   const stockById = useMemo(() => {
     const m = new Map();
-    for (const s of stock) m.set(String(s.materialId), s);
+    for (const s of stock) {
+      // Never fall back to WarehouseStock._id — that breaks scan/issue by materialId.
+      const mid = s.materialId?._id || s.materialId;
+      if (mid) m.set(String(mid), { ...s, materialId: String(mid) });
+    }
     return m;
   }, [stock]);
 
@@ -208,7 +223,14 @@ function IssueMaterialTab() {
         next[idx] = { ...next[idx], quantity: next[idx].quantity + q };
         return next;
       }
-      return [...prev, { key, materialId, name: s.name, unit: s.unit, quantity: q, floor }];
+      return [...prev, {
+        key,
+        materialId: String(materialId),
+        name: s.name,
+        unit: s.unit,
+        quantity: q,
+        floor,
+      }];
     });
     setErrs((e) => ({ ...e, items: undefined }));
   };
@@ -297,6 +319,7 @@ function IssueMaterialTab() {
       qc.invalidateQueries({ queryKey: ['custody-reference'] });
       qc.invalidateQueries({ queryKey: ['wh-stock', warehouseId] });
       qc.invalidateQueries({ queryKey: ['warehouse-stock', warehouseId] });
+      qc.invalidateQueries({ queryKey: ['materials'] });
       qc.invalidateQueries({ queryKey: ['custody-history'] });
       const data = res?.data || {};
       const nextBatch = {
@@ -615,17 +638,22 @@ function IssueMaterialTab() {
             value={pickId}
             onChange={setPickId}
             options={stock}
-            optionId={(s) => s.materialId}
+            optionId={(s) => String(s.materialId?._id || s.materialId || '')}
             optionLabel={(s) => s.name}
-            optionSubLabel={(s) => `${formatNumber(s.currentStock)} ${s.unit}`}
+            optionSubLabel={(s) => {
+              const bits = [`${formatNumber(s.currentStock)} ${s.unit || ''}`];
+              if (s.sku) bits.push(s.sku);
+              return bits.join(' · ');
+            }}
             placeholder={
               !warehouseId ? '— Аввал омборни танланг —'
                 : stockLoading ? 'Юкланмоқда...'
-                  : stock.length === 0 ? '— Бу омбор бўш —'
-                    : '— Материални қидиринг —'
+                  : stockError ? '— Омбор қолдиғини юклаб бўлмади —'
+                    : stock.length === 0 ? '— Бу омборда қолдиқ йўқ —'
+                      : '— Материални қидиринг —'
             }
-            searchPlaceholder={warehouseId ? 'Материал номи бўйича...' : 'Омборни танланг'}
-            emptyMessage="Материал топилмади"
+            searchPlaceholder={warehouseId ? 'Материал номи / артикул...' : 'Омборни танланг'}
+            emptyMessage={stockError ? (stockErr?.message || 'Омбор қолдиғи юкланмади') : 'Материал топилмади'}
             disabled={!warehouseId}
           />
         </div>
@@ -663,7 +691,12 @@ function IssueMaterialTab() {
         </Button>
       </div>
 
-      {warehouseId && !stockLoading && stock.length === 0 && (
+      {warehouseId && !stockLoading && stockError && (
+        <p className="text-xs text-red-600">
+          Омбор қолдиғи юкланмади: {stockErr?.message || 'Хато'}. Омбор рухсатини текширинг.
+        </p>
+      )}
+      {warehouseId && !stockLoading && !stockError && stock.length === 0 && (
         <a href="/warehouse" target="_blank" rel="noopener noreferrer"
           className="inline-flex items-center gap-1.5 text-xs font-medium text-blue-600 hover:text-blue-700">
           <ExternalLink size={11} />
@@ -1018,6 +1051,102 @@ function IssueEquipmentTab() {
         </Button>
       </div>
     </form>
+  );
+}
+
+function ReturnMaterialTab() {
+  const qc = useQueryClient();
+  const { data: ref = {}, isLoading } = useReference();
+  const [ustaId, setUstaId] = useState('');
+  const [custodyId, setCustodyId] = useState('');
+  const [notes, setNotes] = useState('');
+
+  const custodyForUsta = useMemo(() => {
+    return (ref.activeMaterialCustody || []).filter((c) => c.issuedTo?._id === ustaId);
+  }, [ref.activeMaterialCustody, ustaId]);
+
+  const returnMut = useMutation({
+    mutationFn: () => api.post(`/custody/${custodyId}/return`, { notes: notes || undefined }),
+    onSuccess: (res) => {
+      toast.success(res?.message || 'Материал омборга қайтарилди');
+      qc.invalidateQueries({ queryKey: ['custody-reference'] });
+      qc.invalidateQueries({ queryKey: ['custody-mine'] });
+      qc.invalidateQueries({ queryKey: ['custody-history'] });
+      qc.invalidateQueries({ queryKey: ['materials'] });
+      qc.invalidateQueries({ queryKey: ['wh-stock'] });
+      qc.invalidateQueries({ queryKey: ['warehouse-stock'] });
+      setUstaId(''); setCustodyId(''); setNotes('');
+    },
+    onError: (e) => toast.error(e?.message || 'Хато'),
+  });
+
+  if (isLoading) return <LoadingOverlay />;
+
+  return (
+    <div className="space-y-4 max-w-2xl">
+      <div className="p-3 rounded-xl bg-blue-50 border border-blue-100 text-xs text-blue-800">
+        Ишлатилмаган материални устадан омборга қайтариш — қолдиқ тикланади.
+      </div>
+      <div>
+        <label className="label">Уста *</label>
+        <Combobox
+          value={ustaId}
+          onChange={(v) => { setUstaId(v); setCustodyId(''); }}
+          options={ref.ustas || []}
+          optionLabel={ustaLabel}
+          optionSubLabel={ustaSubLabel}
+          placeholder="— Устани қидиринг —"
+          searchPlaceholder="Исм бўйича қидиринг..."
+          emptyMessage="Уста топилмади"
+          required
+        />
+      </div>
+
+      {ustaId && custodyForUsta.length === 0 && (
+        <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 flex items-center gap-2">
+          <AlertCircle size={14} className="text-slate-400" />
+          <p className="text-xs text-slate-500">Бу устада ҳозирча қайтариладиган материал йўқ</p>
+        </div>
+      )}
+
+      {custodyForUsta.length > 0 && (
+        <div>
+          <label className="label">Материал *</label>
+          <Combobox
+            value={custodyId}
+            onChange={setCustodyId}
+            options={custodyForUsta}
+            optionLabel={custodyLabel}
+            optionSubLabel={custodySubLabel}
+            placeholder="— Материални қидиринг —"
+            searchPlaceholder="Ном бўйича..."
+            emptyMessage="Материал топилмади"
+            required
+          />
+        </div>
+      )}
+
+      <div>
+        <label className="label">Изоҳ</label>
+        <input
+          value={notes}
+          onChange={(e) => setNotes(e.target.value)}
+          className="input"
+          placeholder="Ихтиёрий"
+        />
+      </div>
+
+      <div className="pt-3 border-t border-slate-100 flex items-center justify-end">
+        <Button
+          icon={<Undo2 size={15} />}
+          loading={returnMut.isPending}
+          disabled={!custodyId}
+          onClick={() => returnMut.mutate()}
+        >
+          Омборга қайтариш
+        </Button>
+      </div>
+    </div>
   );
 }
 

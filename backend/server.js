@@ -6,6 +6,7 @@ const { initSocket } = require('./src/sockets');
 const { startDebtCron } = require('./src/services/debtCron');
 const { startPaymentOverdueCron } = require('./src/services/paymentOverdueCron');
 const { startTelegramPolling } = require('./src/services/telegramPolling');
+const { repairAllMaterialAggregates } = require('./src/utils/materialStock');
 
 const PORT = process.env.PORT || 5000;
 
@@ -14,6 +15,12 @@ initSocket(server);
 
 async function start() {
   await connectDB();
+  // Heal Material.currentStock from WarehouseStock (authoritative) after deploy/desync.
+  repairAllMaterialAggregates()
+    .then((r) => {
+      if (r?.updated) console.log(`Material stock repair: ${r.updated} updated`);
+    })
+    .catch((err) => console.error('Material stock repair failed:', err.message));
   startDebtCron();
   startPaymentOverdueCron();
   startTelegramPolling();

@@ -8,6 +8,7 @@ const Equipment = require('../models/Equipment');
 const WarehouseStock = require('../models/WarehouseStock');
 const Warehouse = require('../models/Warehouse');
 const StockMovement = require('../models/StockMovement');
+const StockLayer = require('../models/StockLayer');
 const Project = require('../models/Project');
 const User = require('../models/User');
 const { success, created, error, notFound } = require('../utils/response');
@@ -16,6 +17,7 @@ const { floorLabel, floorLabelFor, computeUndergroundCount } = require('../utils
 const { checkFloorSpendLimit, custodyRowCost } = require('../utils/floorLimit');
 const { stripPricesForUser } = require('../utils/priceVisibility');
 const costing = require('../services/costing');
+const { syncMaterialAggregate } = require('../utils/materialStock');
 
 router.use(authenticate);
 
@@ -284,11 +286,14 @@ router.post('/issue', async (req, res, next) => {
 });
 
 // Reverse a material issue's stock effect (used for batch rollback).
-async function revertStock(stockDocId, qty) {
+async function revertStock(stockDocId, qty, { tenantId, materialId } = {}) {
   await WarehouseStock.updateOne(
     { _id: stockDocId },
     { $inc: { currentStock: qty, totalIssued: -qty } },
   );
+  if (tenantId && materialId) {
+    await syncMaterialAggregate(tenantId, materialId);
+  }
 }
 
 // Shared material-issue step: atomically decrement stock, log movement, create custody.
@@ -305,11 +310,25 @@ async function issueOneMaterial({ tenantId, user, itemId, quantity, warehouseId,
   const material = await Material.findOne({ _id: itemId, tenantId, isActive: true }).select('_id name');
   if (!material) throw { httpError: 'Material not found' };
 
-  // Peek stock for availability + estimated cost BEFORE mutating (smeta limit).
-  const stockPeek = await WarehouseStock.findOne({ tenantId, warehouseId, materialId: itemId })
+  // Peek WarehouseStock (authoritative) — never Material.currentStock.
+  // `isActive: { $ne: false }` keeps legacy rows that omit the flag.
+  const stockPeek = await WarehouseStock.findOne({
+    tenantId,
+    warehouseId,
+    materialId: itemId,
+    isActive: { $ne: false },
+  })
     .select('name currentStock unit currentCost sku category brand manufacturer')
     .lean();
-  if (!stockPeek) throw { httpError: `Омборда "${material.name}" топилмади` };
+  if (!stockPeek) {
+    const anyRow = await WarehouseStock.findOne({ tenantId, warehouseId, materialId: itemId })
+      .select('isActive')
+      .lean();
+    if (anyRow && anyRow.isActive === false) {
+      throw { httpError: `Омборда "${material.name}" нофаол` };
+    }
+    throw { httpError: `Омборда "${material.name}" топилмади` };
+  }
   if (stockPeek.currentStock < qty) {
     throw { httpError: `Омборда етарли "${stockPeek.name}" йўқ (мавжуд: ${stockPeek.currentStock} ${stockPeek.unit || ''})` };
   }
@@ -329,14 +348,25 @@ async function issueOneMaterial({ tenantId, user, itemId, quantity, warehouseId,
   }
 
   // Atomic conditional decrement — returns the PRE-update doc (new:false).
+  // Match the same warehouse + material; allow legacy docs without isActive.
   const stock = await WarehouseStock.findOneAndUpdate(
-    { tenantId, warehouseId, materialId: itemId, currentStock: { $gte: qty } },
-    { $inc: { currentStock: -qty, totalIssued: qty }, $set: { lastMovementAt: new Date(), updatedBy: user._id } },
+    {
+      tenantId,
+      warehouseId,
+      materialId: itemId,
+      isActive: { $ne: false },
+      currentStock: { $gte: qty },
+    },
+    {
+      $inc: { currentStock: -qty, totalIssued: qty },
+      $set: { lastMovementAt: new Date(), updatedBy: user._id, isActive: true },
+    },
     { new: false },
   );
   if (!stock) {
-    const existing = await WarehouseStock.findOne({ tenantId, warehouseId, materialId: itemId })
-      .select('name currentStock unit');
+    const existing = await WarehouseStock.findOne({
+      tenantId, warehouseId, materialId: itemId, isActive: { $ne: false },
+    }).select('name currentStock unit');
     if (!existing) throw { httpError: `Омборда "${material.name}" топилмади` };
     throw { httpError: `Омборда етарли "${existing.name}" йўқ (мавжуд: ${existing.currentStock} ${existing.unit || ''})` };
   }
@@ -426,13 +456,20 @@ async function issueOneMaterial({ tenantId, user, itemId, quantity, warehouseId,
 
     // Refresh display cost = weighted average of remaining layers.
     await costing.recalcStockCost({ tenantId, warehouseId, materialId: itemId });
+    // Keep Material.currentStock in sync (Materials low-stock filter depends on it).
+    await syncMaterialAggregate(tenantId, itemId);
 
     return { custody, snap, movementId: movement._id, stockDocId: stock._id, qty, consumed: consumption.consumed };
   } catch (e) {
-    await revertStock(stock._id, qty);
+    await revertStock(stock._id, qty, { tenantId, materialId: itemId });
     if (consumption) await costing.revertConsumption(consumption.consumed);
     if (movement) await StockMovement.deleteOne({ _id: movement._id });
-    // Restore display cost to reflect the reverted layers.
+    // Heal layer↔stock gap (concurrent undersized opening / shortfall segments
+    // are not restored by revertConsumption). Critical after floor-limit abort.
+    await costing.ensureOpeningLayer({
+      tenantId, warehouseId, materialId: itemId,
+      openingQty: stockBefore, openingCost: stock.currentCost, userId: user._id,
+    });
     await costing.recalcStockCost({ tenantId, warehouseId, materialId: itemId });
     throw e;
   }
@@ -528,6 +565,7 @@ router.post('/issue-batch', async (req, res, next) => {
           tenantId: req.tenantId,
           warehouseId,
           materialId: it.materialId,
+          isActive: { $ne: false },
         }).select('currentCost').lean();
         const est = (Number(stock?.currentCost) || 0) * qty;
         costByFloor.set(it.itemFloor, (costByFloor.get(it.itemFloor) || 0) + est);
@@ -569,8 +607,19 @@ router.post('/issue-batch', async (req, res, next) => {
       const rollbackFailures = [];
       for (const a of applied) {
         try {
-          await revertStock(a.stockDocId, a.qty);
+          await revertStock(a.stockDocId, a.qty, { tenantId: req.tenantId, materialId: a.materialId });
           await costing.revertConsumption(a.consumed);
+          const ws = await WarehouseStock.findById(a.stockDocId).select('currentStock currentCost').lean();
+          if (ws) {
+            await costing.ensureOpeningLayer({
+              tenantId: req.tenantId,
+              warehouseId,
+              materialId: a.materialId,
+              openingQty: ws.currentStock,
+              openingCost: ws.currentCost,
+              userId: req.user._id,
+            });
+          }
           await costing.recalcStockCost({ tenantId: req.tenantId, warehouseId, materialId: a.materialId });
           await StockMovement.deleteOne({ _id: a.movementId });
           await Custody.deleteOne({ _id: a.custodyId });
@@ -1057,8 +1106,135 @@ router.post('/transfer-to-block', async (req, res, next) => {
 });
 
 /**
+ * Restore material qty to WarehouseStock after a custody return.
+ * Creates StockMovement(type='return') + FIFO layer so ledger stays consistent.
+ */
+async function restoreMaterialFromCustody({ custody, user, notes }) {
+  const qty = Number(custody.quantity) || 0;
+  if (qty <= 0) throw { httpError: 'Миқдор нотўғри' };
+  if (!custody.warehouseId) throw { httpError: 'Омбор кўрсатилмаган — қайтариб бўлмайди' };
+
+  const material = await Material.findOne({
+    _id: custody.itemId,
+    tenantId: custody.tenantId,
+    isActive: true,
+  });
+  if (!material) throw { httpError: 'Материал топилмади' };
+
+  let stock = await WarehouseStock.findOne({
+    tenantId: custody.tenantId,
+    warehouseId: custody.warehouseId,
+    materialId: custody.itemId,
+  });
+  if (!stock) {
+    const snap = custody.materialSnapshot || {};
+    stock = await WarehouseStock.create({
+      tenantId: custody.tenantId,
+      warehouseId: custody.warehouseId,
+      materialId: custody.itemId,
+      name: snap.name || material.name,
+      sku: snap.sku || material.sku,
+      category: snap.category || material.category,
+      unit: snap.unit || material.unit,
+      brand: snap.brand || material.brand,
+      manufacturer: snap.manufacturer || material.manufacturer,
+      minStock: material.minStock || 0,
+      currentStock: 0,
+      currentCost: Number(snap.unitCost) || material.currentCost || 0,
+      createdBy: user._id,
+      updatedBy: user._id,
+    });
+  }
+
+  const unitCost = Number(custody.materialSnapshot?.unitCost) || Number(stock.currentCost) || 0;
+  const stockBefore = stock.currentStock;
+  const stockAfter = stockBefore + qty;
+
+  await costing.ensureOpeningLayer({
+    tenantId: custody.tenantId,
+    warehouseId: custody.warehouseId,
+    materialId: custody.itemId,
+    openingQty: stockBefore,
+    openingCost: stock.currentCost,
+    userId: user._id,
+  });
+
+  await WarehouseStock.updateOne(
+    { _id: stock._id },
+    {
+      $inc: { currentStock: qty, totalIssued: -qty },
+      $set: { lastMovementAt: new Date(), updatedBy: user._id },
+    },
+  );
+
+  let movement;
+  let layer;
+  try {
+    movement = await StockMovement.create({
+      tenantId: custody.tenantId,
+      materialId: custody.itemId,
+      warehouseId: custody.warehouseId,
+      type: 'return',
+      quantity: qty,
+      unitCost,
+      totalCost: qty * unitCost,
+      stockBefore,
+      stockAfter,
+      actionLabel: 'Устадан қайтариш',
+      actorRole: user.role,
+      notes: notes || custody.notes,
+      reference: String(custody._id),
+      materialSnapshot: {
+        name: stock.name,
+        sku: stock.sku,
+        unit: stock.unit,
+        category: stock.category,
+        brand: stock.brand,
+        manufacturer: stock.manufacturer,
+      },
+      approvedBy: user._id,
+      approvedAt: new Date(),
+      createdBy: user._id,
+    });
+
+    layer = await costing.addLayer({
+      tenantId: custody.tenantId,
+      warehouseId: custody.warehouseId,
+      materialId: custody.itemId,
+      qty,
+      unitCost,
+      movementId: movement._id,
+      userId: user._id,
+    });
+    await costing.recalcStockCost({
+      tenantId: custody.tenantId,
+      warehouseId: custody.warehouseId,
+      materialId: custody.itemId,
+    });
+    await syncMaterialAggregate(custody.tenantId, custody.itemId);
+  } catch (e) {
+    await WarehouseStock.updateOne(
+      { _id: stock._id },
+      { $inc: { currentStock: -qty, totalIssued: qty } },
+    );
+    if (layer) await StockLayer.deleteOne({ _id: layer._id });
+    if (movement) await StockMovement.deleteOne({ _id: movement._id });
+    await costing.recalcStockCost({
+      tenantId: custody.tenantId,
+      warehouseId: custody.warehouseId,
+      materialId: custody.itemId,
+    });
+    await syncMaterialAggregate(custody.tenantId, custody.itemId);
+    throw e;
+  }
+
+  return { stockAfter, movementId: movement._id };
+}
+
+/**
  * POST /api/v1/custody/:id/return
- * Omborchi marks a single custody as returned (equipment only).
+ * Omborchi returns equipment OR unused material custody to the warehouse.
+ * Materials restore WarehouseStock + StockMovement(type='return').
  */
 router.post('/:id/return', async (req, res, next) => {
   try {
@@ -1067,23 +1243,54 @@ router.post('/:id/return', async (req, res, next) => {
     }
     if (!isObjectId(req.params.id)) return error(res, 'Invalid custody id', 400);
 
-    const custody = await Custody.findOne({ _id: req.params.id, tenantId: req.tenantId });
-    if (!custody) return notFound(res, 'Custody not found');
-    if (custody.status !== 'active') return error(res, 'Custody is not active', 400);
-    if (custody.itemType !== 'equipment') {
-      return error(res, 'Only equipment can be returned to warehouse', 400);
+    // Atomic claim so concurrent returns cannot both restore stock.
+    const notes = req.body.notes;
+    const custody = await Custody.findOneAndUpdate(
+      { _id: req.params.id, tenantId: req.tenantId, status: 'active' },
+      {
+        $set: {
+          status: 'closed',
+          closedAt: new Date(),
+          closedReason: 'returned',
+          ...(notes ? { notes } : {}),
+        },
+      },
+      { new: false },
+    );
+    if (!custody) {
+      const existing = await Custody.findOne({ _id: req.params.id, tenantId: req.tenantId });
+      if (!existing) return notFound(res, 'Custody not found');
+      return error(res, 'Custody is not active', 400);
     }
 
-    custody.status = 'closed';
-    custody.closedAt = new Date();
-    custody.closedReason = 'returned';
-    if (req.body.notes) custody.notes = req.body.notes;
-    await custody.save();
+    if (custody.itemType === 'equipment') {
+      const eq = await releaseEquipmentQuota(custody.itemId, req.tenantId, custody.quantity);
+      if (eq) await syncEquipmentAvailability(eq);
+      const closed = await Custody.findById(custody._id);
+      return success(res, closed, 'Ускуна омборга қайтарилди');
+    }
 
-    const eq = await releaseEquipmentQuota(custody.itemId, req.tenantId, custody.quantity);
-    if (eq) await syncEquipmentAvailability(eq);
+    if (custody.itemType === 'material') {
+      try {
+        await restoreMaterialFromCustody({ custody, user: req.user, notes });
+      } catch (e) {
+        // Re-open custody so the operator can retry after a stock failure.
+        await Custody.updateOne(
+          { _id: custody._id },
+          { $set: { status: 'active' }, $unset: { closedAt: 1, closedReason: 1 } },
+        );
+        if (e && e.httpError) return error(res, e.httpError, 400);
+        throw e;
+      }
+      const closed = await Custody.findById(custody._id);
+      return success(res, closed, 'Материал омборга қайтарилди');
+    }
 
-    return success(res, custody, 'Ускуна омборга қайтарилди');
+    await Custody.updateOne(
+      { _id: custody._id },
+      { $set: { status: 'active' }, $unset: { closedAt: 1, closedReason: 1 } },
+    );
+    return error(res, 'Unknown itemType', 400);
   } catch (err) { next(err); }
 });
 
@@ -1093,14 +1300,25 @@ router.post('/:id/return', async (req, res, next) => {
  * - list of ustas (with their assignedBlocks populated)
  * - list of available equipment
  * - list of warehouses
- * - for return flow: active equipment custody grouped by usta
+ * - for return flow: active equipment + material custody by usta
  */
 router.get('/reference', async (req, res, next) => {
   try {
     if (!['admin', 'super_admin', 'storekeeper'].includes(req.user.role)) {
       return error(res, 'Forbidden', 403);
     }
-    const [ustas, equipmentRaw, warehouses, activeEquipmentCustody, blocks] = await Promise.all([
+    // Same warehouse scope as GET /warehouses/:id/stock — otherwise storekeepers
+    // pick an unassigned warehouse and see an empty stock list ("no stock").
+    const warehouseFilter = { tenantId: req.tenantId, isActive: true };
+    if (
+      req.user.role === 'storekeeper'
+      && Array.isArray(req.user.assignedWarehouses)
+      && req.user.assignedWarehouses.length
+    ) {
+      warehouseFilter._id = { $in: req.user.assignedWarehouses };
+    }
+
+    const [ustas, equipmentRaw, warehouses, activeEquipmentCustody, activeMaterialCustody, blocks] = await Promise.all([
       User.find({ tenantId: req.tenantId, role: 'usta', isActive: true })
         .select('firstName lastName email assignedBlocks')
         .populate('assignedBlocks', 'name code blockName qrCode floors basementFloors podvalFloors parkingFloors')
@@ -1115,13 +1333,18 @@ router.get('/reference', async (req, res, next) => {
         .select('name category type brand model plateNumber price quantity status qrCode')
         .sort({ name: 1 })
         .lean(),
-      Warehouse.find({ tenantId: req.tenantId, isActive: true })
+      Warehouse.find(warehouseFilter)
         .select('name type')
         .sort({ name: 1 })
         .lean(),
       Custody.find({ tenantId: req.tenantId, status: 'active', itemType: 'equipment' })
         .select('itemType itemId equipmentSnapshot issuedTo issuedAt dueAt quantity')
         .populate('issuedTo', 'firstName lastName')
+        .lean(),
+      Custody.find({ tenantId: req.tenantId, status: 'active', itemType: 'material' })
+        .select('itemType itemId materialSnapshot warehouseId issuedTo issuedAt quantity batchCode')
+        .populate('issuedTo', 'firstName lastName')
+        .populate('warehouseId', 'name')
         .lean(),
       Project.find({ tenantId: req.tenantId, isComplex: { $ne: true } })
         .select('name code blockName parentId floors basementFloors podvalFloors parkingFloors qrCode')
@@ -1143,7 +1366,14 @@ router.get('/reference', async (req, res, next) => {
       })
       .filter((eq) => eq.availableQty > 0);
 
-    return success(res, { ustas, equipment, warehouses, activeEquipmentCustody, blocks });
+    return success(res, {
+      ustas,
+      equipment,
+      warehouses,
+      activeEquipmentCustody,
+      activeMaterialCustody,
+      blocks,
+    });
   } catch (err) { next(err); }
 });
 

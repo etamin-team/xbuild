@@ -209,11 +209,37 @@ export default function Warehouse() {
     enabled: operationType === 'receipt' && !!selectedSupplierId,
   });
 
-  const receiptMaterials = operationType === 'receipt' ? supplierMaterials : materials;
+  // Outbound depleting ops pick from live WarehouseStock (currentStock), never catalog minStock.
+  const depletingOps = operationType === 'issue'
+    || operationType === 'transfer'
+    || operationType === 'writeoff';
+  const operationStockRows = depletingOps ? (stock || []) : [];
+  const receiptMaterials = operationType === 'receipt'
+    ? supplierMaterials
+    : depletingOps
+      ? operationStockRows.map((row) => ({
+        _id: row.materialId || row._id,
+        materialId: row.materialId,
+        name: row.name,
+        sku: row.sku,
+        unit: row.unit,
+        currentStock: row.currentStock,
+        minStock: row.minStock,
+      }))
+      : materials.map((m) => {
+        const wh = (stock || []).find((s) => String(s.materialId) === String(m._id));
+        return {
+          ...m,
+          currentStock: wh?.currentStock ?? 0,
+          unit: wh?.unit || m.unit,
+        };
+      });
   const selectedReceiptMaterial = useMemo(() => {
-    if (operationType !== 'receipt') return selectedMaterial;
-    return supplierMaterials.find((m) => String(m.materialId) === String(selectedMaterialId)) || null;
-  }, [operationType, selectedMaterial, supplierMaterials, selectedMaterialId]);
+    if (operationType === 'receipt') {
+      return supplierMaterials.find((m) => String(m.materialId) === String(selectedMaterialId)) || null;
+    }
+    return receiptMaterials.find((m) => String(m._id || m.materialId) === String(selectedMaterialId)) || selectedMaterial || null;
+  }, [operationType, selectedMaterial, supplierMaterials, receiptMaterials, selectedMaterialId]);
 
   useEffect(() => {
     if (operationType !== 'receipt' || !selectedReceiptMaterial) return;
@@ -730,9 +756,14 @@ export default function Warehouse() {
                 const id = item.materialId || item._id;
                 const label = item.name || item.sku || id;
                 const sku = item.sku ? ` (${item.sku})` : '';
+                // Show live on-hand qty for depleting/adjust ops — never minStock as "stock".
+                const showOnHand = depletingOps || operationType === 'adjust';
+                const onHand = showOnHand && item.currentStock != null
+                  ? ` — қолдиқ: ${formatNumber(item.currentStock)}${item.unit ? ` ${item.unit}` : ''}`
+                  : '';
                 return (
                   <option key={id} value={id}>
-                    {label}{sku}
+                    {label}{sku}{onHand}
                   </option>
                 );
               })}
@@ -745,8 +776,26 @@ export default function Warehouse() {
 
           <div>
             <label className="label">{operationType === 'adjust' ? 'Янги қолдиқ *' : 'Миқдор *'}</label>
-            <input {...operationForm.register('quantity', { required: 'Миқдорни киритинг', valueAsNumber: true, min: { value: 0.001, message: 'Миқдор 0 дан катта бўлсин' } })} type="number" min="0" step="0.001" className={`input ${operationErrors.quantity ? 'border-red-400' : ''}`} />
+            <input
+              {...operationForm.register('quantity', {
+                required: 'Миқдорни киритинг',
+                valueAsNumber: true,
+                min: operationType === 'adjust'
+                  ? { value: 0, message: 'Миқдор 0 дан кичик бўлмасин' }
+                  : { value: 0.001, message: 'Миқдор 0 дан катта бўлсин' },
+              })}
+              type="number"
+              min="0"
+              step="0.001"
+              className={`input ${operationErrors.quantity ? 'border-red-400' : ''}`}
+            />
             {operationErrors.quantity && <p className="form-error">{operationErrors.quantity.message}</p>}
+            {(depletingOps || operationType === 'adjust') && selectedReceiptMaterial && (
+              <p className="text-xs text-slate-500 mt-1">
+                Омбордаги қолдиқ: {formatNumber(selectedReceiptMaterial.currentStock ?? 0)}
+                {selectedReceiptMaterial.unit ? ` ${selectedReceiptMaterial.unit}` : ''}
+              </p>
+            )}
           </div>
 
           {operationType === 'adjust' && (

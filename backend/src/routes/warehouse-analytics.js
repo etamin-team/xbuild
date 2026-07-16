@@ -1,5 +1,6 @@
 const express = require('express');
 const router = express.Router();
+const mongoose = require('mongoose');
 const { authenticate, checkPermission } = require('../middleware/auth');
 const Material = require('../models/Material');
 const WarehouseStock = require('../models/WarehouseStock');
@@ -7,6 +8,7 @@ const StockMovement = require('../models/StockMovement');
 const Warehouse = require('../models/Warehouse');
 const { success, error } = require('../utils/response');
 const { stripPricesForUser } = require('../utils/priceVisibility');
+const { stockTotalsByMaterialIds } = require('../utils/materialStock');
 
 router.use(authenticate);
 
@@ -22,15 +24,16 @@ router.get('/dashboard', checkPermission('warehouse', 'view'), async (req, res, 
     ] = await Promise.all([
 
       WarehouseStock.aggregate([
-        { $match: { tenantId: req.tenantId, isActive: true } },
+        { $match: { tenantId: req.tenantId, isActive: { $ne: false } } },
         { $group: { _id: null, total: { $sum: { $multiply: ['$currentStock', '$currentCost'] } } } },
       ]),
 
-      WarehouseStock.countDocuments({ tenantId: req.tenantId, isActive: true, currentStock: { $gt: 0 } }),
+      WarehouseStock.countDocuments({ tenantId: req.tenantId, isActive: { $ne: false }, currentStock: { $gt: 0 } }),
 
       WarehouseStock.countDocuments({
         tenantId: req.tenantId,
-        isActive: true,
+        isActive: { $ne: false },
+        minStock: { $gt: 0 },
         $expr: { $lte: ['$currentStock', '$minStock'] },
       }),
 
@@ -43,7 +46,7 @@ router.get('/dashboard', checkPermission('warehouse', 'view'), async (req, res, 
         .limit(10)
         .lean(),
 
-      WarehouseStock.find({ tenantId: req.tenantId, isActive: true, currentStock: { $gt: 0 } })
+      WarehouseStock.find({ tenantId: req.tenantId, isActive: { $ne: false }, currentStock: { $gt: 0 } })
         .lean()
         .then(items => items
           .map(i => ({ ...i, stockValue: i.currentStock * i.currentCost }))
@@ -53,7 +56,7 @@ router.get('/dashboard', checkPermission('warehouse', 'view'), async (req, res, 
     ]);
 
     const byCategory = await WarehouseStock.aggregate([
-      { $match: { tenantId: req.tenantId, isActive: true, currentStock: { $gt: 0 } } },
+      { $match: { tenantId: req.tenantId, isActive: { $ne: false }, currentStock: { $gt: 0 } } },
       {
         $group: {
           _id: '$category',
@@ -185,13 +188,16 @@ router.get('/consumption', checkPermission('warehouse', 'view'), async (req, res
     const { days = 30, warehouseId } = req.query;
     const since = new Date();
     since.setDate(since.getDate() - parseInt(days));
+    const periodDays = parseInt(days, 10) || 30;
 
     const matchFilter = {
       tenantId: req.tenantId,
       type: 'issue',
       createdAt: { $gte: since },
     };
-    if (warehouseId) matchFilter.warehouseId = warehouseId;
+    if (warehouseId && mongoose.Types.ObjectId.isValid(warehouseId)) {
+      matchFilter.warehouseId = new mongoose.Types.ObjectId(String(warehouseId));
+    }
 
     const consumption = await StockMovement.aggregate([
       { $match: matchFilter },
@@ -219,22 +225,48 @@ router.get('/consumption', checkPermission('warehouse', 'view'), async (req, res
           name: '$material.name',
           unit: '$material.unit',
           category: '$material.category',
-          currentStock: '$material.currentStock',
           totalIssued: 1,
           totalValue: 1,
           issueCount: 1,
-          dailyAvg: { $divide: ['$totalIssued', parseInt(days)] },
+          dailyAvg: { $divide: ['$totalIssued', periodDays] },
         },
       },
     ]);
 
-    const forecast = consumption.map(item => {
-      const daysLeft = item.dailyAvg > 0 ? Math.floor(item.currentStock / item.dailyAvg) : null;
-      return { ...item, daysLeft, willRunOutSoon: daysLeft !== null && daysLeft <= 14 };
+    // Overlay live WarehouseStock qty (not Material.currentStock cache).
+    let stockByMaterial = await stockTotalsByMaterialIds(
+      req.tenantId,
+      consumption.map((c) => c._id),
+    );
+    if (warehouseId && mongoose.Types.ObjectId.isValid(warehouseId)) {
+      const whOid = new mongoose.Types.ObjectId(String(warehouseId));
+      const rows = await WarehouseStock.aggregate([
+        {
+          $match: {
+            tenantId: req.tenantId,
+            warehouseId: whOid,
+            materialId: { $in: consumption.map((c) => c._id) },
+            isActive: { $ne: false },
+          },
+        },
+        { $group: { _id: '$materialId', currentStock: { $sum: '$currentStock' } } },
+      ]);
+      stockByMaterial = new Map(rows.map((r) => [String(r._id), { currentStock: r.currentStock || 0 }]));
+    }
+
+    const forecast = consumption.map((item) => {
+      const currentStock = stockByMaterial.get(String(item._id))?.currentStock || 0;
+      const daysLeft = item.dailyAvg > 0 ? Math.floor(currentStock / item.dailyAvg) : null;
+      return {
+        ...item,
+        currentStock,
+        daysLeft,
+        willRunOutSoon: daysLeft !== null && daysLeft <= 14,
+      };
     });
 
     return success(res, {
-      period: parseInt(days),
+      period: periodDays,
       items: stripPricesForUser(req.user, forecast, 'material'),
     });
   } catch (err) { next(err); }
@@ -244,7 +276,8 @@ router.get('/low-stock', checkPermission('warehouse', 'view'), async (req, res, 
   try {
     const items = await WarehouseStock.find({
       tenantId: req.tenantId,
-      isActive: true,
+      isActive: { $ne: false },
+      minStock: { $gt: 0 },
       $expr: { $lte: ['$currentStock', '$minStock'] },
     })
       .populate('warehouseId', 'name')

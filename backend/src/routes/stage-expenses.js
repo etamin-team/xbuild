@@ -10,6 +10,7 @@ const Purchase       = require('../models/Purchase');
 const { success, created, notFound, paginated, error } = require('../utils/response');
 const { checkFloorLimitByStage } = require('../utils/floorLimit');
 const costing = require('../services/costing');
+const { syncMaterialAggregate } = require('../utils/materialStock');
 const CATS_LIST = ['materials','labor','equipment','logistics','admin','other'];
 
 router.use(authenticate);
@@ -48,18 +49,18 @@ async function issueFromWarehouse({ tenantId, materialId, warehouseId, qty, stag
   // Atomic conditional decrement (same oversell guard as custody issue).
   const stock = await WarehouseStock.findOneAndUpdate(
     {
-      tenantId, materialId, warehouseId, isActive: true,
+      tenantId, materialId, warehouseId, isActive: { $ne: false },
       currentStock: { $gte: qtyN },
     },
     {
       $inc: { currentStock: -qtyN, totalIssued: qtyN },
-      $set: { lastMovementAt: new Date(), updatedBy: user._id },
+      $set: { lastMovementAt: new Date(), updatedBy: user._id, isActive: true },
     },
     { new: false },
   );
   if (!stock) {
     const existing = await WarehouseStock.findOne({
-      tenantId, materialId, warehouseId, isActive: true,
+      tenantId, materialId, warehouseId, isActive: { $ne: false },
     }).select('currentStock unit name');
     if (!existing) throw new Error('Материал склад запасида топилмади');
     throw new Error(
@@ -90,11 +91,7 @@ async function issueFromWarehouse({ tenantId, materialId, warehouseId, qty, stag
       context: 'stage-expense',
     });
     await costing.recalcStockCost({ tenantId, warehouseId, materialId });
-
-    const allStocks = await WarehouseStock.find({ tenantId, materialId, isActive: true })
-      .select('currentStock');
-    const totalStock = allStocks.reduce((s, r) => s + (r.currentStock || 0), 0);
-    await Material.findOneAndUpdate({ _id: materialId, tenantId }, { currentStock: totalStock });
+    await syncMaterialAggregate(tenantId, materialId);
 
     const mat = await Material.findById(materialId).select('name sku unit category brand manufacturer');
 
@@ -146,8 +143,19 @@ async function issueFromWarehouse({ tenantId, materialId, warehouseId, qty, stag
       { $inc: { currentStock: qtyN, totalIssued: -qtyN } },
     );
     if (consumption) await costing.revertConsumption(consumption.consumed);
+    // Heal layer gap + Material cache (sync ran mid-try and would otherwise
+    // leave Material.currentStock at 0 while WarehouseStock was restored).
+    await costing.ensureOpeningLayer({
+      tenantId,
+      warehouseId,
+      materialId,
+      openingQty: stockBefore,
+      openingCost: stock.currentCost,
+      userId: user._id,
+    });
     await costing.recalcStockCost({ tenantId, warehouseId, materialId });
     if (movement) await StockMovement.deleteOne({ _id: movement._id });
+    await syncMaterialAggregate(tenantId, materialId);
     throw e;
   }
 }
@@ -196,14 +204,7 @@ async function reverseStockIssue({ tenantId, stockMovementId, userId }) {
       materialId: movement.materialId,
     });
 
-    const allStocks = await WarehouseStock.find({
-      tenantId, materialId: movement.materialId, isActive: true,
-    }).select('currentStock');
-    const totalStock = allStocks.reduce((s, r) => s + (r.currentStock || 0), 0);
-    await Material.findOneAndUpdate(
-      { _id: movement.materialId, tenantId },
-      { currentStock: totalStock },
-    );
+    await syncMaterialAggregate(tenantId, movement.materialId);
   }
 
   await StockMovement.findByIdAndDelete(stockMovementId);
@@ -311,7 +312,7 @@ router.get('/stock', async (req, res, next) => {
   try {
     const stocks = await WarehouseStock.find({
       tenantId: req.tenantId,
-      isActive: true,
+      isActive: { $ne: false },
       currentStock: { $gt: 0 },
     })
       .populate('warehouseId', 'name')
@@ -379,7 +380,7 @@ router.post('/batch', authorize('admin', 'super_admin', 'foreman'), async (req, 
           tenantId: req.tenantId,
           materialId: item.materialId,
           warehouseId: item.warehouseId,
-          isActive: true,
+          isActive: { $ne: false },
         });
         if (!stock) return error(res, `Материал склад запасида топилмади: ${item.description || item.materialId}`, 400);
         const qty = Number(item.qty) || 1;

@@ -11,18 +11,7 @@ const StockLayer = require('../models/StockLayer');
 const Supplier = require('../models/Supplier');
 const { success, created, paginated, notFound, error } = require('../utils/response');
 const costing = require('../services/costing');
-
-// Recompute a material's rolled-up aggregate (currentStock / currentCost) from
-// its live warehouse stocks. Used after a receive rollback to restore the header.
-async function recomputeMaterialAggregate(tenantId, materialId) {
-  const rows = await WarehouseStock.find({ tenantId, materialId, isActive: true }).select('currentStock currentCost');
-  const totalStock = rows.reduce((s, r) => s + (r.currentStock || 0), 0);
-  const totalVal = rows.reduce((s, r) => s + ((r.currentStock || 0) * (r.currentCost || 0)), 0);
-  await Material.updateOne(
-    { _id: materialId, tenantId },
-    { currentStock: totalStock, currentCost: totalStock > 0 ? totalVal / totalStock : 0 },
-  );
-}
+const { syncMaterialAggregate } = require('../utils/materialStock');
 
 router.use(authenticate);
 
@@ -266,16 +255,17 @@ router.post('/:id/receive', checkPermission('warehouse', 'edit'), async (req, re
         try {
           if (a.movementId) await StockMovement.deleteOne({ _id: a.movementId });
           if (a.layerId) await StockLayer.deleteOne({ _id: a.layerId });
-          if (a.createdStock) {
-            await WarehouseStock.deleteOne({ _id: a.stockDocId });
-          } else {
-            await WarehouseStock.updateOne({ _id: a.stockDocId }, { $inc: { currentStock: -a.qty, totalReceived: -a.qty } });
-          }
+          // Always decrement — never deleteOne. Concurrent receives can land qty on a
+          // row we created; wiping the doc would erase their stock too.
+          await WarehouseStock.updateOne(
+            { _id: a.stockDocId },
+            { $inc: { currentStock: -a.qty, totalReceived: -a.qty } },
+          );
           await costing.recalcStockCost({ tenantId: req.tenantId, warehouseId: warehouse._id, materialId: a.materialId });
           if (a.pushedPriceHistory) {
             await Material.updateOne({ _id: a.materialId, tenantId: req.tenantId }, { $pop: { priceHistory: 1 } });
           }
-          await recomputeMaterialAggregate(req.tenantId, a.materialId);
+          await syncMaterialAggregate(req.tenantId, a.materialId);
         } catch (rbErr) {
           // eslint-disable-next-line no-console
           console.error('[purchase-receive] rollback failed for', a, rbErr);
@@ -296,14 +286,17 @@ router.post('/:id/receive', checkPermission('warehouse', 'edit'), async (req, re
       for (const item of doc.items) {
         // eslint-disable-next-line no-await-in-loop
         const material = await Material.findOne({ _id: item.materialId, tenantId: req.tenantId, isActive: true });
-        if (!material) continue;
+        if (!material) {
+          const err = new Error('Қабул қилишда материал топилмади ёки нофаол');
+          err.statusCode = 400;
+          throw err;
+        }
 
         const qty = item.quantity;
         const cost = item.unitPrice;
 
         // eslint-disable-next-line no-await-in-loop
         let stock = await WarehouseStock.findOne({ tenantId: req.tenantId, warehouseId: warehouse._id, materialId: material._id });
-        let createdStock = false;
         if (!stock) {
           // eslint-disable-next-line no-await-in-loop
           stock = await WarehouseStock.create({
@@ -320,10 +313,12 @@ router.post('/:id/receive', checkPermission('warehouse', 'edit'), async (req, re
             currentStock: 0,
             currentCost: cost || material.currentCost || 0,
             lastPurchasePrice: cost || 0,
+            isActive: true,
             createdBy: req.user._id,
             updatedBy: req.user._id,
           });
-          createdStock = true;
+        } else if (stock.isActive === false) {
+          stock.isActive = true;
         }
 
         const stockBefore = stock.currentStock;
@@ -350,7 +345,7 @@ router.post('/:id/receive', checkPermission('warehouse', 'edit'), async (req, re
 
         // Register this item as applied BEFORE the remaining writes so a failure
         // in any of them is still compensated.
-        const entry = { materialId: material._id, stockDocId: stock._id, createdStock, qty, movementId: null, layerId: null, pushedPriceHistory: false };
+        const entry = { materialId: material._id, stockDocId: stock._id, qty, movementId: null, layerId: null, pushedPriceHistory: false };
         applied.push(entry);
 
         // eslint-disable-next-line no-await-in-loop
@@ -404,21 +399,16 @@ router.post('/:id/receive', checkPermission('warehouse', 'edit'), async (req, re
         await costing.recalcStockCost({ tenantId: req.tenantId, warehouseId: warehouse._id, materialId: material._id });
 
         // eslint-disable-next-line no-await-in-loop
-        const allStocks = await WarehouseStock.find({ tenantId: req.tenantId, materialId: material._id, isActive: true })
-          .select('currentStock currentCost');
-        const totalStock = allStocks.reduce((s, r) => s + (r.currentStock || 0), 0);
-        const totalVal = allStocks.reduce((s, r) => s + ((r.currentStock || 0) * (r.currentCost || 0)), 0);
-        // eslint-disable-next-line no-await-in-loop
         await Material.findOneAndUpdate(
           { _id: material._id, tenantId: req.tenantId },
           {
-            currentStock: totalStock,
-            currentCost: totalStock > 0 ? totalVal / totalStock : 0,
             lastPurchasePrice: cost,
             $push: { priceHistory: { price: cost, date: new Date(), supplierId: doc.supplierId } },
-          }
+          },
         );
         entry.pushedPriceHistory = true;
+        // eslint-disable-next-line no-await-in-loop
+        await syncMaterialAggregate(req.tenantId, material._id);
       }
     } catch (e) {
       await rollbackAll();
