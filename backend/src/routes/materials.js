@@ -6,7 +6,12 @@ const Material = require('../models/Material');
 const StockLayer = require('../models/StockLayer');
 const { success, created, paginated, notFound, error } = require('../utils/response');
 const { createMaterialNotifications, createMaterialPriceChangeNotifications } = require('../utils/materialNotifications');
-const { canViewProductPrices, canSetUnitCost, stripPricesForUser } = require('../utils/priceVisibility');
+const {
+  canViewProductPrices,
+  canSetUnitCost,
+  canSetInitialMaterialPrice,
+  stripPricesForUser,
+} = require('../utils/priceVisibility');
 const WarehouseStock = require('../models/WarehouseStock');
 const { attachAggregatedStock, activeStockFilter } = require('../utils/materialStock');
 const { sanitizeObjectIds } = require('../utils/objectIds');
@@ -18,16 +23,23 @@ const OPTIONAL_MATERIAL_OBJECT_ID_KEYS = ['warehouseId'];
 /** Catalog stock is a rolled-up cache of WarehouseStock — never accept client writes. */
 const STOCK_CACHE_KEYS = ['currentStock', 'totalReceived', 'totalIssued'];
 
-/** Admin / accountant may set catalog unit price; omborchi never edits Нарх. */
+/** Admin / accountant may change catalog Нарх on update. */
 function canEditMaterialPrice(user) {
   return canSetUnitCost(user);
 }
 
-/** Strip price fields for roles that must not set catalog cost (foreman, usta, …). */
-function applyMaterialPricePolicy(req, body) {
+/**
+ * Strip price fields by mode:
+ * - create: omborchi + admin may set initial currentCost
+ * - update: only admin/accountant may change Нарх
+ */
+function applyMaterialPricePolicy(req, body, { mode = 'update' } = {}) {
   const next = { ...body };
   for (const key of STOCK_CACHE_KEYS) delete next[key];
-  if (!canEditMaterialPrice(req.user)) {
+  const allowPrice = mode === 'create'
+    ? canSetInitialMaterialPrice(req.user)
+    : canEditMaterialPrice(req.user);
+  if (!allowPrice) {
     delete next.currentCost;
     delete next.lastPurchasePrice;
     delete next.priceHistory;
@@ -95,7 +107,7 @@ router.post('/', checkPermission('materials', 'create'), async (req, res, next) 
     if (!manufacturer?.trim()) return error(res, 'manufacturer is required', 400);
     if (!brand?.trim()) return error(res, 'brand is required', 400);
 
-    const payload = applyMaterialPricePolicy(req, req.body);
+    const payload = applyMaterialPricePolicy(req, req.body, { mode: 'create' });
     sanitizeObjectIds(payload, OPTIONAL_MATERIAL_OBJECT_ID_KEYS);
     const material = new Material({
       ...payload,
@@ -104,9 +116,16 @@ router.post('/', checkPermission('materials', 'create'), async (req, res, next) 
       tenantId: req.tenantId,
       createdBy: req.user._id,
     });
-    if (!canEditMaterialPrice(req.user)) {
+    if (!canSetInitialMaterialPrice(req.user)) {
       material.currentCost = 0;
       material.lastPurchasePrice = 0;
+    } else {
+      const initial = Number(material.currentCost) || Number(material.lastPurchasePrice) || 0;
+      material.currentCost = initial;
+      material.lastPurchasePrice = initial;
+      if (initial > 0 && (!Array.isArray(material.priceHistory) || material.priceHistory.length === 0)) {
+        material.priceHistory = [{ price: initial, date: new Date() }];
+      }
     }
     material.currentStock = 0;
     if (!material.barcode) material.barcode = barcodeForId(material._id);
@@ -297,7 +316,7 @@ router.put('/:id', checkPermission('materials', 'edit'), async (req, res, next) 
     if (!nextManufacturer?.trim()) return error(res, 'manufacturer is required', 400);
     if (!nextBrand?.trim()) return error(res, 'brand is required', 400);
 
-    const payload = applyMaterialPricePolicy(req, req.body);
+    const payload = applyMaterialPricePolicy(req, req.body, { mode: 'update' });
     sanitizeObjectIds(payload, OPTIONAL_MATERIAL_OBJECT_ID_KEYS);
     const previous = existing.toObject();
 

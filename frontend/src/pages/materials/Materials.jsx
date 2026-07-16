@@ -16,7 +16,7 @@ import { formatCurrency, formatNumber, formatDateTime } from '../../utils/format
 import { useAuthStore } from '../../store/authStore';
 import { SumInput } from '../../components/common/SumInput';
 import { useLabelPrint } from '../../components/common/LabelPrint';
-import { canSetUnitCost, canViewProductPrices } from '../../utils/priceVisibility';
+import { canSetUnitCost, canSetInitialMaterialPrice, canViewProductPrices } from '../../utils/priceVisibility';
 
 function materialLabel(item) {
   return {
@@ -244,7 +244,10 @@ export default function Materials() {
   const qc = useQueryClient();
   const { hasRole } = useAuthStore();
   const canManageMaterials = hasRole('admin', 'super_admin', 'storekeeper');
+  /** Change Нарх on existing material — admin/accountant only. */
   const canEditPrice = canSetUnitCost(hasRole);
+  /** Set Бошланғич нарх when creating — includes omborchi. */
+  const canSetCreatePrice = canSetInitialMaterialPrice(hasRole);
   const canSeePrice = canViewProductPrices(hasRole);
   const [showModal, setShowModal] = useState(false);
   const [search, setSearch] = useState('');
@@ -252,6 +255,8 @@ export default function Materials() {
   const [historyMaterial, setHistoryMaterial] = useState(null);
   const [selected, setSelected] = useState(() => new Set());
   const [lowOnly, setLowOnly] = useState(false);
+  const isEditing = Boolean(editingMaterial?._id);
+  const canWritePriceNow = isEditing ? canEditPrice : canSetCreatePrice;
   /** null = default API order; 'desc' = қолдиқ катта → кичик; 'asc' = кичик → катта */
   const [stockSort, setStockSort] = useState(null);
   const { printLabels, labelPrinterNode } = useLabelPrint();
@@ -307,7 +312,7 @@ export default function Materials() {
 
   const onSubmit = handleSubmit(async (formData) => {
     const payload = { ...formData };
-    if (!canEditPrice) {
+    if (!canWritePriceNow) {
       delete payload.currentCost;
     }
     const oldPrice = Number(editingMaterial?.currentCost) || Number(editingMaterial?.lastPurchasePrice) || 0;
@@ -604,21 +609,42 @@ export default function Materials() {
             <input {...register('minStock')} type="number" min="0" placeholder="100" className="input" />
           </div>
           <div>
-            <label className="label">Бошланғич нарх</label>
+            <label className="label">
+              {isEditing ? 'Нарх' : 'Бошланғич нарх'}
+              {canWritePriceNow && !isEditing ? ' *' : ''}
+            </label>
             {canSeePrice ? (
-              canEditPrice ? (
-                <SumInput
-                  value={watch('currentCost') ?? ''}
-                  onChange={(raw) => setValue('currentCost', raw === '' ? undefined : raw, { shouldValidate: true })}
-                  placeholder="65 000"
-                  className="input"
-                />
+              canWritePriceNow ? (
+                <>
+                  <SumInput
+                    value={watch('currentCost') ?? ''}
+                    onChange={(raw) => setValue('currentCost', raw === '' ? undefined : raw, { shouldValidate: true })}
+                    placeholder="65 000"
+                    className="input"
+                  />
+                  {!isEditing && (
+                    <p className="mt-1 text-[11px] text-slate-500">
+                      Янги товар учун нархни киритинг. Кейинчалик ўзгартириш фақат админ орқали.
+                    </p>
+                  )}
+                </>
               ) : (
-                <input
-                  className="input bg-slate-50"
-                  readOnly
-                  value={editingMaterial?.currentCost != null ? editingMaterial.currentCost : (watch('currentCost') || '—')}
-                />
+                <>
+                  <input
+                    className="input bg-slate-50"
+                    readOnly
+                    value={
+                      editingMaterial?.currentCost != null
+                        ? editingMaterial.currentCost
+                        : (watch('currentCost') || '—')
+                    }
+                  />
+                  {isEditing && !canEditPrice && (
+                    <p className="mt-1 text-[11px] text-amber-700">
+                      Нархни ўзгартириш фақат админ учун.
+                    </p>
+                  )}
+                </>
               )
             ) : (
               <input className="input bg-slate-50" readOnly value="—" />

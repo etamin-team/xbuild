@@ -1,13 +1,17 @@
 /**
  * Product / material cost visibility.
  * Foreman (prorab) and usta must not see catalog or stock unit prices.
- * Only admin / super_admin / accountant may set unitCost / catalog Нарх.
- * Omborchi (storekeeper) never edits price — кирим takes Нарх from Материаллар.
+ * Admin / super_admin / accountant may change catalog Нарх anytime.
+ * Omborchi may set initial Нарх only when creating a new material;
+ * кирим still takes price from Материаллар (no edit on existing catalog price).
  */
 
 const PRICE_HIDDEN_ROLES = new Set(['foreman', 'usta']);
 
 const UNIT_COST_WRITE_ROLES = new Set(['admin', 'super_admin', 'accountant']);
+
+/** Roles allowed to set Бошланғич нарх on material CREATE. */
+const INITIAL_MATERIAL_PRICE_ROLES = new Set(['admin', 'super_admin', 'accountant', 'storekeeper']);
 
 const MATERIAL_PRICE_KEYS = [
   'currentCost',
@@ -41,6 +45,12 @@ function canViewProductPrices(user) {
 function canSetUnitCost(user) {
   if (!user?.role) return false;
   return UNIT_COST_WRITE_ROLES.has(user.role);
+}
+
+/** Create-time initial catalog price (includes omborchi). */
+function canSetInitialMaterialPrice(user) {
+  if (!user?.role) return false;
+  return INITIAL_MATERIAL_PRICE_ROLES.has(user.role);
 }
 
 function toPlain(doc) {
@@ -232,8 +242,10 @@ function stripPricesForUser(user, payload, kind = 'material') {
 module.exports = {
   PRICE_HIDDEN_ROLES,
   UNIT_COST_WRITE_ROLES,
+  INITIAL_MATERIAL_PRICE_ROLES,
   canViewProductPrices,
   canSetUnitCost,
+  canSetInitialMaterialPrice,
   stripMaterialPrices,
   stripCustodyPrices,
   stripMovementPrices,
