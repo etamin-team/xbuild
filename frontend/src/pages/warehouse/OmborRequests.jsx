@@ -1,8 +1,9 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
-  ClipboardList, Package, CheckCircle2, XCircle, Inbox, User, Building2, CalendarClock,
+  ClipboardList, Package, CheckCircle2, XCircle, Inbox, User, Building2, CalendarClock, Printer,
 } from 'lucide-react';
+import { QRCodeSVG } from 'qrcode.react';
 import toast from 'react-hot-toast';
 import api from '../../api';
 import { PageWrapper } from '../../components/layout/PageWrapper';
@@ -14,6 +15,7 @@ import { EmptyState } from '../../components/common/EmptyState';
 import { formatDateTime, formatNumber } from '../../utils/format';
 import { useAuthStore } from '../../store/authStore';
 import { cn } from '../../utils/cn';
+import { printIssueThermalReceipt } from '../../utils/printIssueThermalReceipt';
 
 const TABS = [
   { key: 'pending', label: 'Кутилмоқда' },
@@ -24,12 +26,14 @@ const TABS = [
 export default function OmborRequests() {
   const qc = useQueryClient();
   const hasRole = useAuthStore((s) => s.hasRole);
+  const tenant = useAuthStore((s) => s.tenant);
   const canFulfill = hasRole('admin', 'super_admin', 'storekeeper');
   const [tab, setTab] = useState('pending');
   const [fulfillId, setFulfillId] = useState(null);
   const [warehouseId, setWarehouseId] = useState('');
   const [rejectId, setRejectId] = useState(null);
   const [rejectReason, setRejectReason] = useState('');
+  const [receipt, setReceipt] = useState(null);
 
   const { data: requests = [], isLoading } = useQuery({
     queryKey: ['material-requests', tab],
@@ -47,6 +51,19 @@ export default function OmborRequests() {
   const fulfillMut = useMutation({
     mutationFn: ({ id, warehouseId: wh }) => api.post(`/material-requests/${id}/fulfill`, { warehouseId: wh }),
     onSuccess: (res) => {
+      const result = res?.data;
+      const request = result?.request;
+      if (result?.batchCode && request) {
+        setReceipt({
+          batchCode: result.batchCode,
+          issuedAt: request.fulfilledAt,
+          items: (result.items || []).map((item) => ({ ...item, floorLabel: request.floorLabel })),
+          usta: request.requestedBy,
+          warehouse: request.warehouseId,
+          block: request.blockId,
+          issuedBy: request.fulfilledBy,
+        });
+      }
       toast.success(res?.message || 'Чиқарилди');
       qc.invalidateQueries({ queryKey: ['material-requests'] });
       qc.invalidateQueries({ queryKey: ['custody-mine'] });
@@ -68,6 +85,12 @@ export default function OmborRequests() {
   });
 
   const active = requests.find((r) => r._id === fulfillId) || null;
+  const receiptUrl = receipt ? `${window.location.origin}/custody/batch/${receipt.batchCode}` : '';
+
+  const printReceipt = () => {
+    if (!receipt) return;
+    printIssueThermalReceipt(receipt, { companyName: tenant?.name || 'XBuild' });
+  };
 
   return (
     <PageWrapper
@@ -210,6 +233,42 @@ export default function OmborRequests() {
             <p className="text-xs text-slate-400">
               Чиқарилгач уста профилида «Қабул қилдим» билан тасдиқлайди.
             </p>
+          </div>
+        )}
+      </Modal>
+
+      <Modal
+        isOpen={!!receipt}
+        onClose={() => setReceipt(null)}
+        title="Чиқариш квитанцияси"
+        footer={(
+          <>
+            <Button variant="secondary" onClick={() => setReceipt(null)}>Ёпиш</Button>
+            <Button icon={<Printer size={14} />} onClick={printReceipt}>Квитанция чоп этиш</Button>
+          </>
+        )}
+      >
+        {receipt && (
+          <div className="space-y-4">
+            <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 text-sm space-y-1">
+              <div className="flex justify-between gap-3"><span className="text-slate-500">Партия</span><code className="font-mono font-bold text-slate-800">{receipt.batchCode}</code></div>
+              <div className="flex justify-between gap-3"><span className="text-slate-500">Уста</span><span className="font-medium text-right">{`${receipt.usta?.firstName || ''} ${receipt.usta?.lastName || ''}`.trim() || '—'}</span></div>
+              <div className="flex justify-between gap-3"><span className="text-slate-500">Омбор</span><span className="font-medium text-right">{receipt.warehouse?.name || '—'}</span></div>
+              <div className="flex justify-between gap-3"><span className="text-slate-500">Блок</span><span className="font-medium text-right">{receipt.block?.name || receipt.block?.blockName || '—'}</span></div>
+              <div className="flex justify-between gap-3"><span className="text-slate-500">Сана</span><span className="font-medium text-right">{formatDateTime(receipt.issuedAt)}</span></div>
+            </div>
+            <ul className="divide-y divide-slate-100 border border-slate-200 rounded-xl overflow-hidden">
+              {receipt.items.map((item) => (
+                <li key={item._id || item.name} className="flex items-center justify-between gap-3 px-3 py-2 text-sm">
+                  <span className="min-w-0 truncate font-medium text-slate-800">{item.name}</span>
+                  <span className="shrink-0 font-bold text-blue-700">{formatNumber(item.quantity)} {item.unit || ''}</span>
+                </li>
+              ))}
+            </ul>
+            <div className="flex flex-col items-center text-center">
+              <QRCodeSVG value={receiptUrl} size={120} level="M" />
+              <p className="mt-2 text-xs text-slate-500">QR кодни сканерлаб партия таркибини очинг.</p>
+            </div>
           </div>
         )}
       </Modal>
