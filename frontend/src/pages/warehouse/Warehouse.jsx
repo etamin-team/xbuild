@@ -794,38 +794,50 @@ export default function Warehouse() {
 
           <div className="md:col-span-2">
             <label className="label">Материал *</label>
-            <select
-              {...operationForm.register('materialId', { required: 'Материални танланг' })}
-              className={`input ${operationErrors.materialId ? 'border-red-400' : ''}`}
-              disabled={operationType === 'receipt' && !selectedSupplierId}
-            >
-              <option value="">
-                {operationType === 'receipt'
+            <Combobox
+              value={selectedMaterialId || ''}
+              onChange={(id) => {
+                operationForm.setValue('materialId', id || '', { shouldValidate: true, shouldDirty: true });
+                if (!id) {
+                  operationForm.setValue('manufacturer', '');
+                  operationForm.setValue('brand', '');
+                  operationForm.setValue('unitCost', '');
+                  operationForm.setValue('minStock', '');
+                  setReceiptPriceHighlight(false);
+                }
+              }}
+              options={receiptMaterials}
+              optionId={(item) => String(item.materialId || item._id)}
+              optionLabel={(item) => {
+                const name = item.name || item.sku || String(item.materialId || item._id);
+                return item.sku && item.name ? `${name} (${item.sku})` : name;
+              }}
+              optionSubLabel={(item) => {
+                if ((depletingOps || operationType === 'adjust') && item.currentStock != null) {
+                  return `қолдиқ: ${formatNumber(item.currentStock)}${item.unit ? ` ${item.unit}` : ''}`;
+                }
+                return item.manufacturer || item.brand || '';
+              }}
+              placeholder={
+                operationType === 'receipt'
                   ? (selectedSupplierId
                     ? (supplierMaterialsLoading ? 'Юкланмоқда...' : 'Материални танланг')
                     : 'Аввал етказиб берувчини танланг')
-                  : 'Материални танланг'}
-              </option>
-              {receiptMaterials.map((item) => {
-                const id = item.materialId || item._id;
-                const label = item.name || item.sku || id;
-                const sku = item.sku ? ` (${item.sku})` : '';
-                // Show live on-hand qty for depleting/adjust ops — never minStock as "stock".
-                const showOnHand = depletingOps || operationType === 'adjust';
-                const onHand = showOnHand && item.currentStock != null
-                  ? ` — қолдиқ: ${formatNumber(item.currentStock)}${item.unit ? ` ${item.unit}` : ''}`
-                  : '';
-                return (
-                  <option key={id} value={id}>
-                    {label}{sku}{onHand}
-                  </option>
-                );
-              })}
-            </select>
+                  : 'Материални танланг'
+              }
+              searchPlaceholder="Номи ёки SKU бўйича қидириш..."
+              emptyMessage="Материал топилмади"
+              disabled={operationType === 'receipt' && (!selectedSupplierId || supplierMaterialsLoading)}
+              error={operationErrors.materialId?.message}
+            />
+            {/* keep RHF required validation without a native <select> */}
+            <input
+              type="hidden"
+              {...operationForm.register('materialId', { required: 'Материални танланг' })}
+            />
             {operationType === 'receipt' && selectedSupplierId && !supplierMaterialsLoading && receiptMaterials.length === 0 && (
               <p className="form-error">Бу таъминотчига ҳали материал бириктирилмаган</p>
             )}
-            {operationErrors.materialId && <p className="form-error">{operationErrors.materialId.message}</p>}
           </div>
 
           <div>
