@@ -42,7 +42,7 @@ async function populateSupplierMaterials(supplier) {
     tenantId: obj.tenantId,
     isActive: true,
   })
-    .select('name sku unit brand manufacturer minStock lastPurchasePrice currentCost category priceHistory')
+    .select('name sku unit brand manufacturer minStock lastPurchasePrice currentCost currentCostUSD lastPurchasePriceUSD category priceHistory')
     .lean();
   const byId = new Map(mats.map((m) => [String(m._id), m]));
   obj.materialsDetailed = (obj.materials || [])
@@ -55,6 +55,7 @@ async function populateSupplierMaterials(supplier) {
       const previousPrice = prevEntry != null ? Number(prevEntry.price) || 0 : null;
       const latestHistoryPrice = lastEntry != null ? Number(lastEntry.price) || 0 : null;
       const unitPrice = row.unitPrice ?? 0;
+      const currency = row.currency === 'USD' ? 'USD' : 'UZS';
       const priceChanged = previousPrice != null
         && latestHistoryPrice != null
         && previousPrice !== latestHistoryPrice
@@ -68,9 +69,12 @@ async function populateSupplierMaterials(supplier) {
         manufacturer: mat.manufacturer,
         category: mat.category,
         unitPrice,
+        currency,
         minStock: row.minStock ?? mat.minStock ?? 0,
         lastPurchasePrice: mat.lastPurchasePrice ?? 0,
         currentCost: mat.currentCost ?? 0,
+        currentCostUSD: mat.currentCostUSD ?? 0,
+        lastPurchasePriceUSD: mat.lastPurchasePriceUSD ?? 0,
         previousPrice,
         priceChanged: Boolean(priceChanged),
         priceChangedAt: priceChanged ? (lastEntry?.date || null) : null,
@@ -126,11 +130,11 @@ router.get('/:id', checkPermission('materials', 'view'), async (req, res, next) 
     const supplier = await Supplier.findOne({ _id: req.params.id, tenantId: req.tenantId });
     if (!supplier) return notFound(res);
 
-    const [history, detailed] = await Promise.all([
+    const [history, detailed, equipmentDetailed] = await Promise.all([
       StockMovement.find({
         tenantId: req.tenantId,
         supplierId: req.params.id,
-        type: 'receipt',
+        type: { $in: ['receipt', 'supplier_return'] },
       })
         .populate('materialId', 'name unit')
         .populate('warehouseId', 'name')
@@ -138,9 +142,15 @@ router.get('/:id', checkPermission('materials', 'view'), async (req, res, next) 
         .limit(20)
         .lean(),
       populateSupplierMaterials(supplier),
+      populateSupplierEquipment(supplier),
     ]);
 
-    return success(res, stripPricesForUser(req.user, { ...detailed, deliveryHistory: history }, 'supplier'));
+    return success(res, stripPricesForUser(req.user, {
+      ...detailed,
+      equipment: equipmentDetailed.equipment || supplier.equipment || [],
+      equipmentDetailed: equipmentDetailed.equipmentDetailed || [],
+      deliveryHistory: history,
+    }, 'supplier'));
   } catch (err) { next(err); }
 });
 
@@ -179,6 +189,7 @@ router.put(
         return {
           materialId: id,
           unitPrice: prev?.unitPrice ?? 0,
+          currency: prev?.currency === 'USD' ? 'USD' : 'UZS',
           minStock: prev?.minStock ?? 0,
         };
       });
@@ -192,7 +203,7 @@ router.put(
 
 /**
  * PUT /api/v1/suppliers/:id/materials/:materialId/pricing
- * Body: { unitPrice, minStock }
+ * Body: { unitPrice, minStock, currency }
  * Admin / storekeeper / supplier_head assign materials; pricing is admin / supplier_head / accountant only (not omborchi).
  */
 router.put(
@@ -205,6 +216,7 @@ router.put(
 
       const unitPrice = Number(req.body.unitPrice);
       const minStock = Number(req.body.minStock);
+      const currency = req.body.currency === 'USD' ? 'USD' : 'UZS';
       if (Number.isNaN(unitPrice) || unitPrice < 0) return error(res, 'Нарх нотўғри', 400);
       if (Number.isNaN(minStock) || minStock < 0) return error(res, 'Мин. қолдиқ нотўғри', 400);
 
@@ -215,17 +227,21 @@ router.put(
       if (!row) return error(res, 'Бу материал ушбу таъминотчига бириктирилмаган', 400);
 
       const previousPrice = Number(row.unitPrice) || 0;
-      const priceChanged = previousPrice !== unitPrice;
+      const previousCurrency = row.currency === 'USD' ? 'USD' : 'UZS';
+      const priceChanged = previousPrice !== unitPrice || previousCurrency !== currency;
 
       row.unitPrice = unitPrice;
+      row.currency = currency;
       row.minStock = minStock;
       supplier.markModified('materials');
       await supplier.save();
 
       const update = {
         $set: {
-          lastPurchasePrice: unitPrice,
           minStock,
+          ...(currency === 'USD'
+            ? { lastPurchasePriceUSD: unitPrice, currentCostUSD: unitPrice }
+            : { lastPurchasePrice: unitPrice, currentCost: unitPrice }),
         },
       };
       if (priceChanged) {
@@ -233,6 +249,7 @@ router.put(
           priceHistory: {
             price: unitPrice,
             date: new Date(),
+            currency,
             supplierId: supplier._id,
           },
         };
@@ -257,8 +274,9 @@ router.put(
       }
 
       const detailed = await populateSupplierMaterials(supplier);
+      const unitLabel = currency === 'USD' ? 'USD' : 'сўм';
       const msg = priceChanged
-        ? `Нарх ўзгарди: ${previousPrice.toLocaleString('uz-UZ')} → ${unitPrice.toLocaleString('uz-UZ')} сўм`
+        ? `Нарх ўзгарди: ${previousPrice.toLocaleString('uz-UZ')} → ${unitPrice.toLocaleString('uz-UZ')} ${unitLabel}`
         : 'Нарх ва мин. қолдиқ сақланди';
       return success(res, {
         ...detailed,
@@ -267,9 +285,136 @@ router.put(
           materialName: material.name,
           previousPrice,
           newPrice: unitPrice,
+          currency,
           changed: priceChanged,
         },
       }, msg);
+    } catch (err) { next(err); }
+  },
+);
+
+async function populateSupplierEquipment(supplier) {
+  const Equipment = require('../models/Equipment');
+  const obj = supplier.toObject ? supplier.toObject() : { ...supplier };
+  const ids = (obj.equipment || []).map((e) => e.equipmentId).filter(Boolean);
+  if (!ids.length) {
+    obj.equipmentDetailed = [];
+    return obj;
+  }
+  const items = await Equipment.find({
+    _id: { $in: ids },
+    tenantId: obj.tenantId,
+  })
+    .select('name category type brand model plateNumber status price quantity')
+    .lean();
+  const byId = new Map(items.map((e) => [String(e._id), e]));
+  obj.equipmentDetailed = (obj.equipment || [])
+    .map((row) => {
+      const eq = byId.get(String(row.equipmentId));
+      if (!eq) return null;
+      return {
+        equipmentId: eq._id,
+        name: eq.name,
+        category: eq.category,
+        type: eq.type,
+        brand: eq.brand,
+        model: eq.model,
+        plateNumber: eq.plateNumber,
+        status: eq.status,
+        unitPrice: row.unitPrice ?? 0,
+        currency: row.currency === 'USD' ? 'USD' : 'UZS',
+      };
+    })
+    .filter(Boolean);
+  return obj;
+}
+
+/**
+ * GET /api/v1/suppliers/:id/equipment
+ */
+router.get('/:id/equipment', checkPermission('materials', 'view'), async (req, res, next) => {
+  try {
+    const supplier = await Supplier.findOne({ _id: req.params.id, tenantId: req.tenantId, isActive: true });
+    if (!supplier) return notFound(res);
+    const detailed = await populateSupplierEquipment(supplier);
+    return success(res, detailed.equipmentDetailed || []);
+  } catch (err) { next(err); }
+});
+
+/**
+ * PUT /api/v1/suppliers/:id/equipment
+ * Body: { equipmentIds: string[] }
+ */
+router.put(
+  '/:id/equipment',
+  requireRoles(SUPPLIER_MATERIALS_ROLES, 'Ускуналарни бириктириш учун рухсат йўқ'),
+  async (req, res, next) => {
+    try {
+      const Equipment = require('../models/Equipment');
+      const supplier = await Supplier.findOne({ _id: req.params.id, tenantId: req.tenantId, isActive: true });
+      if (!supplier) return notFound(res);
+
+      const rawIds = Array.isArray(req.body.equipmentIds) ? req.body.equipmentIds : [];
+      const uniqueIds = [...new Set(rawIds.map(String).filter(isObjectId))];
+
+      if (uniqueIds.length) {
+        const count = await Equipment.countDocuments({
+          _id: { $in: uniqueIds },
+          tenantId: req.tenantId,
+        });
+        if (count !== uniqueIds.length) {
+          return error(res, 'Баъзи ускуналар топилмади', 400);
+        }
+      }
+
+      const prevById = new Map(
+        (supplier.equipment || []).map((e) => [String(e.equipmentId), e]),
+      );
+      supplier.equipment = uniqueIds.map((id) => {
+        const prev = prevById.get(String(id));
+        return {
+          equipmentId: id,
+          unitPrice: prev?.unitPrice ?? 0,
+          currency: prev?.currency === 'USD' ? 'USD' : 'UZS',
+        };
+      });
+      await supplier.save();
+
+      const detailed = await populateSupplierEquipment(supplier);
+      return success(res, detailed, 'Ускуналар бириктирилди');
+    } catch (err) { next(err); }
+  },
+);
+
+/**
+ * PUT /api/v1/suppliers/:id/equipment/:equipmentId/pricing
+ * Body: { unitPrice, currency }
+ */
+router.put(
+  '/:id/equipment/:equipmentId/pricing',
+  requireRoles(SUPPLIER_PRICING_ROLES, 'Нархни киритиш учун рухсат йўқ'),
+  async (req, res, next) => {
+    try {
+      const { equipmentId } = req.params;
+      if (!isObjectId(equipmentId)) return error(res, 'Нотўғри equipmentId', 400);
+
+      const unitPrice = Number(req.body.unitPrice);
+      const currency = req.body.currency === 'USD' ? 'USD' : 'UZS';
+      if (Number.isNaN(unitPrice) || unitPrice < 0) return error(res, 'Нарх нотўғри', 400);
+
+      const supplier = await Supplier.findOne({ _id: req.params.id, tenantId: req.tenantId, isActive: true });
+      if (!supplier) return notFound(res);
+
+      const row = (supplier.equipment || []).find((e) => String(e.equipmentId) === String(equipmentId));
+      if (!row) return error(res, 'Бу ускуна ушбу таъминотчига бириктирилмаган', 400);
+
+      row.unitPrice = unitPrice;
+      row.currency = currency;
+      supplier.markModified('equipment');
+      await supplier.save();
+
+      const detailed = await populateSupplierEquipment(supplier);
+      return success(res, detailed, 'Ускуна нархи сақланди');
     } catch (err) { next(err); }
   },
 );

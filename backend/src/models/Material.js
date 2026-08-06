@@ -20,9 +20,13 @@ const materialSchema = new mongoose.Schema({
   currentStock: { type: Number, default: 0 },
   currentCost: { type: Number, default: 0 },
   lastPurchasePrice: { type: Number, default: 0 },
+  /** Catalog next-кирим price in USD (separate from UZS currentCost). */
+  currentCostUSD: { type: Number, default: 0 },
+  lastPurchasePriceUSD: { type: Number, default: 0 },
   priceHistory: [{
     price: Number,
     date: Date,
+    currency: { type: String, enum: ['UZS', 'USD'], default: 'UZS' },
     supplierId: { type: mongoose.Schema.Types.ObjectId, ref: 'Supplier' }
   }],
   createdBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' }

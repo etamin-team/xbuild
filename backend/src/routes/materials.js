@@ -217,6 +217,7 @@ router.get('/:id/price-history', checkPermission('materials', 'view'), async (re
     const lots = layers.map((l) => ({
       _id: l._id,
       unitCost: Number(l.unitCost) || 0,
+      currency: l.currency === 'USD' ? 'USD' : 'UZS',
       remainingQty: Number(l.remainingQty) || 0,
       receivedQty: Number(l.receivedQty) || 0,
       receiptDate: l.receiptDate,
@@ -228,12 +229,13 @@ router.get('/:id/price-history', checkPermission('materials', 'view'), async (re
       value: (Number(l.remainingQty) || 0) * (Number(l.unitCost) || 0),
     }));
 
-    // Collapse remaining lots by unit price for a quick “қолдиқ қайси нархда” view.
+    // Collapse remaining lots by unit price + currency.
     const byPriceMap = new Map();
     for (const lot of lots) {
-      const key = String(lot.unitCost);
+      const key = `${lot.currency}:${lot.unitCost}`;
       const prev = byPriceMap.get(key) || {
         unitCost: lot.unitCost,
+        currency: lot.currency,
         remainingQty: 0,
         value: 0,
         lotCount: 0,
@@ -247,15 +249,28 @@ router.get('/:id/price-history', checkPermission('materials', 'view'), async (re
       }
       byPriceMap.set(key, prev);
     }
-    const remainingByPrice = [...byPriceMap.values()].sort((a, b) => a.unitCost - b.unitCost);
+    const remainingByPrice = [...byPriceMap.values()].sort((a, b) => {
+      if (a.currency !== b.currency) return a.currency.localeCompare(b.currency);
+      return a.unitCost - b.unitCost;
+    });
 
     const priceChanges = (material.priceHistory || [])
       .filter((h) => h && h.date != null && Number(h.price) >= 0)
       .map((h, i, arr) => {
         const price = Number(h.price) || 0;
-        const prev = i > 0 ? Number(arr[i - 1].price) || 0 : null;
+        const currency = h.currency === 'USD' ? 'USD' : 'UZS';
+        // Previous price in same currency only.
+        let prev = null;
+        for (let j = i - 1; j >= 0; j -= 1) {
+          const pc = arr[j].currency === 'USD' ? 'USD' : 'UZS';
+          if (pc === currency) {
+            prev = Number(arr[j].price) || 0;
+            break;
+          }
+        }
         return {
           price,
+          currency,
           date: h.date,
           previousPrice: prev,
           delta: prev == null ? null : price - prev,
@@ -266,7 +281,14 @@ router.get('/:id/price-history', checkPermission('materials', 'view'), async (re
       .sort((a, b) => new Date(b.date) - new Date(a.date));
 
     const remainingQty = lots.reduce((s, l) => s + l.remainingQty, 0);
-    const inventoryValue = lots.reduce((s, l) => s + l.value, 0);
+    const inventoryValueUZS = lots
+      .filter((l) => l.currency === 'UZS')
+      .reduce((s, l) => s + l.value, 0);
+    const inventoryValueUSD = lots
+      .filter((l) => l.currency === 'USD')
+      .reduce((s, l) => s + l.value, 0);
+    const qtyUZS = lots.filter((l) => l.currency === 'UZS').reduce((s, l) => s + l.remainingQty, 0);
+    const qtyUSD = lots.filter((l) => l.currency === 'USD').reduce((s, l) => s + l.remainingQty, 0);
 
     const payload = {
       material: {
@@ -276,15 +298,23 @@ router.get('/:id/price-history', checkPermission('materials', 'view'), async (re
         unit: material.unit,
         currentCost: material.currentCost || 0,
         lastPurchasePrice: material.lastPurchasePrice || 0,
+        currentCostUSD: material.currentCostUSD || 0,
+        lastPurchasePriceUSD: material.lastPurchasePriceUSD || 0,
       },
       priceChanges,
       remainingByPrice,
       lots,
       summary: {
         remainingQty,
-        inventoryValue,
-        inventoryAvgCost: remainingQty > 0 ? inventoryValue / remainingQty : 0,
+        inventoryValue: inventoryValueUZS,
+        inventoryValueUZS,
+        inventoryValueUSD,
+        qtyUZS,
+        qtyUSD,
+        inventoryAvgCost: qtyUZS > 0 ? inventoryValueUZS / qtyUZS : 0,
+        inventoryAvgCostUSD: qtyUSD > 0 ? inventoryValueUSD / qtyUSD : 0,
         catalogPrice: Number(material.currentCost) || Number(material.lastPurchasePrice) || 0,
+        catalogPriceUSD: Number(material.currentCostUSD) || Number(material.lastPurchasePriceUSD) || 0,
         lotCount: lots.length,
       },
     };

@@ -113,10 +113,14 @@ function MaterialPriceHistoryModal({ material, isOpen, onClose }) {
       )}
       {!isLoading && !isError && (
         <div className="space-y-5">
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+          <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
             <div className="rounded-xl bg-slate-50 border border-slate-100 px-3 py-2">
-              <p className="text-[11px] text-slate-500">Каталог нархи</p>
+              <p className="text-[11px] text-slate-500">Каталог (UZS)</p>
               <p className="text-sm font-semibold text-slate-900">{formatCurrency(summary.catalogPrice)}</p>
+            </div>
+            <div className="rounded-xl bg-slate-50 border border-slate-100 px-3 py-2">
+              <p className="text-[11px] text-slate-500">Каталог (USD)</p>
+              <p className="text-sm font-semibold text-slate-900">{formatCurrency(summary.catalogPriceUSD || 0, 'USD')}</p>
             </div>
             <div className="rounded-xl bg-slate-50 border border-slate-100 px-3 py-2">
               <p className="text-[11px] text-slate-500">Қолдиқ</p>
@@ -125,12 +129,18 @@ function MaterialPriceHistoryModal({ material, isOpen, onClose }) {
               </p>
             </div>
             <div className="rounded-xl bg-slate-50 border border-slate-100 px-3 py-2">
-              <p className="text-[11px] text-slate-500">Қолдиқ ўртача</p>
-              <p className="text-sm font-semibold text-slate-900">{formatCurrency(summary.inventoryAvgCost)}</p>
+              <p className="text-[11px] text-slate-500">Қиймат UZS</p>
+              <p className="text-sm font-semibold text-slate-900">{formatCurrency(summary.inventoryValueUZS ?? summary.inventoryValue)}</p>
             </div>
             <div className="rounded-xl bg-slate-50 border border-slate-100 px-3 py-2">
-              <p className="text-[11px] text-slate-500">Жами қиймат</p>
-              <p className="text-sm font-semibold text-slate-900">{formatCurrency(summary.inventoryValue)}</p>
+              <p className="text-[11px] text-slate-500">Қиймат USD</p>
+              <p className="text-sm font-semibold text-slate-900">{formatCurrency(summary.inventoryValueUSD || 0, 'USD')}</p>
+            </div>
+            <div className="rounded-xl bg-slate-50 border border-slate-100 px-3 py-2">
+              <p className="text-[11px] text-slate-500">UZS / USD дона</p>
+              <p className="text-sm font-semibold text-slate-900">
+                {formatNumber(summary.qtyUZS || 0)} / {formatNumber(summary.qtyUSD || 0)}
+              </p>
             </div>
           </div>
 
@@ -143,6 +153,7 @@ function MaterialPriceHistoryModal({ material, isOpen, onClose }) {
                 <table className="w-full text-sm">
                   <thead>
                     <tr className="bg-slate-50 text-left text-[11px] uppercase tracking-wide text-slate-500">
+                      <th className="px-3 py-2">Валюта</th>
                       <th className="px-3 py-2">Нарх</th>
                       <th className="px-3 py-2">Қолдиқ</th>
                       <th className="px-3 py-2">Жами</th>
@@ -151,12 +162,13 @@ function MaterialPriceHistoryModal({ material, isOpen, onClose }) {
                   </thead>
                   <tbody>
                     {remainingByPrice.map((row) => (
-                      <tr key={String(row.unitCost)} className="border-t border-slate-100">
-                        <td className="px-3 py-2 font-medium text-slate-900">{formatCurrency(row.unitCost)}</td>
+                      <tr key={`${row.currency}:${row.unitCost}`} className="border-t border-slate-100">
+                        <td className="px-3 py-2 text-xs font-semibold text-slate-600">{row.currency || 'UZS'}</td>
+                        <td className="px-3 py-2 font-medium text-slate-900">{formatCurrency(row.unitCost, row.currency || 'UZS')}</td>
                         <td className="px-3 py-2">
                           {formatNumber(row.remainingQty)}{unit ? ` ${unit}` : ''}
                         </td>
-                        <td className="px-3 py-2">{formatCurrency(row.value)}</td>
+                        <td className="px-3 py-2">{formatCurrency(row.value, row.currency || 'UZS')}</td>
                         <td className="px-3 py-2 text-xs text-slate-500">{row.lotCount} та</td>
                       </tr>
                     ))}
@@ -174,6 +186,7 @@ function MaterialPriceHistoryModal({ material, isOpen, onClose }) {
                   <thead className="sticky top-0 bg-slate-50">
                     <tr className="text-left text-[11px] uppercase tracking-wide text-slate-500">
                       <th className="px-3 py-2">Сана</th>
+                      <th className="px-3 py-2">Валюта</th>
                       <th className="px-3 py-2">Нарх</th>
                       <th className="px-3 py-2">Қолдиқ</th>
                       <th className="px-3 py-2">Омбор</th>
@@ -188,7 +201,8 @@ function MaterialPriceHistoryModal({ material, isOpen, onClose }) {
                             <span className="ml-1 text-[10px] text-amber-700">очилиш</span>
                           ) : null}
                         </td>
-                        <td className="px-3 py-2">{formatCurrency(lot.unitCost)}</td>
+                        <td className="px-3 py-2 text-xs font-semibold">{lot.currency || 'UZS'}</td>
+                        <td className="px-3 py-2">{formatCurrency(lot.unitCost, lot.currency || 'UZS')}</td>
                         <td className="px-3 py-2">
                           {formatNumber(lot.remainingQty)}{unit ? ` ${unit}` : ''}
                         </td>
@@ -212,21 +226,24 @@ function MaterialPriceHistoryModal({ material, isOpen, onClose }) {
               <ul className="space-y-2">
                 {priceChanges.map((h, idx) => (
                   <li
-                    key={`${h.date}-${h.price}-${idx}`}
+                    key={`${h.date}-${h.price}-${h.currency}-${idx}`}
                     className="flex items-start justify-between gap-3 rounded-xl border border-slate-100 px-3 py-2"
                   >
                     <div>
-                      <p className="text-sm font-medium text-slate-900">{formatCurrency(h.price)}</p>
+                      <p className="text-sm font-medium text-slate-900">
+                        {formatCurrency(h.price, h.currency || 'UZS')}
+                        <span className="ml-2 text-[10px] font-semibold text-slate-400">{h.currency || 'UZS'}</span>
+                      </p>
                       <p className="text-[11px] text-slate-500">
                         {h.date ? formatDateTime(h.date) : '—'}
                         {h.previousPrice != null && (
-                          <> · олдинги: {formatCurrency(h.previousPrice)}</>
+                          <> · олдинги: {formatCurrency(h.previousPrice, h.currency || 'UZS')}</>
                         )}
                       </p>
                     </div>
                     {h.delta != null && h.delta !== 0 && (
                       <span className={`text-xs font-semibold shrink-0 ${h.delta > 0 ? 'text-emerald-700' : 'text-red-600'}`}>
-                        {h.delta > 0 ? '+' : ''}{formatCurrency(h.delta)}
+                        {h.delta > 0 ? '+' : ''}{formatCurrency(h.delta, h.currency || 'UZS')}
                       </span>
                     )}
                   </li>

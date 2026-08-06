@@ -14,8 +14,18 @@ const warehouseStockSchema = new mongoose.Schema({
   location: { type: String, trim: true },
   minStock: { type: Number, default: 0 },
   currentStock: { type: Number, default: 0 },
+  /** Display avg of remaining UZS layers (legacy / primary display). */
   currentCost: { type: Number, default: 0 },
   lastPurchasePrice: { type: Number, default: 0 },
+  /** Per-currency inventory books — never blended across currencies. */
+  currentCostUZS: { type: Number, default: 0 },
+  currentCostUSD: { type: Number, default: 0 },
+  stockValueUZS: { type: Number, default: 0 },
+  stockValueUSD: { type: Number, default: 0 },
+  lastPurchasePriceUZS: { type: Number, default: 0 },
+  lastPurchasePriceUSD: { type: Number, default: 0 },
+  qtyUZS: { type: Number, default: 0 },
+  qtyUSD: { type: Number, default: 0 },
   totalReceived: { type: Number, default: 0 },
   totalIssued: { type: Number, default: 0 },
   totalTransferredIn: { type: Number, default: 0 },

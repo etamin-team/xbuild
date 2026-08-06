@@ -15,6 +15,8 @@ const stockLayerSchema = new mongoose.Schema({
   materialId:  { type: mongoose.Schema.Types.ObjectId, ref: 'Material', required: true, index: true },
 
   unitCost:     { type: Number, required: true, default: 0 },
+  /** Money book for this lot — UZS and USD never mix (no FX). */
+  currency:     { type: String, enum: ['UZS', 'USD'], default: 'UZS', index: true },
   receivedQty:  { type: Number, required: true, default: 0 }, // original quantity of this lot
   remainingQty: { type: Number, required: true, default: 0 }, // what's left on hand from this lot
 

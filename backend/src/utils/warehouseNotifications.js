@@ -7,6 +7,7 @@ const TYPE_MAP = {
   transfer: 'warehouse_transfer',
   writeoff: 'warehouse_writeoff',
   adjustment: 'warehouse_adjustment',
+  supplier_return: 'warehouse_supplier_return',
   update: 'warehouse_update',
 };
 
@@ -16,6 +17,7 @@ const TITLE_MAP = {
   transfer: 'Перенос материала',
   writeoff: 'Списание материала',
   adjustment: 'Корректировка остатка',
+  supplier_return: 'Возврат поставщику',
   update: 'Изменение склада',
 };
 
@@ -65,7 +67,7 @@ async function createWarehouseNotifications({
   const noteText = notes ? ` Note: ${notes}` : '';
   const reasonText = reasonCode ? ` Reason: ${reasonCode}.` : '';
 
-  const message = `${actorName} (${actor?.role || 'user'}) performed ${TITLE_MAP[operation].toLowerCase()} for "${materialName}"${qtyText} in ${warehouseName}${targetName}.${reasonText}${noteText}`.trim();
+  const message = `${actorName} (${actor?.role || 'user'}) performed ${(TITLE_MAP[operation] || 'Warehouse update').toLowerCase()} for "${materialName}"${qtyText} in ${warehouseName}${targetName}.${reasonText}${noteText}`.trim();
 
   await Notification.insertMany(uniqueUserIds.map((userId) => ({
     tenantId,

@@ -417,6 +417,7 @@ async function issueOneMaterial({ tenantId, user, itemId, quantity, warehouseId,
       manufacturer: stock.manufacturer,
       unitCost,
       totalCost: consumption.totalCost,
+      currency: consumption.currency || 'UZS',
     };
 
     movement = await StockMovement.create({
@@ -427,6 +428,7 @@ async function issueOneMaterial({ tenantId, user, itemId, quantity, warehouseId,
       quantity: qty,
       unitCost,
       totalCost: consumption.totalCost,
+      currency: consumption.currency || 'UZS',
       stockBefore,
       stockAfter,
       actionLabel: 'Устага чиқариш',

@@ -47,6 +47,7 @@ const custodySchema = new mongoose.Schema({
     manufacturer: String,
     unitCost: Number,
     totalCost: Number,
+    currency: { type: String, enum: ['UZS', 'USD'], default: 'UZS' },
   },
   equipmentSnapshot: {
     name: String,

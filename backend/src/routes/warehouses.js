@@ -24,7 +24,7 @@ const { optionalObjectId, sanitizeObjectIds } = require('../utils/objectIds');
 
 router.use(authenticate);
 
-const MOVEMENT_TYPES = ['receipt', 'issue', 'transfer', 'adjustment', 'return', 'writeoff'];
+const MOVEMENT_TYPES = ['receipt', 'issue', 'transfer', 'adjustment', 'return', 'writeoff', 'supplier_return'];
 
 /** Optional ObjectId keys commonly sent as "" from warehouse operation forms. */
 const OPTIONAL_MOVEMENT_OBJECT_ID_KEYS = [
@@ -363,10 +363,11 @@ router.post('/:id/receipt', checkPermission('warehouse', 'edit'), async (req, re
     sanitizeObjectIds(req.body, OPTIONAL_MOVEMENT_OBJECT_ID_KEYS);
     const {
       materialId, quantity, unitCost, batchNumber, invoiceNumber, supplierId, supplierName,
-      projectId, stageId, notes, brand, manufacturer, location, minStock,
+      projectId, stageId, notes, brand, manufacturer, location, minStock, currency: rawCurrency,
     } = req.body;
 
     const qty = normalizeNumber(quantity);
+    const currency = costing.normalizeCurrency(rawCurrency);
     if (!isObjectId(materialId)) return error(res, 'Valid materialId is required', 400);
     if (qty <= 0) return error(res, 'Quantity must be greater than 0', 400);
     if (!isObjectId(supplierId)) {
@@ -391,6 +392,12 @@ router.post('/:id/receipt', checkPermission('warehouse', 'edit'), async (req, re
       return error(res, 'Бу материал танланган етказиб берувчига бириктирилмаган', 400);
     }
 
+    // Prefer catalog row matching this currency; fall back to any unitPrice.
+    const catalogCurrency = costing.normalizeCurrency(catalogRow.currency || 'UZS');
+    const catalogCost = catalogCurrency === currency
+      ? normalizeNumber(catalogRow.unitPrice || 0)
+      : 0;
+
     // Omborchi never sets price — Нарх from Материаллар catalog (next-receipt price),
     // not inventory weighted average. Old FIFO lots keep their own StockLayer prices.
     // Only admin / super_admin / accountant may honor body unitCost.
@@ -398,10 +405,9 @@ router.post('/:id/receipt', checkPermission('warehouse', 'edit'), async (req, re
     const costFromBody = honorBodyCost && unitCost !== '' && unitCost != null
       ? normalizeNumber(unitCost)
       : null;
-    const materialCost = normalizeNumber(
-      material.currentCost || material.lastPurchasePrice || 0,
-    );
-    const catalogCost = normalizeNumber(catalogRow.unitPrice || 0);
+    const materialCost = currency === 'USD'
+      ? normalizeNumber(material.currentCostUSD || material.lastPurchasePriceUSD || 0)
+      : normalizeNumber(material.currentCost || material.lastPurchasePrice || 0);
     const cost = costFromBody != null && costFromBody > 0
       ? costFromBody
       : (materialCost > 0 ? materialCost : catalogCost);
@@ -411,7 +417,7 @@ router.post('/:id/receipt', checkPermission('warehouse', 'edit'), async (req, re
       }
       return error(
         res,
-        'Бу материал учун нарх ҳали киритилмаган. Материалларда нарх қўйинг (админ)',
+        `Бу материал учун ${currency} нарх ҳали киритилмаган. Материалларда нарх қўйинг (админ)`,
         400,
       );
     }
@@ -426,6 +432,7 @@ router.post('/:id/receipt', checkPermission('warehouse', 'edit'), async (req, re
     const receiptPayload = {
       ...req.body,
       unitCost: cost,
+      currency,
       supplierName: resolvedSupplierName,
       minStock: resolvedMinStock,
       brand: resolvedBrand,
@@ -451,11 +458,18 @@ router.post('/:id/receipt', checkPermission('warehouse', 'edit'), async (req, re
       materialId,
       openingQty: stockBefore,
       openingCost: stock.currentCost,
+      currency: 'UZS',
       userId: req.user._id,
     });
 
     stock.currentStock = stockAfter;
     stock.lastPurchasePrice = cost;
+    if (currency === 'USD') {
+      stock.lastPurchasePriceUSD = cost;
+    } else {
+      stock.lastPurchasePriceUZS = cost;
+      stock.lastPurchasePrice = cost;
+    }
     stock.totalReceived += qty;
     stock.lastMovementAt = new Date();
     stock.updatedBy = req.user._id;
@@ -473,6 +487,7 @@ router.post('/:id/receipt', checkPermission('warehouse', 'edit'), async (req, re
       quantity: qty,
       unitCost: cost,
       totalCost,
+      currency,
       stockBefore,
       stockAfter,
       batchNumber,
@@ -481,7 +496,7 @@ router.post('/:id/receipt', checkPermission('warehouse', 'edit'), async (req, re
       supplierName: resolvedSupplierName,
       projectId: optionalObjectId(projectId),
       stageId: optionalObjectId(stageId),
-      actionLabel: 'Приход',
+      actionLabel: currency === 'USD' ? 'Приход (USD)' : 'Приход',
       actorRole: req.user.role,
       notes,
       materialSnapshot: buildMovementSnapshot(stock, material, receiptPayload),
@@ -490,36 +505,47 @@ router.post('/:id/receipt', checkPermission('warehouse', 'edit'), async (req, re
       createdBy: req.user._id,
     });
 
-    // New receipt = its own FIFO cost layer at the new price.
+    // New receipt = its own FIFO cost layer at the new price + currency.
     await costing.addLayer({
       tenantId: req.tenantId,
       warehouseId: warehouse._id,
       materialId,
       qty,
       unitCost: cost,
+      currency,
       movementId: movement._id,
       supplierId: isObjectId(supplierId) ? supplierId : undefined,
       batchNumber,
       userId: req.user._id,
     });
-    // Display cost = weighted average of remaining layers (WH only).
+    // Display cost = weighted average of remaining layers (per currency).
     await costing.recalcStockCost({ tenantId: req.tenantId, warehouseId: warehouse._id, materialId });
 
-    // Catalog Нарх follows this receipt so the *next* кирим uses the new price;
-    // leftover stock stays on older StockLayer prices (FIFO).
-    await Material.findOneAndUpdate(
-      { _id: materialId, tenantId: req.tenantId },
-      {
-        currentCost: cost,
-        lastPurchasePrice: cost,
-        $push: {
-          priceHistory: {
-            price: cost,
-            date: new Date(),
-            ...(isObjectId(supplierId) ? { supplierId } : {}),
-          },
+    // Catalog Нарх follows this receipt in the SAME currency only.
+    const catalogUpdate = {
+      $push: {
+        priceHistory: {
+          price: cost,
+          date: new Date(),
+          currency,
+          ...(isObjectId(supplierId) ? { supplierId } : {}),
         },
       },
+    };
+    if (currency === 'USD') {
+      catalogUpdate.$set = {
+        currentCostUSD: cost,
+        lastPurchasePriceUSD: cost,
+      };
+    } else {
+      catalogUpdate.$set = {
+        currentCost: cost,
+        lastPurchasePrice: cost,
+      };
+    }
+    await Material.findOneAndUpdate(
+      { _id: materialId, tenantId: req.tenantId },
+      catalogUpdate,
     );
 
     await syncMaterialAggregate(req.tenantId, materialId);
@@ -646,6 +672,7 @@ router.post('/:id/issue', checkPermission('warehouse', 'edit'), async (req, res,
         quantity: qty,
         unitCost: consumption.avgUnitCost,
         totalCost: consumption.totalCost,
+        currency: consumption.currency || 'UZS',
         stockBefore,
         stockAfter,
         projectId: optionalObjectId(projectId),
@@ -987,6 +1014,159 @@ router.post('/:id/writeoff', checkPermission('warehouse', 'edit'), async (req, r
     });
 
     return created(res, movement, 'Списание сохранено');
+  } catch (err) { next(err); }
+});
+
+/**
+ * POST /warehouses/:id/supplier-return
+ * Return stock from warehouse back to a supplier (vazvrat).
+ * Reduces qty + inventory value in the layer currency books (no FX / no kassa).
+ */
+router.post('/:id/supplier-return', checkPermission('warehouse', 'edit'), async (req, res, next) => {
+  try {
+    sanitizeObjectIds(req.body, OPTIONAL_MOVEMENT_OBJECT_ID_KEYS);
+    const {
+      materialId, quantity, supplierId, batchNumber, notes, currency: rawCurrency,
+    } = req.body;
+    const qty = normalizeNumber(quantity);
+    const currencyFilter = rawCurrency ? costing.normalizeCurrency(rawCurrency) : null;
+
+    if (!isObjectId(materialId)) return error(res, 'Valid materialId is required', 400);
+    if (!isObjectId(supplierId)) return error(res, 'Етказиб берувчини танланг', 400);
+    if (qty <= 0) return error(res, 'Quantity must be greater than 0', 400);
+
+    const { warehouse, material } = await validateMaterialAndWarehouse(req, req.params.id, materialId);
+    if (!warehouse) return notFound(res, 'Warehouse not found');
+    if (!material) return notFound(res, 'Material not found');
+
+    const supplier = await Supplier.findOne({
+      _id: supplierId,
+      tenantId: req.tenantId,
+      isActive: true,
+    }).lean();
+    if (!supplier) return error(res, 'Етказиб берувчи топилмади', 400);
+
+    const inCatalog = (supplier.materials || []).some(
+      (m) => String(m.materialId) === String(materialId),
+    );
+    if (!inCatalog) {
+      return error(res, 'Бу материал танланган етказиб берувчига бириктирилмаган', 400);
+    }
+
+    const stock = await WarehouseStock.findOne(activeStockFilter({
+      tenantId: req.tenantId,
+      warehouseId: warehouse._id,
+      materialId,
+    }));
+    if (!stock) return error(res, 'Омборда бу материал йўқ', 400);
+    if ((stock.currentStock || 0) < qty) {
+      return error(res, `Қолдиқ етарли эмас (бор: ${stock.currentStock})`, 400);
+    }
+
+    const stockBefore = stock.currentStock;
+    const updated = await WarehouseStock.findOneAndUpdate(
+      {
+        _id: stock._id,
+        tenantId: req.tenantId,
+        currentStock: { $gte: qty },
+      },
+      {
+        $inc: { currentStock: -qty },
+        $set: { lastMovementAt: new Date(), updatedBy: req.user._id },
+      },
+      { new: true },
+    );
+    if (!updated) return error(res, 'Қолдиқ етарли эмас (параллел амал)', 409);
+
+    const stockAfter = updated.currentStock;
+    let consumption;
+    try {
+      await costing.ensureOpeningLayer({
+        tenantId: req.tenantId,
+        warehouseId: warehouse._id,
+        materialId,
+        openingQty: stockBefore,
+        openingCost: stock.currentCost,
+        currency: 'UZS',
+        userId: req.user._id,
+      });
+      consumption = await costing.consumeFIFO({
+        tenantId: req.tenantId,
+        warehouseId: warehouse._id,
+        materialId,
+        qty,
+        fallbackUnitCost: stock.currentCost,
+        fallbackCurrency: currencyFilter || 'UZS',
+        context: 'supplier-return',
+        supplierId,
+        currency: currencyFilter,
+      });
+    } catch (e) {
+      await WarehouseStock.updateOne(
+        { _id: stock._id },
+        { $inc: { currentStock: qty } },
+      );
+      throw e;
+    }
+
+    let movement;
+    try {
+      movement = await StockMovement.create({
+        tenantId: req.tenantId,
+        materialId,
+        warehouseId: warehouse._id,
+        type: 'supplier_return',
+        quantity: qty,
+        unitCost: consumption.avgUnitCost,
+        totalCost: consumption.totalCost,
+        currency: consumption.currency || currencyFilter || 'UZS',
+        stockBefore,
+        stockAfter,
+        supplierId,
+        supplierName: supplier.name,
+        batchNumber,
+        actionLabel: 'Таъминотчига қайтариш',
+        actorRole: req.user.role,
+        notes,
+        materialSnapshot: buildMovementSnapshot(updated, material, {}),
+        approvedBy: req.user._id,
+        approvedAt: new Date(),
+        createdBy: req.user._id,
+      });
+    } catch (e) {
+      await costing.revertConsumption(consumption.consumed);
+      await WarehouseStock.updateOne(
+        { _id: stock._id },
+        { $inc: { currentStock: qty } },
+      );
+      throw e;
+    }
+
+    await costing.recalcStockCost({
+      tenantId: req.tenantId,
+      warehouseId: warehouse._id,
+      materialId,
+    });
+    await syncMaterialAggregate(req.tenantId, materialId);
+
+    await createWarehouseNotifications({
+      tenantId: req.tenantId,
+      actor: req.user,
+      warehouse,
+      operation: 'supplier_return',
+      materialName: updated.name,
+      quantity: qty,
+      unit: updated.unit,
+      notes,
+      movementId: movement._id,
+      materialId,
+    });
+
+    return created(
+      res,
+      stripPricesForUser(req.user, movement, 'movement'),
+      'Таъминотчига қайтарилди',
+    );
   } catch (err) { next(err); }
 });
 

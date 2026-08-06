@@ -4,10 +4,16 @@ const stockMovementSchema = new mongoose.Schema({
   tenantId: { type: mongoose.Schema.Types.ObjectId, ref: 'Tenant', required: true, index: true },
   materialId: { type: mongoose.Schema.Types.ObjectId, ref: 'Material', required: true },
   warehouseId: { type: mongoose.Schema.Types.ObjectId, ref: 'Warehouse', required: true },
-  type: { type: String, enum: ['receipt', 'issue', 'transfer', 'adjustment', 'return', 'writeoff'], required: true },
+  type: {
+    type: String,
+    enum: ['receipt', 'issue', 'transfer', 'adjustment', 'return', 'writeoff', 'supplier_return'],
+    required: true,
+  },
   quantity: { type: Number, required: true },
   unitCost: { type: Number, default: 0 },
   totalCost: { type: Number, default: 0 },
+  /** Cost currency for this movement (separate UZS / USD books). */
+  currency: { type: String, enum: ['UZS', 'USD'], default: 'UZS' },
   stockBefore: { type: Number, default: 0 },
   stockAfter: { type: Number, default: 0 },
   targetStockBefore: { type: Number, default: 0 },

@@ -43,6 +43,10 @@ export default function Suppliers() {
   const [addUnitPrice, setAddUnitPrice] = useState('');
   const [addMinStock, setAddMinStock] = useState('');
   const [pricingDraft, setPricingDraft] = useState({}); // materialId -> { unitPrice, minStock }
+  const [pickEquipmentId, setPickEquipmentId] = useState('');
+  const [addEqUnitPrice, setAddEqUnitPrice] = useState('');
+  const [addEqCurrency, setAddEqCurrency] = useState('UZS');
+  const [eqPricingDraft, setEqPricingDraft] = useState({});
 
   const { data, isLoading } = useQuery({
     queryKey: ['suppliers', search],
@@ -64,9 +68,17 @@ export default function Suppliers() {
     enabled: canAssignMaterials,
   });
 
+  const { data: allEquipment = [] } = useQuery({
+    queryKey: ['equipment-for-supplier-assign'],
+    queryFn: () => api.get('/equipment?limit=500'),
+    select: (r) => r?.data || [],
+    enabled: canAssignMaterials,
+  });
+
   const { register, handleSubmit, reset, formState: { errors, isSubmitting } } = useForm({ defaultValues });
 
   const assignedMaterials = supplierDetail?.materialsDetailed || [];
+  const assignedEquipment = supplierDetail?.equipmentDetailed || [];
   const history = supplierDetail?.deliveryHistory || [];
 
   useEffect(() => {
@@ -79,15 +91,36 @@ export default function Suppliers() {
       next[String(m.materialId)] = {
         unitPrice: m.unitPrice ?? 0,
         minStock: m.minStock ?? 0,
+        currency: m.currency === 'USD' ? 'USD' : 'UZS',
       };
     }
     setPricingDraft(next);
+  }, [expandedId, supplierDetail]);
+
+  useEffect(() => {
+    if (!expandedId || !supplierDetail?.equipmentDetailed?.length) {
+      setEqPricingDraft({});
+      return;
+    }
+    const next = {};
+    for (const e of supplierDetail.equipmentDetailed) {
+      next[String(e.equipmentId)] = {
+        unitPrice: e.unitPrice ?? 0,
+        currency: e.currency === 'USD' ? 'USD' : 'UZS',
+      };
+    }
+    setEqPricingDraft(next);
   }, [expandedId, supplierDetail]);
 
   const availableMaterials = useMemo(() => {
     const taken = new Set(assignedMaterials.map((m) => String(m.materialId)));
     return allMaterials.filter((m) => !taken.has(String(m._id)));
   }, [allMaterials, assignedMaterials]);
+
+  const availableEquipment = useMemo(() => {
+    const taken = new Set(assignedEquipment.map((e) => String(e.equipmentId)));
+    return allEquipment.filter((e) => !taken.has(String(e._id)));
+  }, [allEquipment, assignedEquipment]);
 
   const openCreate = () => {
     setEditingSupplier(null);
@@ -146,9 +179,9 @@ export default function Suppliers() {
   });
 
   const pricingMut = useMutation({
-    mutationFn: ({ materialId, unitPrice, minStock }) => api.put(
+    mutationFn: ({ materialId, unitPrice, minStock, currency }) => api.put(
       `/suppliers/${expandedId}/materials/${materialId}/pricing`,
-      { unitPrice, minStock },
+      { unitPrice, minStock, currency },
     ),
     onSuccess: (res) => {
       qc.invalidateQueries({ queryKey: ['supplier-detail', expandedId] });
@@ -157,11 +190,36 @@ export default function Suppliers() {
       const change = res?.data?.priceChange;
       if (change?.changed) {
         notify.success(
-          `"${change.materialName}" нархи: ${formatCurrency(change.previousPrice)} → ${formatCurrency(change.newPrice)}`,
+          `"${change.materialName}" нархи: ${formatCurrency(change.previousPrice, change.currency || 'UZS')} → ${formatCurrency(change.newPrice, change.currency || 'UZS')}`,
         );
       } else {
         notify.success(res?.message || 'Нарх ва мин. қолдиқ сақланди');
       }
+    },
+    onError: (e) => notify.error(e.message || 'Нархни сақлашда хато'),
+  });
+
+  const assignEqMut = useMutation({
+    mutationFn: (equipmentIds) => api.put(`/suppliers/${expandedId}/equipment`, { equipmentIds }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['supplier-detail', expandedId] });
+      qc.invalidateQueries({ queryKey: ['suppliers'] });
+      notify.success('Ускуналар янгиланди');
+      setPickEquipmentId('');
+      setAddEqUnitPrice('');
+      setAddEqCurrency('UZS');
+    },
+    onError: (e) => notify.error(e.message || 'Ускунани бириктиришда хато'),
+  });
+
+  const eqPricingMut = useMutation({
+    mutationFn: ({ equipmentId, unitPrice, currency }) => api.put(
+      `/suppliers/${expandedId}/equipment/${equipmentId}/pricing`,
+      { unitPrice, currency },
+    ),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['supplier-detail', expandedId] });
+      notify.success('Ускуна нархи сақланди');
     },
     onError: (e) => notify.error(e.message || 'Нархни сақлашда хато'),
   });
@@ -172,6 +230,9 @@ export default function Suppliers() {
     setPickMaterialId('');
     setAddUnitPrice('');
     setAddMinStock('');
+    setPickEquipmentId('');
+    setAddEqUnitPrice('');
+    setAddEqCurrency('UZS');
   };
 
   const addMaterial = async () => {
@@ -228,9 +289,10 @@ export default function Suppliers() {
   };
 
   const savePricing = async (materialId) => {
-    const draft = pricingDraft[String(materialId)] || { unitPrice: 0, minStock: 0 };
+    const draft = pricingDraft[String(materialId)] || { unitPrice: 0, minStock: 0, currency: 'UZS' };
     const unitPrice = Number(draft.unitPrice) || 0;
     const minStock = Number(draft.minStock) || 0;
+    const currency = draft.currency === 'USD' ? 'USD' : 'UZS';
     if (unitPrice <= 0) {
       const ok = await confirm({
         title: 'Нарх 0',
@@ -240,7 +302,50 @@ export default function Suppliers() {
       });
       if (!ok) return;
     }
-    pricingMut.mutate({ materialId, unitPrice, minStock });
+    pricingMut.mutate({ materialId, unitPrice, minStock, currency });
+  };
+
+  const addEquipment = async () => {
+    if (!pickEquipmentId || !expandedId) return;
+    const equipmentId = String(pickEquipmentId);
+    const ids = [...assignedEquipment.map((e) => String(e.equipmentId)), equipmentId];
+    const priceNum = Number(addEqUnitPrice);
+    const hasPrice = addEqUnitPrice !== '' && !Number.isNaN(priceNum) && priceNum >= 0;
+    try {
+      await assignEqMut.mutateAsync(ids);
+      if (canSetPricing && hasPrice) {
+        await eqPricingMut.mutateAsync({
+          equipmentId,
+          unitPrice: priceNum,
+          currency: addEqCurrency === 'USD' ? 'USD' : 'UZS',
+        });
+      }
+    } catch {
+      /* mutations already notify */
+    }
+  };
+
+  const removeEquipment = async (equipmentId, name) => {
+    const ok = await confirm({
+      title: 'Ускунани олиб ташлаш',
+      message: `"${name}" ушбу таъминотчидан олиб ташланади.`,
+      confirmText: 'Олиб ташлаш',
+      variant: 'danger',
+    });
+    if (!ok) return;
+    const ids = assignedEquipment
+      .map((e) => String(e.equipmentId))
+      .filter((id) => id !== String(equipmentId));
+    assignEqMut.mutate(ids);
+  };
+
+  const saveEqPricing = (equipmentId) => {
+    const draft = eqPricingDraft[String(equipmentId)] || { unitPrice: 0, currency: 'UZS' };
+    eqPricingMut.mutate({
+      equipmentId,
+      unitPrice: Number(draft.unitPrice) || 0,
+      currency: draft.currency === 'USD' ? 'USD' : 'UZS',
+    });
   };
 
   return (
@@ -291,6 +396,8 @@ export default function Suppliers() {
                         )}
                         <span className="text-xs text-slate-400">
                           Материаллар: {supplier.materials?.length || 0}
+                          {' · '}
+                          Ускуналар: {supplier.equipment?.length || 0}
                         </span>
                       </div>
                       {supplier.address && (
@@ -521,6 +628,168 @@ export default function Suppliers() {
                           <p className="text-[11px] text-slate-400 mt-2">
                             Нарх ва мин. қолдиқни киритиб сақланг — омбор киримда шу нарх ишлатилади ва материалда сақланади.
                           </p>
+                        )}
+                      </>
+                    )}
+                  </div>
+
+                  <div>
+                    <p className="text-xs font-semibold text-slate-500 uppercase tracking-wide mb-3">
+                      Бириктирилган ускуналар
+                    </p>
+                    {detailLoading ? (
+                      <p className="text-sm text-slate-400">Юкланмоқда...</p>
+                    ) : (
+                      <>
+                        {canAssignMaterials && (
+                          <div className="mb-3 space-y-2 rounded-xl border border-slate-200 bg-slate-50/80 p-3">
+                            <div className="flex flex-col sm:flex-row gap-2">
+                              <div className="flex-1 min-w-0">
+                                <label className="label text-[11px] mb-1">Ускуна</label>
+                                <Combobox
+                                  value={pickEquipmentId}
+                                  onChange={setPickEquipmentId}
+                                  options={availableEquipment}
+                                  optionLabel={(e) => e.name}
+                                  optionSubLabel={(e) => [e.category, e.brand, e.model].filter(Boolean).join(' · ')}
+                                  placeholder={availableEquipment.length ? 'Ускуна танланг...' : 'Барча ускуналар бириктирилган'}
+                                  searchPlaceholder="Қидириш..."
+                                  emptyMessage="Ускуна топилмади"
+                                  disabled={!availableEquipment.length}
+                                />
+                              </div>
+                              {canSetPricing && (
+                                <>
+                                  <div className="sm:w-28">
+                                    <label className="label text-[11px] mb-1">Валюта</label>
+                                    <select
+                                      className="input text-xs py-1.5"
+                                      value={addEqCurrency}
+                                      onChange={(e) => setAddEqCurrency(e.target.value)}
+                                    >
+                                      <option value="UZS">UZS</option>
+                                      <option value="USD">USD</option>
+                                    </select>
+                                  </div>
+                                  <div className="sm:w-36">
+                                    <label className="label text-[11px] mb-1">Нарх</label>
+                                    <SumInput
+                                      value={addEqUnitPrice}
+                                      onChange={(raw) => setAddEqUnitPrice(raw === '' ? '' : raw)}
+                                      placeholder="0"
+                                      className="input text-xs py-1.5"
+                                    />
+                                  </div>
+                                </>
+                              )}
+                              <div className="flex items-end">
+                                <Button
+                                  icon={<Plus size={14} />}
+                                  onClick={addEquipment}
+                                  disabled={!pickEquipmentId}
+                                  loading={assignEqMut.isPending || eqPricingMut.isPending}
+                                >
+                                  Қўшиш
+                                </Button>
+                              </div>
+                            </div>
+                          </div>
+                        )}
+
+                        {!assignedEquipment.length ? (
+                          <div className="flex items-center gap-2 text-sm text-slate-400">
+                            <Package size={14} />
+                            <span>Ҳали ускуна бириктирилмаган</span>
+                          </div>
+                        ) : (
+                          <div className="overflow-x-auto rounded-xl border border-slate-200">
+                            <table className="table text-xs">
+                              <thead>
+                                <tr>
+                                  <th>Ускуна</th>
+                                  <th>Тури</th>
+                                  <th>Валюта</th>
+                                  <th>Нарх</th>
+                                  {(canSetPricing || canAssignMaterials) && <th />}
+                                </tr>
+                              </thead>
+                              <tbody>
+                                {assignedEquipment.map((eq) => {
+                                  const id = String(eq.equipmentId);
+                                  const draft = eqPricingDraft[id] || {
+                                    unitPrice: eq.unitPrice,
+                                    currency: eq.currency || 'UZS',
+                                  };
+                                  return (
+                                    <tr key={id}>
+                                      <td className="font-medium">{eq.name}</td>
+                                      <td className="text-slate-500">
+                                        {[eq.category, eq.brand].filter(Boolean).join(' · ') || '—'}
+                                      </td>
+                                      {canSetPricing ? (
+                                        <>
+                                          <td className="min-w-[90px]">
+                                            <select
+                                              className="input text-xs py-1.5"
+                                              value={draft.currency || 'UZS'}
+                                              onChange={(e) => setEqPricingDraft((prev) => ({
+                                                ...prev,
+                                                [id]: { ...draft, currency: e.target.value },
+                                              }))}
+                                            >
+                                              <option value="UZS">UZS</option>
+                                              <option value="USD">USD</option>
+                                            </select>
+                                          </td>
+                                          <td className="min-w-[120px]">
+                                            <SumInput
+                                              value={draft.unitPrice ?? ''}
+                                              onChange={(raw) => setEqPricingDraft((prev) => ({
+                                                ...prev,
+                                                [id]: { ...draft, unitPrice: raw === '' ? '' : raw },
+                                              }))}
+                                              placeholder="0"
+                                              className="input text-xs py-1.5"
+                                            />
+                                          </td>
+                                        </>
+                                      ) : (
+                                        <>
+                                          <td>{eq.currency || 'UZS'}</td>
+                                          <td>{formatCurrency(eq.unitPrice || 0, eq.currency || 'UZS')}</td>
+                                        </>
+                                      )}
+                                      {(canSetPricing || canAssignMaterials) && (
+                                        <td className="text-right whitespace-nowrap">
+                                          {canSetPricing && (
+                                            <button
+                                              type="button"
+                                              title="Нархни сақлаш"
+                                              onClick={() => saveEqPricing(eq.equipmentId)}
+                                              disabled={eqPricingMut.isPending}
+                                              className="p-1.5 rounded-lg text-emerald-600 hover:bg-emerald-50 inline-flex"
+                                            >
+                                              <Save size={14} />
+                                            </button>
+                                          )}
+                                          {canAssignMaterials && (
+                                            <button
+                                              type="button"
+                                              title="Олиб ташлаш"
+                                              onClick={() => removeEquipment(eq.equipmentId, eq.name)}
+                                              className="p-1.5 rounded-lg text-slate-400 hover:text-red-500 hover:bg-red-50 inline-flex"
+                                            >
+                                              <X size={14} />
+                                            </button>
+                                          )}
+                                        </td>
+                                      )}
+                                    </tr>
+                                  );
+                                })}
+                              </tbody>
+                            </table>
+                          </div>
                         )}
                       </>
                     )}

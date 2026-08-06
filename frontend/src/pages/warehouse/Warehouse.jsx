@@ -26,6 +26,7 @@ const OPERATION_LABELS = {
   transfer: 'Кўчириш',
   writeoff: 'Ҳисобдан чиқариш',
   adjust: 'Тўғрилаш',
+  supplier_return: 'Таъминотчига қайтариш',
 };
 
 const WRITE_OFF_REASONS = [
@@ -112,7 +113,7 @@ export default function Warehouse() {
     select: (r) => {
       const rows = r?.data || [];
       if (movementFilter === 'out') {
-        return rows.filter((m) => ['issue', 'writeoff', 'transfer'].includes(m.type));
+        return rows.filter((m) => ['issue', 'writeoff', 'transfer', 'supplier_return'].includes(m.type));
       }
       return rows;
     },
@@ -131,6 +132,7 @@ export default function Warehouse() {
       materialId: '',
       quantity: '',
       unitCost: '',
+      currency: 'UZS',
       projectId: '',
       stageId: '',
       batchNumber: '',
@@ -188,6 +190,7 @@ export default function Warehouse() {
   const selectedMaterialId = operationForm.watch('materialId');
   const selectedProjectId = operationForm.watch('projectId');
   const selectedSupplierId = operationForm.watch('supplierId');
+  const selectedCurrency = operationForm.watch('currency') || 'UZS';
   const selectedMaterial = materials.find((item) => item._id === selectedMaterialId);
   const stageOptions = useMemo(() => {
     const filteredStages = selectedProjectId
@@ -210,7 +213,7 @@ export default function Warehouse() {
     queryKey: ['supplier-materials', selectedSupplierId],
     queryFn: () => api.get(`/suppliers/${selectedSupplierId}/materials`),
     select: (r) => r?.data || [],
-    enabled: operationType === 'receipt' && !!selectedSupplierId,
+    enabled: (operationType === 'receipt' || operationType === 'supplier_return') && !!selectedSupplierId,
   });
 
   // Outbound depleting ops pick from live WarehouseStock (currentStock), never catalog minStock.
@@ -218,7 +221,7 @@ export default function Warehouse() {
     || operationType === 'transfer'
     || operationType === 'writeoff';
   const operationStockRows = depletingOps ? (stock || []) : [];
-  const receiptMaterials = operationType === 'receipt'
+  const receiptMaterials = (operationType === 'receipt' || operationType === 'supplier_return')
     ? supplierMaterials
     : depletingOps
       ? operationStockRows.map((row) => ({
@@ -229,6 +232,10 @@ export default function Warehouse() {
         unit: row.unit,
         currentStock: row.currentStock,
         minStock: row.minStock,
+        qtyUZS: row.qtyUZS,
+        qtyUSD: row.qtyUSD,
+        stockValueUZS: row.stockValueUZS,
+        stockValueUSD: row.stockValueUSD,
       }))
       : materials.map((m) => {
         const wh = (stock || []).find((s) => String(s.materialId) === String(m._id));
@@ -239,7 +246,7 @@ export default function Warehouse() {
         };
       });
   const selectedReceiptMaterial = useMemo(() => {
-    if (operationType === 'receipt') {
+    if (operationType === 'receipt' || operationType === 'supplier_return') {
       return supplierMaterials.find((m) => String(m.materialId) === String(selectedMaterialId)) || null;
     }
     return receiptMaterials.find((m) => String(m._id || m.materialId) === String(selectedMaterialId)) || selectedMaterial || null;
@@ -252,12 +259,13 @@ export default function Warehouse() {
 
     if (!canSetPrice) return;
 
-    const catalogPrice = Number(selectedReceiptMaterial.unitPrice) || 0;
-    const fallbackPrice = Number(
-      selectedReceiptMaterial.lastPurchasePrice
-      || selectedReceiptMaterial.currentCost
-      || 0,
-    );
+    const cur = selectedCurrency === 'USD' ? 'USD' : 'UZS';
+    const catalogPrice = (selectedReceiptMaterial.currency === cur)
+      ? (Number(selectedReceiptMaterial.unitPrice) || 0)
+      : 0;
+    const fallbackPrice = cur === 'USD'
+      ? Number(selectedReceiptMaterial.lastPurchasePriceUSD || selectedReceiptMaterial.currentCostUSD || 0)
+      : Number(selectedReceiptMaterial.lastPurchasePrice || selectedReceiptMaterial.currentCost || 0);
     const prefill = catalogPrice > 0 ? catalogPrice : fallbackPrice;
     const minStockPrefill = selectedReceiptMaterial.minStock ?? '';
     operationForm.setValue('unitCost', prefill > 0 ? prefill : '');
@@ -271,10 +279,10 @@ export default function Warehouse() {
     } else {
       setReceiptPriceHighlight(false);
     }
-  }, [operationForm, operationType, selectedReceiptMaterial, canSetPrice]);
+  }, [operationForm, operationType, selectedReceiptMaterial, canSetPrice, selectedCurrency]);
 
   useEffect(() => {
-    if (operationType !== 'receipt') return;
+    if (operationType !== 'receipt' && operationType !== 'supplier_return') return;
     const current = operationForm.getValues('materialId');
     if (!current) return;
     const ok = supplierMaterials.some((m) => String(m.materialId) === String(current));
@@ -324,7 +332,12 @@ export default function Warehouse() {
   });
 
   const operationMut = useMutation({
-    mutationFn: (payload) => api.post(`/warehouses/${selectedWarehouse}/${operationType}`, payload),
+    mutationFn: (payload) => {
+      const path = operationType === 'supplier_return'
+        ? 'supplier-return'
+        : operationType;
+      return api.post(`/warehouses/${selectedWarehouse}/${path}`, payload);
+    },
     onSuccess: () => {
       invalidateWarehouseData();
       notify.success(`${OPERATION_LABELS[operationType]} сақланди`);
@@ -333,12 +346,13 @@ export default function Warehouse() {
         materialId: '',
         quantity: '',
         unitCost: '',
+        currency: 'UZS',
         projectId: '',
         stageId: '',
         batchNumber: '',
         invoiceNumber: '',
         supplierName: '',
-      supplierId: '',
+        supplierId: '',
         notes: '',
         brand: '',
         manufacturer: '',
@@ -380,6 +394,7 @@ export default function Warehouse() {
       materialId: '',
       quantity: '',
       unitCost: '',
+      currency: 'UZS',
       projectId: '',
       stageId: '',
       batchNumber: '',
@@ -420,6 +435,7 @@ export default function Warehouse() {
 
     if (operationType === 'receipt') {
       delete payload.stageId;
+      payload.currency = values.currency === 'USD' ? 'USD' : 'UZS';
       if (!payload.supplierId) {
         notify.error('Етказиб берувчини танланг');
         return;
@@ -442,6 +458,25 @@ export default function Warehouse() {
         // Foreman / others: catalog or material cost resolved on server.
         delete payload.unitCost;
         delete payload.minStock;
+      }
+    } else if (operationType === 'supplier_return') {
+      delete payload.stageId;
+      delete payload.projectId;
+      delete payload.toWarehouseId;
+      delete payload.unitCost;
+      delete payload.minStock;
+      if (values.currency === 'USD' || values.currency === 'UZS') {
+        payload.currency = values.currency;
+      } else {
+        delete payload.currency;
+      }
+      if (!payload.supplierId) {
+        notify.error('Етказиб берувчини танланг');
+        return;
+      }
+      if (!payload.materialId) {
+        notify.error('Материални танланг');
+        return;
       }
     } else if (canSetPrice) {
       payload.unitCost = values.unitCost === '' ? undefined : Number(values.unitCost);
@@ -472,6 +507,9 @@ export default function Warehouse() {
         <div className="flex gap-2">
           <Button variant="secondary" icon={<ClipboardList size={15} />} onClick={() => openOperation('receipt')} disabled={!selectedWarehouse}>
             Кирим
+          </Button>
+          <Button variant="secondary" onClick={() => openOperation('supplier_return')} disabled={!selectedWarehouse}>
+            Таъминотчига қайтариш
           </Button>
           <Button icon={<Plus size={15} />} onClick={openCreateWarehouse}>Янги омбор</Button>
         </div>
@@ -552,6 +590,7 @@ export default function Warehouse() {
                         <Button variant="secondary" size="sm" icon={<ArrowLeftRight size={14} />} onClick={() => openOperation('transfer')}>Кўчириш</Button>
                         <Button variant="secondary" size="sm" icon={<Trash2 size={14} />} onClick={() => openOperation('writeoff')}>Ҳисобдан чиқариш</Button>
                         <Button variant="secondary" size="sm" onClick={() => openOperation('adjust')}>Тўғрилаш</Button>
+                        <Button variant="secondary" size="sm" onClick={() => openOperation('supplier_return')}>Таъминотчига қайтариш</Button>
                       </div>
                     )}
                   </div>
@@ -762,7 +801,7 @@ export default function Warehouse() {
         )}
       >
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          {operationType === 'receipt' && (
+          {operationType === 'receipt' || operationType === 'supplier_return' ? (
             <div className="md:col-span-2">
               <label className="label">Етказиб берувчи *</label>
               <Combobox
@@ -789,6 +828,33 @@ export default function Warehouse() {
               {!selectedSupplierId && (
                 <p className="text-xs text-slate-500 mt-1">Аввал етказиб берувчини танланг — материаллар рўйхати шу ердан келади.</p>
               )}
+            </div>
+          ) : null}
+
+          {(operationType === 'receipt' || operationType === 'supplier_return') && (
+            <div className="md:col-span-2">
+              <label className="label">Валюта</label>
+              <div className="flex gap-2">
+                {['UZS', 'USD'].map((cur) => (
+                  <button
+                    key={cur}
+                    type="button"
+                    onClick={() => operationForm.setValue('currency', cur)}
+                    className={`px-4 py-2 rounded-lg text-sm font-semibold border transition-colors ${
+                      selectedCurrency === cur
+                        ? 'bg-blue-600 text-white border-blue-600'
+                        : 'bg-white text-slate-700 border-slate-200 hover:border-slate-300'
+                    }`}
+                  >
+                    {cur === 'UZS' ? 'сўм (UZS)' : 'доллар (USD)'}
+                  </button>
+                ))}
+              </div>
+              <p className="text-xs text-slate-500 mt-1">
+                {operationType === 'receipt'
+                  ? 'UZS ва USD алоҳида ҳисобланади — конвертация йўқ.'
+                  : 'Қайтаришда шу валюта қатламларидан истеъмол қилинади (агар танланса).'}
+              </p>
             </div>
           )}
 
@@ -819,7 +885,7 @@ export default function Warehouse() {
                 return item.manufacturer || item.brand || '';
               }}
               placeholder={
-                operationType === 'receipt'
+                (operationType === 'receipt' || operationType === 'supplier_return')
                   ? (selectedSupplierId
                     ? (supplierMaterialsLoading ? 'Юкланмоқда...' : 'Материални танланг')
                     : 'Аввал етказиб берувчини танланг')
@@ -827,7 +893,7 @@ export default function Warehouse() {
               }
               searchPlaceholder="Номи ёки SKU бўйича қидириш..."
               emptyMessage="Материал топилмади"
-              disabled={operationType === 'receipt' && (!selectedSupplierId || supplierMaterialsLoading)}
+              disabled={(operationType === 'receipt' || operationType === 'supplier_return') && (!selectedSupplierId || supplierMaterialsLoading)}
               error={operationErrors.materialId?.message}
             />
             {/* keep RHF required validation without a native <select> */}
@@ -835,7 +901,7 @@ export default function Warehouse() {
               type="hidden"
               {...operationForm.register('materialId', { required: 'Материални танланг' })}
             />
-            {operationType === 'receipt' && selectedSupplierId && !supplierMaterialsLoading && receiptMaterials.length === 0 && (
+            {(operationType === 'receipt' || operationType === 'supplier_return') && selectedSupplierId && !supplierMaterialsLoading && receiptMaterials.length === 0 && (
               <p className="form-error">Бу таъминотчига ҳали материал бириктирилмаган</p>
             )}
           </div>
@@ -879,7 +945,7 @@ export default function Warehouse() {
           {operationType === 'receipt' && selectedReceiptMaterial && canSetPrice && (
             <>
               <div>
-                <label className="label">Нарх (сўм) *</label>
+                <label className="label">Нарх ({selectedCurrency === 'USD' ? 'USD' : 'сўм'}) *</label>
                 <SumInput
                   id="receipt-unit-cost"
                   value={operationForm.watch('unitCost') ?? ''}
@@ -900,9 +966,12 @@ export default function Warehouse() {
                 )}
                 {canSeePrice && selectedReceiptMaterial.priceChanged && selectedReceiptMaterial.previousPrice != null && (
                   <p className="text-xs text-amber-800 font-semibold mt-1">
-                    Нарх ўзгарди: {formatCurrency(selectedReceiptMaterial.previousPrice)}
+                    Нарх ўзгарди: {formatCurrency(selectedReceiptMaterial.previousPrice, selectedReceiptMaterial.currency || 'UZS')}
                     {' → '}
-                    {formatCurrency(selectedReceiptMaterial.unitPrice || selectedReceiptMaterial.lastPurchasePrice || 0)}
+                    {formatCurrency(
+                      selectedReceiptMaterial.unitPrice || selectedReceiptMaterial.lastPurchasePrice || 0,
+                      selectedReceiptMaterial.currency || 'UZS',
+                    )}
                   </p>
                 )}
               </div>
