@@ -259,10 +259,11 @@ function MaterialPriceHistoryModal({ material, isOpen, onClose }) {
 
 export default function Materials() {
   const qc = useQueryClient();
-  const { hasRole } = useAuthStore();
+  const { hasRole, tenant } = useAuthStore();
   const canManageMaterials = hasRole('admin', 'super_admin', 'storekeeper');
-  /** Change Нарх on existing material — admin/accountant only. */
-  const canEditPrice = canSetUnitCost(hasRole);
+  const allowStorekeeperPriceEdit = Boolean(tenant?.settings?.allowStorekeeperPriceEdit);
+  /** Change Нарх on existing material — admin/accountant, or omborchi when admin enabled toggle. */
+  const canEditPrice = canSetUnitCost(hasRole, allowStorekeeperPriceEdit);
   /** Set Бошланғич нарх when creating — includes omborchi. */
   const canSetCreatePrice = canSetInitialMaterialPrice(hasRole);
   const canSeePrice = canViewProductPrices(hasRole);
@@ -641,7 +642,7 @@ export default function Materials() {
                   />
                   {!isEditing && (
                     <p className="mt-1 text-[11px] text-slate-500">
-                      Янги товар учун нархни киритинг. Кейинчалик ўзгартириш фақат админ орқали.
+                      Янги товар учун нархни киритинг. Кейинчалик ўзгартириш админ рухсатига боғлиқ.
                     </p>
                   )}
                 </>
@@ -658,7 +659,7 @@ export default function Materials() {
                   />
                   {isEditing && !canEditPrice && (
                     <p className="mt-1 text-[11px] text-amber-700">
-                      Нархни ўзгартириш фақат админ учун.
+                      Нархни ўзгартириш учун рухсат йўқ. Админ Созламаларда омборчига рухсат бериши мумкин.
                     </p>
                   )}
                 </>

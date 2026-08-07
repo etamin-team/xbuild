@@ -7,7 +7,7 @@ const Material = require('../models/Material');
 const StockMovement = require('../models/StockMovement');
 const { success, created, paginated, notFound, error } = require('../utils/response');
 const { createMaterialPriceChangeNotifications } = require('../utils/materialNotifications');
-const { stripPricesForUser } = require('../utils/priceVisibility');
+const { stripPricesForUser, canSetUnitCostFromReq } = require('../utils/priceVisibility');
 
 router.use(authenticate);
 
@@ -15,13 +15,21 @@ router.use(authenticate);
 const SUPPLIER_MANAGE_ROLES = ['admin', 'super_admin', 'supplier_head'];
 /** Omborchi may assign which materials a supplier delivers. */
 const SUPPLIER_MATERIALS_ROLES = ['admin', 'super_admin', 'supplier_head', 'storekeeper'];
-/** Price + min stock for кирим defaults — not only supplier_head (tenants often lack that role). */
-// Omborchi does not set prices — catalog Нарх is admin / supplier_head / accountant only.
+/** Base pricing roles; omborchi allowed when tenant allowStorekeeperPriceEdit is on. */
 const SUPPLIER_PRICING_ROLES = ['admin', 'super_admin', 'supplier_head', 'accountant'];
 
 function requireRoles(roles, message) {
   return (req, res, next) => {
     if (roles.includes(req.user.role)) return next();
+    return res.status(403).json({ success: false, message });
+  };
+}
+
+/** Admin / supplier_head / accountant, or omborchi when admin enabled the toggle. */
+function requireSupplierPricing(message) {
+  return (req, res, next) => {
+    if (SUPPLIER_PRICING_ROLES.includes(req.user.role)) return next();
+    if (canSetUnitCostFromReq(req)) return next();
     return res.status(403).json({ success: false, message });
   };
 }
@@ -204,11 +212,11 @@ router.put(
 /**
  * PUT /api/v1/suppliers/:id/materials/:materialId/pricing
  * Body: { unitPrice, minStock, currency }
- * Admin / storekeeper / supplier_head assign materials; pricing is admin / supplier_head / accountant only (not omborchi).
+ * Pricing: admin / supplier_head / accountant, or omborchi when allowStorekeeperPriceEdit is on.
  */
 router.put(
   '/:id/materials/:materialId/pricing',
-  requireRoles(SUPPLIER_PRICING_ROLES, 'Нарх ва мин. қолдиқни киритиш учун рухсат йўқ'),
+  requireSupplierPricing('Нарх ва мин. қолдиқни киритиш учун рухсат йўқ'),
   async (req, res, next) => {
     try {
       const { materialId } = req.params;
@@ -392,7 +400,7 @@ router.put(
  */
 router.put(
   '/:id/equipment/:equipmentId/pricing',
-  requireRoles(SUPPLIER_PRICING_ROLES, 'Нархни киритиш учун рухсат йўқ'),
+  requireSupplierPricing('Нархни киритиш учун рухсат йўқ'),
   async (req, res, next) => {
     try {
       const { equipmentId } = req.params;

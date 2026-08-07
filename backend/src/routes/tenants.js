@@ -20,12 +20,51 @@ router.get('/profile', async (req, res, next) => {
 
 router.put('/profile', async (req, res, next) => {
   try {
+    const updates = pickAllowedFields(req.body, TENANT_PROFILE_FIELDS);
+    // Price-edit toggle is admin-only via PUT /settings — strip from profile mass-assign.
+    if (updates.settings && typeof updates.settings === 'object') {
+      const { allowStorekeeperPriceEdit: _ignored, ...safeSettings } = updates.settings;
+      updates.settings = safeSettings;
+      if (Object.keys(safeSettings).length === 0) delete updates.settings;
+    }
     const tenant = await Tenant.findByIdAndUpdate(
       req.tenantId,
-      pickAllowedFields(req.body, TENANT_PROFILE_FIELDS),
+      updates,
       { new: true },
     );
+    if (tenant) invalidateTenantCache(tenant._id);
     return success(res, tenant, 'Profile updated');
+  } catch (err) { next(err); }
+});
+
+/**
+ * PUT /api/v1/tenants/settings
+ * Admin toggle: when on, all storekeepers may edit material/supplier catalog prices.
+ */
+router.put('/settings', authorize('admin', 'super_admin'), async (req, res, next) => {
+  try {
+    if (typeof req.body.allowStorekeeperPriceEdit !== 'boolean') {
+      return res.status(400).json({
+        success: false,
+        message: 'allowStorekeeperPriceEdit (boolean) required',
+      });
+    }
+    const tenant = await Tenant.findById(req.tenantId);
+    if (!tenant) return res.status(404).json({ success: false, message: 'Topilmadi' });
+
+    if (!tenant.settings) tenant.settings = {};
+    tenant.settings.allowStorekeeperPriceEdit = req.body.allowStorekeeperPriceEdit;
+    tenant.markModified('settings');
+    await tenant.save();
+    invalidateTenantCache(tenant._id);
+
+    return success(
+      res,
+      tenant,
+      req.body.allowStorekeeperPriceEdit
+        ? 'Омборчиларга нарх ўзгартириш рухсат этилди'
+        : 'Омборчиларга нарх ўзгартириш ёпилди',
+    );
   } catch (err) { next(err); }
 });
 

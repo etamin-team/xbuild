@@ -14,7 +14,7 @@ const { success, created, paginated, notFound, error } = require('../utils/respo
 const { createWarehouseNotifications, notifyMaterialCritical } = require('../utils/warehouseNotifications');
 const {
   canViewProductPrices,
-  canSetUnitCost,
+  canSetUnitCostFromReq,
   stripPricesForUser,
 } = require('../utils/priceVisibility');
 const costing = require('../services/costing');
@@ -401,7 +401,7 @@ router.post('/:id/receipt', checkPermission('warehouse', 'edit'), async (req, re
     // Omborchi never sets price — Нарх from Материаллар catalog (next-receipt price),
     // not inventory weighted average. Old FIFO lots keep their own StockLayer prices.
     // Only admin / super_admin / accountant may honor body unitCost.
-    const honorBodyCost = canSetUnitCost(req.user);
+    const honorBodyCost = canSetUnitCostFromReq(req);
     const costFromBody = honorBodyCost && unitCost !== '' && unitCost != null
       ? normalizeNumber(unitCost)
       : null;
@@ -1184,7 +1184,7 @@ router.post('/:id/adjust', checkPermission('warehouse', 'edit'), async (req, res
 
     // Foreman/usta (and other non-write roles) must not set cost via body —
     // use stock.currentCost / catalog cost instead.
-    const honorBodyCost = canSetUnitCost(req.user);
+    const honorBodyCost = canSetUnitCostFromReq(req);
     const adjustPayload = honorBodyCost ? req.body : { ...req.body, unitCost: undefined };
 
     const stock = await getOrCreateWarehouseStock({

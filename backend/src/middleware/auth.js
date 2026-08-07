@@ -9,7 +9,7 @@ async function getTenantCached(tenantId) {
   const key = tenantId.toString();
   const cached = tenantCache.get(key);
   if (cached && Date.now() - cached.ts < CACHE_TTL) return cached.data;
-  const tenant = await Tenant.findById(tenantId).select('isActive subscription');
+  const tenant = await Tenant.findById(tenantId).select('isActive subscription settings');
   const data = tenant ? tenant.toObject() : null;
   tenantCache.set(key, { data, ts: Date.now() });
   return data;
@@ -54,6 +54,14 @@ const authenticate = async (req, res, next) => {
 
     req.user = user;
     req.tenantId = user.tenantId;
+    req.allowStorekeeperPriceEdit = false;
+    if (user.role !== 'super_admin' && user.tenantId) {
+      const tenant = await getTenantCached(user.tenantId);
+      req.allowStorekeeperPriceEdit = Boolean(tenant?.settings?.allowStorekeeperPriceEdit);
+    } else if (user.role === 'super_admin' && user.tenantId) {
+      const tenant = await getTenantCached(user.tenantId);
+      req.allowStorekeeperPriceEdit = Boolean(tenant?.settings?.allowStorekeeperPriceEdit);
+    }
     next();
   } catch (error) {
     return res.status(401).json({ success: false, message: 'Invalid or expired token' });

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
@@ -74,11 +74,19 @@ function loadNotifPrefs(userId) {
 }
 
 export default function Settings() {
-  const { user, tenant } = useAuthStore();
+  const { user, tenant, updateTenant } = useAuthStore();
   const isSuperAdmin = user?.role === 'super_admin';
+  const isCompanyAdmin = user?.role === 'admin' || user?.role === 'super_admin';
   const qc = useQueryClient();
   const [activeTab, setActiveTab] = useState('company');
   const [notifPrefs, setNotifPrefs] = useState(() => loadNotifPrefs(user?._id));
+  const [allowStorekeeperPriceEdit, setAllowStorekeeperPriceEdit] = useState(
+    () => Boolean(tenant?.settings?.allowStorekeeperPriceEdit),
+  );
+
+  useEffect(() => {
+    setAllowStorekeeperPriceEdit(Boolean(tenant?.settings?.allowStorekeeperPriceEdit));
+  }, [tenant?.settings?.allowStorekeeperPriceEdit]);
 
   const { data: smsConfig } = useQuery({
     queryKey: ['system-config'],
@@ -87,6 +95,38 @@ export default function Settings() {
     enabled: isSuperAdmin,
   });
   const [smsProvider, setSmsProvider] = useState(null);
+
+  const priceEditMut = useMutation({
+    mutationFn: (enabled) => api.put('/tenants/settings', { allowStorekeeperPriceEdit: enabled }),
+    onSuccess: (res) => {
+      const nextTenant = res?.data;
+      if (nextTenant) updateTenant(nextTenant);
+      setAllowStorekeeperPriceEdit(Boolean(nextTenant?.settings?.allowStorekeeperPriceEdit));
+      qc.invalidateQueries({ queryKey: ['tenant-profile'] });
+    },
+  });
+
+  const toggleStorekeeperPriceEdit = async () => {
+    const next = !allowStorekeeperPriceEdit;
+    setAllowStorekeeperPriceEdit(next);
+    try {
+      await toast.promise(
+        priceEditMut.mutateAsync(next),
+        {
+          loading: 'Сақланмоқда...',
+          success: next
+            ? 'Омборчиларга нарх ўзгартириш ёқилди'
+            : 'Омборчиларга нарх ўзгартириш ўчирилди',
+          error: (e) => {
+            setAllowStorekeeperPriceEdit(!next);
+            return e?.message || 'Хато юз берди';
+          },
+        },
+      );
+    } catch {
+      /* toast.promise already handled */
+    }
+  };
 
   const activeProvider = smsProvider ?? smsConfig?.smsProvider ?? 'eskiz';
 
@@ -181,6 +221,30 @@ export default function Settings() {
                 <h4 className="text-sm font-semibold text-slate-700 mb-3">Фаол модуллар</h4>
                 <ModuleBadges modules={tenant?.subscription?.modules} />
               </div>
+              {isCompanyAdmin && (
+                <div className="pt-4 border-t border-slate-100">
+                  <h4 className="text-sm font-semibold text-slate-700 mb-1">Омбор нарх рухсати</h4>
+                  <p className="text-sm text-slate-500 mb-3">
+                    Ёқилганда барча омборчилар материаллар, омбор кирим ва таъминотчи нархларини ўзгартира олади.
+                    Ўчирилганда нархни фақат админ ва бухгалтер ўзгартиради.
+                  </p>
+                  <label className="flex items-center justify-between p-3.5 bg-slate-50 rounded-lg cursor-pointer hover:bg-slate-100 transition-colors select-none">
+                    <span className="text-sm text-slate-700">Омборчиларга нарх ўзгартиришга рухсат</span>
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={allowStorekeeperPriceEdit}
+                      disabled={priceEditMut.isPending}
+                      onClick={toggleStorekeeperPriceEdit}
+                      className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors focus:outline-none disabled:opacity-60 ${allowStorekeeperPriceEdit ? 'bg-blue-600' : 'bg-slate-300'}`}
+                    >
+                      <span
+                        className={`inline-block h-4 w-4 transform rounded-full bg-white shadow transition-transform ${allowStorekeeperPriceEdit ? 'translate-x-6' : 'translate-x-1'}`}
+                      />
+                    </button>
+                  </label>
+                </div>
+              )}
             </div>
           )}
 

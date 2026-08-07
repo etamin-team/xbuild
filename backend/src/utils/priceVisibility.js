@@ -2,8 +2,9 @@
  * Product / material cost visibility.
  * Foreman (prorab) and usta must not see catalog or stock unit prices.
  * Admin / super_admin / accountant may change catalog Нарх anytime.
- * Omborchi may set initial Нарх only when creating a new material;
- * кирим still takes price from Материаллар (no edit on existing catalog price).
+ * Omborchi may set initial Нарх only when creating a new material by default;
+ * admin can enable allowStorekeeperPriceEdit so omborchi may also edit prices.
+ * кирим still takes price from Материаллар unless write roles (or flag) apply.
  */
 
 const PRICE_HIDDEN_ROLES = new Set(['foreman', 'usta']);
@@ -42,15 +43,30 @@ function canViewProductPrices(user) {
   return !PRICE_HIDDEN_ROLES.has(user.role);
 }
 
-function canSetUnitCost(user) {
+/**
+ * Who may set / change catalog unit cost.
+ * @param {object} user
+ * @param {object} [opts]
+ * @param {boolean} [opts.allowStorekeeperPriceEdit] - tenant setting from admin toggle
+ */
+function canSetUnitCost(user, opts = {}) {
   if (!user?.role) return false;
-  return UNIT_COST_WRITE_ROLES.has(user.role);
+  if (UNIT_COST_WRITE_ROLES.has(user.role)) return true;
+  if (user.role === 'storekeeper' && opts.allowStorekeeperPriceEdit) return true;
+  return false;
 }
 
 /** Create-time initial catalog price (includes omborchi). */
 function canSetInitialMaterialPrice(user) {
   if (!user?.role) return false;
   return INITIAL_MATERIAL_PRICE_ROLES.has(user.role);
+}
+
+/** Helper: read flag from Express req (set by authenticate). */
+function canSetUnitCostFromReq(req) {
+  return canSetUnitCost(req.user, {
+    allowStorekeeperPriceEdit: Boolean(req.allowStorekeeperPriceEdit),
+  });
 }
 
 function toPlain(doc) {
@@ -245,6 +261,7 @@ module.exports = {
   INITIAL_MATERIAL_PRICE_ROLES,
   canViewProductPrices,
   canSetUnitCost,
+  canSetUnitCostFromReq,
   canSetInitialMaterialPrice,
   stripMaterialPrices,
   stripCustodyPrices,

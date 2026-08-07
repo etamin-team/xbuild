@@ -56,11 +56,12 @@ function StatCard({ label, value, tone = 'slate' }) {
 export default function Warehouse() {
   const qc = useQueryClient();
   const notify = useNotify();
-  const { hasRole } = useAuthStore();
+  const { hasRole, tenant } = useAuthStore();
   const canEdit = hasRole('admin', 'super_admin', 'storekeeper', 'foreman');
   const canCreateWarehouse = hasRole('admin', 'super_admin', 'storekeeper', 'foreman');
   const canSeePrice = canViewProductPrices(hasRole);
-  const canSetPrice = canSetUnitCost(hasRole);
+  const allowStorekeeperPriceEdit = Boolean(tenant?.settings?.allowStorekeeperPriceEdit);
+  const canSetPrice = canSetUnitCost(hasRole, allowStorekeeperPriceEdit);
   const [receiptPriceHighlight, setReceiptPriceHighlight] = useState(false);
 
   const [selectedWarehouse, setSelectedWarehouse] = useState(null);
@@ -1021,12 +1022,12 @@ export default function Warehouse() {
                 <p className="text-[11px] text-amber-800 font-medium">
                   Материалда нарх йўқ.{' '}
                   <Link to="/materials" className="underline underline-offset-2 hover:text-amber-950">
-                    Материаллар → нарх қўйинг (админ)
+                    Материаллар → нарх қўйинг
                   </Link>
                 </p>
               ) : (
                 <p className="text-[11px] text-slate-400">
-                  Нарх Материаллардан автоматик олинади. Омборчи нархни ўзгартирмайди.
+                  Нарх Материаллардан автоматик олинади.
                 </p>
               )}
             </div>

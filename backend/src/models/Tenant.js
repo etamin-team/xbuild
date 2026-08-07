@@ -18,7 +18,9 @@ const tenantSchema = new mongoose.Schema({
     language: { type: String, default: 'uz' },
     timezone: { type: String, default: 'Asia/Tashkent' },
     dateFormat: { type: String, default: 'DD.MM.YYYY' },
-    fiscalYearStart: { type: Number, default: 1 }
+    fiscalYearStart: { type: Number, default: 1 },
+    /** When true, storekeepers (omborchi) may edit material / supplier catalog prices. */
+    allowStorekeeperPriceEdit: { type: Boolean, default: false },
   },
   subscription: {
     plan: { type: String, enum: ['trial', 'starter', 'warehouse_pro', 'professional', 'enterprise', 'sales_pro'], default: 'trial' },

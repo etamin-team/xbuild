@@ -1,5 +1,6 @@
 import { Suspense } from 'react';
 import { Outlet } from 'react-router-dom';
+import { useQuery } from '@tanstack/react-query';
 import { Menu } from 'lucide-react';
 import { Sidebar } from './Sidebar';
 import { UstaBottomNav } from './UstaBottomNav';
@@ -9,10 +10,24 @@ import { PageContentSkeleton } from '../common/Skeleton';
 import { useAuthStore } from '../../store/authStore';
 import { useUIStore } from '../../store/uiStore';
 import { cn } from '../../utils/cn';
+import api from '../../api';
 
 export function Layout() {
   const { sidebarCollapsed, toggleMobileSidebar } = useUIStore();
   const isUsta = useAuthStore((s) => s.user?.role === 'usta');
+  const updateTenant = useAuthStore((s) => s.updateTenant);
+
+  // Keep tenant.settings (e.g. allowStorekeeperPriceEdit) fresh without re-login.
+  useQuery({
+    queryKey: ['tenant-profile'],
+    queryFn: async () => {
+      const res = await api.get('/tenants/profile');
+      if (res?.data) updateTenant(res.data);
+      return res.data;
+    },
+    staleTime: 30_000,
+    refetchOnWindowFocus: true,
+  });
 
   return (
     <div className="flex min-h-screen overflow-hidden bg-slate-50">

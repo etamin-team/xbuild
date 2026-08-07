@@ -14,11 +14,20 @@ export function canViewProductPrices(roleOrHasRole) {
   return roleOrHasRole && !PRODUCT_PRICE_HIDDEN_ROLES.includes(roleOrHasRole);
 }
 
-export function canSetUnitCost(roleOrHasRole) {
+/**
+ * Who may change catalog unit cost on existing materials / кирим override.
+ * @param {string|function} roleOrHasRole
+ * @param {boolean} [allowStorekeeperPriceEdit] - tenant setting from admin toggle
+ */
+export function canSetUnitCost(roleOrHasRole, allowStorekeeperPriceEdit = false) {
   if (typeof roleOrHasRole === 'function') {
-    return roleOrHasRole(...UNIT_COST_WRITE_ROLES);
+    if (roleOrHasRole(...UNIT_COST_WRITE_ROLES)) return true;
+    if (allowStorekeeperPriceEdit && roleOrHasRole('storekeeper')) return true;
+    return false;
   }
-  return roleOrHasRole && UNIT_COST_WRITE_ROLES.includes(roleOrHasRole);
+  if (roleOrHasRole && UNIT_COST_WRITE_ROLES.includes(roleOrHasRole)) return true;
+  if (allowStorekeeperPriceEdit && roleOrHasRole === 'storekeeper') return true;
+  return false;
 }
 
 export function canSetInitialMaterialPrice(roleOrHasRole) {

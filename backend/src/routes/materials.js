@@ -8,7 +8,7 @@ const { success, created, paginated, notFound, error } = require('../utils/respo
 const { createMaterialNotifications, createMaterialPriceChangeNotifications } = require('../utils/materialNotifications');
 const {
   canViewProductPrices,
-  canSetUnitCost,
+  canSetUnitCostFromReq,
   canSetInitialMaterialPrice,
   stripPricesForUser,
 } = require('../utils/priceVisibility');
@@ -23,25 +23,27 @@ const OPTIONAL_MATERIAL_OBJECT_ID_KEYS = ['warehouseId'];
 /** Catalog stock is a rolled-up cache of WarehouseStock — never accept client writes. */
 const STOCK_CACHE_KEYS = ['currentStock', 'totalReceived', 'totalIssued'];
 
-/** Admin / accountant may change catalog Нарх on update. */
-function canEditMaterialPrice(user) {
-  return canSetUnitCost(user);
+/** Admin / accountant, or omborchi when tenant flag is on. */
+function canEditMaterialPrice(req) {
+  return canSetUnitCostFromReq(req);
 }
 
 /**
  * Strip price fields by mode:
  * - create: omborchi + admin may set initial currentCost
- * - update: only admin/accountant may change Нарх
+ * - update: admin/accountant, or omborchi if allowStorekeeperPriceEdit
  */
 function applyMaterialPricePolicy(req, body, { mode = 'update' } = {}) {
   const next = { ...body };
   for (const key of STOCK_CACHE_KEYS) delete next[key];
   const allowPrice = mode === 'create'
     ? canSetInitialMaterialPrice(req.user)
-    : canEditMaterialPrice(req.user);
+    : canEditMaterialPrice(req);
   if (!allowPrice) {
     delete next.currentCost;
     delete next.lastPurchasePrice;
+    delete next.currentCostUSD;
+    delete next.lastPurchasePriceUSD;
     delete next.priceHistory;
   }
   return next;
@@ -358,7 +360,7 @@ router.put('/:id', checkPermission('materials', 'edit'), async (req, res, next) 
     let priceChanged = false;
     let newCatalogPrice = prevCatalog;
 
-    if (canEditMaterialPrice(req.user)) {
+    if (canEditMaterialPrice(req)) {
       if (setPayload.currentCost !== undefined) {
         const nextCost = Number(setPayload.currentCost) || 0;
         if (Number(existing.currentCost) !== nextCost) {
