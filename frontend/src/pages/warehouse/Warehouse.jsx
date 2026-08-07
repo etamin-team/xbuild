@@ -109,12 +109,13 @@ export default function Warehouse() {
     queryFn: () => {
       const base = `/warehouses/${selectedWarehouse}/movements?limit=40`;
       if (movementFilter === 'in') return api.get(`${base}&type=receipt`);
+      if (movementFilter === 'return') return api.get(`${base}&type=supplier_return`);
       return api.get(base);
     },
     select: (r) => {
       const rows = r?.data || [];
       if (movementFilter === 'out') {
-        return rows.filter((m) => ['issue', 'writeoff', 'transfer', 'supplier_return'].includes(m.type));
+        return rows.filter((m) => ['issue', 'writeoff', 'transfer'].includes(m.type));
       }
       return rows;
     },
@@ -339,9 +340,13 @@ export default function Warehouse() {
         : operationType;
       return api.post(`/warehouses/${selectedWarehouse}/${path}`, payload);
     },
-    onSuccess: () => {
+    onSuccess: (res) => {
       invalidateWarehouseData();
-      notify.success(`${OPERATION_LABELS[operationType]} сақланди`);
+      const msg = res?.message
+        || (operationType === 'supplier_return'
+          ? 'Таъминотчига қайтарилди — омбор қиймати камайтирилди'
+          : `${OPERATION_LABELS[operationType]} сақланди`);
+      notify.success(msg);
       setShowOperationModal(false);
       operationForm.reset({
         materialId: '',
@@ -362,6 +367,7 @@ export default function Warehouse() {
         toWarehouseId: '',
         reasonCode: '',
       });
+      if (operationType === 'supplier_return') setMovementFilter('return');
     },
     onError: (e) => notify.error(e.message || 'Омбор операциясида хато'),
   });
@@ -675,7 +681,7 @@ export default function Warehouse() {
                         <h3 className="text-sm font-semibold text-slate-800">Сўнгги ҳаракатлар</h3>
                         <p className="text-xs text-slate-400 mt-0.5">Ким, қачон ва нима қилгани шу ерда кўринади</p>
                       </div>
-                      <div className="inline-flex rounded-xl border border-slate-200 bg-slate-50 p-0.5 shrink-0 self-stretch sm:self-auto">
+                      <div className="inline-flex rounded-xl border border-slate-200 bg-slate-50 p-0.5 shrink-0 self-stretch sm:self-auto flex-wrap">
                         <button
                           type="button"
                           onClick={() => setMovementFilter((f) => (f === 'in' ? 'all' : 'in'))}
@@ -709,12 +715,26 @@ export default function Warehouse() {
                         >
                           Чиқиш
                         </button>
+                        <button
+                          type="button"
+                          onClick={() => setMovementFilter((f) => (f === 'return' ? 'all' : 'return'))}
+                          className={`flex-1 sm:flex-none px-3.5 py-1.5 text-xs font-semibold rounded-lg transition-colors ${
+                            movementFilter === 'return'
+                              ? 'bg-amber-600 text-white shadow-sm'
+                              : 'text-slate-600 hover:text-slate-900'
+                          }`}
+                        >
+                          Қайтариш
+                        </button>
                       </div>
                     </div>
                     <div className="p-4 space-y-3">
                       {movementsLoading ? <TableCardSkeleton rows={6} cols={6} /> : (
                         (movements || []).length ? movements.map((movement) => (
-                          <div key={movement._id} className="rounded-xl border border-slate-200 p-3">
+                          <div key={movement._id} className={`rounded-xl border p-3 ${
+                            movement.type === 'supplier_return' ? 'border-amber-200 bg-amber-50/40' : 'border-slate-200'
+                          }`}
+                          >
                             <div className="flex items-start justify-between gap-3">
                               <div>
                                 <p className="text-sm font-semibold text-slate-900">{movement.actionLabel || OPERATION_LABELS[movement.type] || movement.type}</p>
@@ -727,6 +747,18 @@ export default function Warehouse() {
                             <div className="text-xs text-slate-500 mt-3 space-y-1">
                               <p>Бажарган: {movement.createdBy?.firstName} {movement.createdBy?.lastName} ({movement.createdBy?.role || 'фойдаланувчи'})</p>
                               <p>Қолдиқ: {formatNumber(movement.stockBefore)} {'->'} {formatNumber(movement.stockAfter)}</p>
+                              {(movement.supplierName || movement.supplierId?.name) && (
+                                <p>Таъминотчи: {movement.supplierName || movement.supplierId?.name}</p>
+                              )}
+                              {canSeePrice && movement.totalCost != null && (
+                                <p className={`font-semibold ${movement.type === 'supplier_return' ? 'text-amber-800' : 'text-slate-700'}`}>
+                                  {movement.type === 'supplier_return' ? 'Қайтарилган қиймат: ' : 'Қиймат: '}
+                                  {formatCurrency(movement.totalCost, movement.currency || 'UZS')}
+                                </p>
+                              )}
+                              {movement.currency && (
+                                <p>Валюта: {movement.currency === 'USD' ? 'USD' : 'UZS'}</p>
+                              )}
                               {movement.toWarehouseId && <p>Қайси омборга: {movement.toWarehouseId.name}</p>}
                               {movement.projectId && <p>Лойиҳа: {movement.projectId.name}</p>}
                               {movement.stageId && <p>Босқич: {movement.stageId.name}</p>}
@@ -740,7 +772,9 @@ export default function Warehouse() {
                               ? 'Кирим ҳаракатлари йўқ'
                               : movementFilter === 'out'
                                 ? 'Чиқиш ҳаракатлари йўқ'
-                                : 'Ҳаракатлар ҳали йўқ'}
+                                : movementFilter === 'return'
+                                  ? 'Таъминотчига қайтариш ҳаракатлари йўқ'
+                                  : 'Ҳаракатлар ҳали йўқ'}
                           </p>
                         )
                       )}

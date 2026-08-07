@@ -15,6 +15,7 @@ const notificationSchema = new mongoose.Schema({
       'warehouse_transfer',
       'warehouse_writeoff',
       'warehouse_adjustment',
+      'warehouse_supplier_return',
       'warehouse_update',
       'material_create',
       'material_update',

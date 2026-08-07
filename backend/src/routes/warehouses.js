@@ -1160,12 +1160,18 @@ router.post('/:id/supplier-return', checkPermission('warehouse', 'edit'), async 
       notes,
       movementId: movement._id,
       materialId,
+    }).catch((notifyErr) => {
+      console.error('[warehouse] supplier-return notify failed:', notifyErr.message);
     });
 
     return created(
       res,
-      stripPricesForUser(req.user, movement, 'movement'),
-      'Таъминотчига қайтарилди',
+      stripPricesForUser(req.user, {
+        ...movement.toObject(),
+        returnedValue: consumption.totalCost,
+        returnedCurrency: consumption.currency || currencyFilter || 'UZS',
+      }, 'movement'),
+      `Таъминотчига қайтарилди (${consumption.totalCost} ${consumption.currency || currencyFilter || 'UZS'})`,
     );
   } catch (err) { next(err); }
 });
