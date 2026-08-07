@@ -90,17 +90,33 @@ async function stockTotalsByMaterialIds(tenantId, materialIds, { warehouseId } =
         _id: '$materialId',
         currentStock: { $sum: '$currentStock' },
         totalValue: { $sum: { $multiply: ['$currentStock', '$currentCost'] } },
+        stockValueUZS: { $sum: { $ifNull: ['$stockValueUZS', 0] } },
+        stockValueUSD: { $sum: { $ifNull: ['$stockValueUSD', 0] } },
+        qtyUZS: { $sum: { $ifNull: ['$qtyUZS', 0] } },
+        qtyUSD: { $sum: { $ifNull: ['$qtyUSD', 0] } },
       },
     },
   ]);
 
   for (const row of rows) {
     const qty = row.currentStock || 0;
-    const inventoryValue = row.totalValue || 0;
+    const inventoryValueUZS = row.stockValueUZS || 0;
+    const inventoryValueUSD = row.stockValueUSD || 0;
+    // Prefer per-currency books; fall back to legacy blended totalValue for old rows.
+    const inventoryValue = (inventoryValueUZS > 0 || inventoryValueUSD > 0)
+      ? inventoryValueUZS
+      : (row.totalValue || 0);
+    const qtyUZS = row.qtyUZS || 0;
+    const qtyUSD = row.qtyUSD || 0;
     map.set(String(row._id), {
       currentStock: qty,
       inventoryValue,
-      inventoryAvgCost: qty > 0 ? inventoryValue / qty : 0,
+      inventoryValueUZS,
+      inventoryValueUSD,
+      qtyUZS,
+      qtyUSD,
+      inventoryAvgCost: qtyUZS > 0 ? inventoryValueUZS / qtyUZS : (qty > 0 ? inventoryValue / qty : 0),
+      inventoryAvgCostUSD: qtyUSD > 0 ? inventoryValueUSD / qtyUSD : 0,
     });
   }
   return map;
@@ -128,6 +144,11 @@ async function attachAggregatedStock(tenantId, materials, { persist = true, ware
       currentStock: 0,
       inventoryAvgCost: 0,
       inventoryValue: 0,
+      inventoryValueUZS: 0,
+      inventoryValueUSD: 0,
+      inventoryAvgCostUSD: 0,
+      qtyUZS: 0,
+      qtyUSD: 0,
     };
     const cachedQty = Number(plain.currentStock) || 0;
     if (persist && !scoped && cachedQty !== agg.currentStock) {
@@ -135,8 +156,14 @@ async function attachAggregatedStock(tenantId, materials, { persist = true, ware
     }
     plain.currentStock = agg.currentStock;
     plain.inventoryAvgCost = totals.has(id) ? agg.inventoryAvgCost : (Number(plain.currentCost) || 0);
+    plain.inventoryAvgCostUSD = totals.has(id) ? (agg.inventoryAvgCostUSD || 0) : (Number(plain.currentCostUSD) || 0);
+    plain.inventoryValueUZS = totals.has(id) ? (agg.inventoryValueUZS || 0) : 0;
+    plain.inventoryValueUSD = totals.has(id) ? (agg.inventoryValueUSD || 0) : 0;
+    plain.qtyUZS = totals.has(id) ? (agg.qtyUZS || 0) : 0;
+    plain.qtyUSD = totals.has(id) ? (agg.qtyUSD || 0) : 0;
+    // Legacy inventoryValue = UZS book (do not blend USD into сўм).
     plain.inventoryValue = totals.has(id)
-      ? agg.inventoryValue
+      ? (agg.inventoryValueUZS || agg.inventoryValue || 0)
       : (agg.currentStock * (Number(plain.currentCost) || 0));
     // currentCost / lastPurchasePrice remain catalog — never overwrite with FIFO avg.
     return plain;

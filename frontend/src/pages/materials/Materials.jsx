@@ -525,8 +525,10 @@ export default function Materials() {
                 const isLow = isLowStock(item);
                 const priceChangeUZS = catalogPriceChange(item, 'UZS');
                 const priceChangeUSD = catalogPriceChange(item, 'USD');
-                const hasUZS = Number(item.currentCost) > 0 || Number(item.lastPurchasePrice) > 0;
-                const hasUSD = Number(item.currentCostUSD) > 0 || Number(item.lastPurchasePriceUSD) > 0;
+                const catalogUZS = Number(item.currentCost) || Number(item.lastPurchasePrice) || 0;
+                const catalogUSD = Number(item.currentCostUSD) || Number(item.lastPurchasePriceUSD) || 0;
+                const valueUZS = Number(item.inventoryValueUZS != null ? item.inventoryValueUZS : item.inventoryValue) || 0;
+                const valueUSD = Number(item.inventoryValueUSD) || 0;
                 return (
                   <tr key={item._id}>
                     {canManageMaterials && (
@@ -555,14 +557,16 @@ export default function Materials() {
                     <td className="text-slate-400 text-xs">{formatNumber(item.minStock)}</td>
                     {canSeePrice && (
                       <td className="text-xs">
-                        {(hasUZS || !hasUSD) && (
-                          <div>{formatCurrency(item.currentCost || item.lastPurchasePrice || 0)}</div>
-                        )}
-                        {hasUSD && (
-                          <div className={hasUZS ? 'text-slate-600 mt-0.5' : ''}>
-                            {formatCurrency(item.currentCostUSD || item.lastPurchasePriceUSD || 0, 'USD')}
+                        <div className="space-y-0.5">
+                          <div>
+                            <span className="text-[10px] font-semibold text-slate-400 mr-1">UZS</span>
+                            <span className="font-medium text-slate-900">{formatCurrency(catalogUZS)}</span>
                           </div>
-                        )}
+                          <div>
+                            <span className="text-[10px] font-semibold text-slate-400 mr-1">USD</span>
+                            <span className="font-medium text-slate-900">{formatCurrency(catalogUSD, 'USD')}</span>
+                          </div>
+                        </div>
                         {priceChangeUZS && (
                           <div className="text-[10px] text-amber-700 font-semibold mt-0.5">
                             UZS: {formatCurrency(priceChangeUZS.from)} → {formatCurrency(priceChangeUZS.to)}
@@ -574,20 +578,31 @@ export default function Materials() {
                           </div>
                         )}
                         {!priceChangeUZS && item.inventoryAvgCost > 0
-                          && Math.abs(Number(item.inventoryAvgCost) - Number(item.currentCost || 0)) > 0.0001 && (
-                          <div className="text-[10px] text-slate-400 mt-0.5" title="Қолдиқдаги эски + янги кирим нархларининг ўртачаси (FIFO)">
-                            Қолдиқ ўртача: {formatCurrency(item.inventoryAvgCost)}
+                          && Math.abs(Number(item.inventoryAvgCost) - catalogUZS) > 0.0001 && (
+                          <div className="text-[10px] text-slate-400 mt-0.5" title="Қолдиқдаги UZS кирим нархларининг ўртачаси (FIFO)">
+                            UZS ўртача: {formatCurrency(item.inventoryAvgCost)}
+                          </div>
+                        )}
+                        {!priceChangeUSD && item.inventoryAvgCostUSD > 0
+                          && Math.abs(Number(item.inventoryAvgCostUSD) - catalogUSD) > 0.0001 && (
+                          <div className="text-[10px] text-slate-400 mt-0.5" title="Қолдиқдаги USD кирим нархларининг ўртачаси (FIFO)">
+                            USD ўртача: {formatCurrency(item.inventoryAvgCostUSD, 'USD')}
                           </div>
                         )}
                       </td>
                     )}
                     {canSeePrice && (
                       <td className="text-xs font-medium">
-                        {formatCurrency(
-                          item.inventoryValue != null
-                            ? item.inventoryValue
-                            : (item.currentStock * (item.inventoryAvgCost ?? item.currentCost)),
-                        )}
+                        <div className="space-y-0.5">
+                          <div>
+                            <span className="text-[10px] font-semibold text-slate-400 mr-1">UZS</span>
+                            {formatCurrency(valueUZS)}
+                          </div>
+                          <div>
+                            <span className="text-[10px] font-semibold text-slate-400 mr-1">USD</span>
+                            {formatCurrency(valueUSD, 'USD')}
+                          </div>
+                        </div>
                       </td>
                     )}
                     {canManageMaterials && (
