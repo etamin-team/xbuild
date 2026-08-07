@@ -101,7 +101,7 @@ const checkPermission = (resource, action) => (req, res, next) => {
     },
     // Can manage suppliers; warehouse materials view for related history
     supplier_head: {
-      materials: ['view', 'create', 'edit', 'delete'], warehouse: ['view'],
+      materials: ['view', 'create', 'edit'], warehouse: ['view'],
       projects: ['view'], reports: ['view', 'export']
     },
     sales_manager: {

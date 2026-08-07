@@ -1,7 +1,7 @@
 const express = require('express');
 const router = express.Router();
 const mongoose = require('mongoose');
-const { authenticate, checkPermission } = require('../middleware/auth');
+const { authenticate, checkPermission, authorize } = require('../middleware/auth');
 const Material = require('../models/Material');
 const StockLayer = require('../models/StockLayer');
 const { success, created, paginated, notFound, error } = require('../utils/response');
@@ -15,6 +15,7 @@ const {
 const WarehouseStock = require('../models/WarehouseStock');
 const { attachAggregatedStock, activeStockFilter } = require('../utils/materialStock');
 const { sanitizeObjectIds } = require('../utils/objectIds');
+const { hardDeleteMaterial } = require('../utils/hardDeleteMaterial');
 
 router.use(authenticate);
 
@@ -467,22 +468,14 @@ router.put('/:id', checkPermission('materials', 'edit'), async (req, res, next) 
   } catch (err) { next(err); }
 });
 
-router.delete('/:id', checkPermission('materials', 'delete'), async (req, res, next) => {
+/** Admin-only hard delete: material + stock, кирим/чиқим, and other linked records. */
+router.delete('/:id', authorize('admin', 'super_admin'), async (req, res, next) => {
   try {
-    const material = await Material.findOneAndUpdate(
-      { _id: req.params.id, tenantId: req.tenantId },
-      { isActive: false },
-      { new: true }
-    );
-    if (!material) return notFound(res);
-
-    await createMaterialNotifications({
+    const material = await hardDeleteMaterial({
       tenantId: req.tenantId,
-      actor: req.user,
-      type: 'material_delete',
-      material,
+      materialId: req.params.id,
     });
-
+    if (!material) return notFound(res);
     return success(res, null, 'Deleted');
   } catch (err) { next(err); }
 });

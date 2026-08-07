@@ -31,7 +31,9 @@ function ConfirmDialog({ title, message, confirmText, cancelText, variant, onCon
         </div>
 
         {message && (
-          <p className="text-sm text-slate-500 text-center px-6 pt-4 pb-2 leading-relaxed">{message}</p>
+          <div className="text-sm text-slate-500 text-center px-6 pt-4 pb-2 leading-relaxed whitespace-pre-line">
+            {message}
+          </div>
         )}
 
         <div className="flex gap-3 px-6 py-5">

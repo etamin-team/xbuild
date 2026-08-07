@@ -4,7 +4,7 @@ import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import toast from 'react-hot-toast';
-import { Plus, Package, AlertTriangle, Pencil, QrCode, Printer, ArrowDownWideNarrow, ArrowUpNarrowWide, History } from 'lucide-react';
+import { Plus, Package, AlertTriangle, Pencil, QrCode, Printer, ArrowDownWideNarrow, ArrowUpNarrowWide, History, Trash2 } from 'lucide-react';
 import api from '../../api';
 import { PageWrapper } from '../../components/layout/PageWrapper';
 import { Button } from '../../components/common/Button';
@@ -17,6 +17,7 @@ import { useAuthStore } from '../../store/authStore';
 import { SumInput } from '../../components/common/SumInput';
 import { useLabelPrint } from '../../components/common/LabelPrint';
 import { canSetUnitCost, canSetInitialMaterialPrice, canViewProductPrices } from '../../utils/priceVisibility';
+import { useConfirm } from '../../hooks/useConfirm';
 
 function materialLabel(item) {
   return {
@@ -267,8 +268,11 @@ function MaterialPriceHistoryModal({ material, isOpen, onClose }) {
 
 export default function Materials() {
   const qc = useQueryClient();
+  const confirm = useConfirm();
   const { hasRole, tenant } = useAuthStore();
   const canManageMaterials = hasRole('admin', 'super_admin', 'storekeeper');
+  /** Hard delete (cascade) — admin only. */
+  const canDeleteMaterials = hasRole('admin', 'super_admin');
   const allowStorekeeperPriceEdit = Boolean(tenant?.settings?.allowStorekeeperPriceEdit);
   /** Change Нарх on existing material — admin/accountant, or omborchi when admin enabled toggle. */
   const canEditPrice = canSetUnitCost(hasRole, allowStorekeeperPriceEdit);
@@ -339,6 +343,51 @@ export default function Materials() {
       return api.post('/materials', payload);
     },
   });
+
+  const deleteMut = useMutation({
+    mutationFn: (id) => api.delete(`/materials/${id}`),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['materials'] });
+      qc.invalidateQueries({ queryKey: ['warehouse'] });
+      qc.invalidateQueries({ queryKey: ['notifications'] });
+      qc.invalidateQueries({ queryKey: ['notif-count'] });
+      qc.invalidateQueries({ queryKey: ['notif-dropdown'] });
+      toast.success('Материал ва боғлиқ маълумотлар бутунлай ўчирилди');
+    },
+    onError: (e) => toast.error(e?.message || 'Ўчиришда хато юз берди'),
+  });
+
+  const handleDeleteMaterial = async (item) => {
+    if (!canDeleteMaterials || !item?._id) return;
+
+    const step1 = await confirm({
+      title: 'Материални ўчириш?',
+      message:
+        `"${item.name}" материали бутунлай ўчирилади.\n\n` +
+        'Қуйидагилар ҳам ўчирилади:\n' +
+        '• омбор қолдиғи\n' +
+        '• кирим / чиқим / қайтариш ҳаракатлари\n' +
+        '• нарх тарихи, сўровлар, харидлар, инвентаризация ва бошқа боғлиқ ёзувлар\n\n' +
+        'Бу амални кейин қайтариб бўлмайди.',
+      confirmText: 'Давом этиш',
+      cancelText: 'Бекор қилиш',
+      variant: 'danger',
+    });
+    if (!step1) return;
+
+    const step2 = await confirm({
+      title: 'Якуний тасдиқ',
+      message:
+        `Сиз ростдан ҳам "${item.name}" материалини ва унга боғлиқ БАРЧА маълумотни ўчирмоқчимисиз?\n\n` +
+        'Иккинчи тасдиқ: ўчирилгандан кейин тиклаб бўлмайди.',
+      confirmText: 'Ҳа, бутунлай ўчириш',
+      cancelText: 'Бекор қилиш',
+      variant: 'danger',
+    });
+    if (!step2) return;
+
+    deleteMut.mutate(item._id);
+  };
 
   const priceCurrency = watch('priceCurrency') || 'UZS';
   const activePriceField = priceCurrency === 'USD' ? 'currentCostUSD' : 'currentCost';
@@ -627,6 +676,16 @@ export default function Materials() {
                             className="p-2 rounded-lg text-slate-400 hover:text-blue-600 hover:bg-blue-50 transition-colors">
                             <Pencil size={15} />
                           </button>
+                          {canDeleteMaterials && (
+                            <button
+                              title="Ўчириш"
+                              disabled={deleteMut.isPending}
+                              onClick={() => handleDeleteMaterial(item)}
+                              className="p-2 rounded-lg text-slate-400 hover:text-red-500 hover:bg-red-50 transition-colors disabled:opacity-50"
+                            >
+                              <Trash2 size={15} />
+                            </button>
+                          )}
                         </div>
                       </td>
                     )}
