@@ -10,6 +10,9 @@ const Project = require('../models/Project');
 const Stage = require('../models/Stage');
 const User = require('../models/User');
 const Supplier = require('../models/Supplier');
+const CashRegister = require('../models/CashRegister');
+const CashTransaction = require('../models/CashTransaction');
+const ExchangeRate = require('../models/ExchangeRate');
 const { success, created, paginated, notFound, error } = require('../utils/response');
 const { createWarehouseNotifications, notifyMaterialCritical } = require('../utils/warehouseNotifications');
 const {
@@ -29,7 +32,7 @@ const MOVEMENT_TYPES = ['receipt', 'issue', 'transfer', 'adjustment', 'return', 
 /** Optional ObjectId keys commonly sent as "" from warehouse operation forms. */
 const OPTIONAL_MOVEMENT_OBJECT_ID_KEYS = [
   'projectId', 'stageId', 'supplierId', 'toWarehouseId', 'materialId',
-  'fromWarehouseId', 'clientId',
+  'fromWarehouseId', 'clientId', 'cashRegisterId',
 ];
 
 /** Optional ObjectId keys on warehouse create/update. */
@@ -108,7 +111,7 @@ function buildMovementSnapshot(stock, material, payload = {}) {
 router.get('/reference-data', checkPermission('warehouse', 'view'), async (req, res, next) => {
   try {
     const warehouseFilter = await getAccessibleWarehouseFilter(req);
-    const [materials, warehouses, projects, stages, users, suppliers] = await Promise.all([
+    const [materials, warehouses, projects, stages, users, suppliers, cashRegisters] = await Promise.all([
       Material.find({ tenantId: req.tenantId, isActive: true })
         .select('name sku unit category brand manufacturer minStock lastPurchasePrice currentCost')
         .sort({ name: 1 })
@@ -118,6 +121,10 @@ router.get('/reference-data', checkPermission('warehouse', 'view'), async (req, 
       Stage.find({ tenantId: req.tenantId }).select('name projectId').sort({ name: 1 }).limit(300),
       User.find({ tenantId: req.tenantId, isActive: true, role: { $in: ['storekeeper', 'foreman', 'admin', 'super_admin'] } }).select('firstName lastName role').sort({ firstName: 1 }).limit(100),
       Supplier.find({ tenantId: req.tenantId, isActive: true }).select('name phone materials.materialId').sort({ name: 1 }).limit(500),
+      CashRegister.find({ tenantId: req.tenantId, isActive: true })
+        .select('name branch currencies balanceUZS balanceUSD')
+        .sort({ name: 1 })
+        .limit(50),
     ]);
 
     return success(res, {
@@ -127,6 +134,7 @@ router.get('/reference-data', checkPermission('warehouse', 'view'), async (req, 
       stages,
       users,
       suppliers,
+      cashRegisters,
     });
   } catch (err) { next(err); }
 });
@@ -1020,19 +1028,23 @@ router.post('/:id/writeoff', checkPermission('warehouse', 'edit'), async (req, r
 /**
  * POST /warehouses/:id/supplier-return
  * Return stock from warehouse back to a supplier (vazvrat).
- * Reduces qty + inventory value in the layer currency books (no FX / no kassa).
+ * Reduces qty + inventory value, and records cash_in (supplier_refund) in Kassa.
  */
 router.post('/:id/supplier-return', checkPermission('warehouse', 'edit'), async (req, res, next) => {
   try {
     sanitizeObjectIds(req.body, OPTIONAL_MOVEMENT_OBJECT_ID_KEYS);
     const {
       materialId, quantity, supplierId, batchNumber, notes, currency: rawCurrency,
+      cashRegisterId,
     } = req.body;
     const qty = normalizeNumber(quantity);
     const currencyFilter = rawCurrency ? costing.normalizeCurrency(rawCurrency) : null;
 
     if (!isObjectId(materialId)) return error(res, 'Valid materialId is required', 400);
     if (!isObjectId(supplierId)) return error(res, 'Етказиб берувчини танланг', 400);
+    if (!isObjectId(cashRegisterId)) {
+      return error(res, 'Кассани танланг — қайтарилган қиймат кассага кирим бўлади', 400);
+    }
     if (qty <= 0) return error(res, 'Quantity must be greater than 0', 400);
 
     const { warehouse, material } = await validateMaterialAndWarehouse(req, req.params.id, materialId);
@@ -1052,6 +1064,13 @@ router.post('/:id/supplier-return', checkPermission('warehouse', 'edit'), async 
     if (!inCatalog) {
       return error(res, 'Бу материал танланган етказиб берувчига бириктирилмаган', 400);
     }
+
+    const cashRegister = await CashRegister.findOne({
+      _id: cashRegisterId,
+      tenantId: req.tenantId,
+      isActive: true,
+    });
+    if (!cashRegister) return error(res, 'Касса топилмади', 400);
 
     const stock = await WarehouseStock.findOne(activeStockFilter({
       tenantId: req.tenantId,
@@ -1109,6 +1128,24 @@ router.post('/:id/supplier-return', checkPermission('warehouse', 'edit'), async 
       throw e;
     }
 
+    const returnedCurrency = consumption.currency || currencyFilter || 'UZS';
+    const returnedValue = Number(consumption.totalCost) || 0;
+    const regCurrencies = Array.isArray(cashRegister.currencies) && cashRegister.currencies.length
+      ? cashRegister.currencies
+      : ['UZS'];
+    if (!regCurrencies.includes(returnedCurrency)) {
+      await costing.revertConsumption(consumption.consumed);
+      await WarehouseStock.updateOne(
+        { _id: stock._id },
+        { $inc: { currentStock: qty } },
+      );
+      return error(
+        res,
+        `"${cashRegister.name}" кассаси ${returnedCurrency} қабул қилмайди. Бошқа касса танланг.`,
+        400,
+      );
+    }
+
     let movement;
     try {
       movement = await StockMovement.create({
@@ -1118,8 +1155,8 @@ router.post('/:id/supplier-return', checkPermission('warehouse', 'edit'), async 
         type: 'supplier_return',
         quantity: qty,
         unitCost: consumption.avgUnitCost,
-        totalCost: consumption.totalCost,
-        currency: consumption.currency || currencyFilter || 'UZS',
+        totalCost: returnedValue,
+        currency: returnedCurrency,
         stockBefore,
         stockAfter,
         supplierId,
@@ -1149,6 +1186,52 @@ router.post('/:id/supplier-return', checkPermission('warehouse', 'edit'), async 
     });
     await syncMaterialAggregate(req.tenantId, materialId);
 
+    let cashTx = null;
+    if (returnedValue > 0) {
+      let rate = 1;
+      if (returnedCurrency === 'USD') {
+        const rateDoc = await ExchangeRate.findOne({ tenantId: req.tenantId }).sort({ date: -1 });
+        rate = rateDoc?.usdToUzs || 12700;
+      }
+      const amountUZS = returnedCurrency === 'USD' ? returnedValue * rate : returnedValue;
+      const unitLabel = updated.unit || 'дона';
+      const desc = `Таъминотчига қайтариш: ${updated.name} × ${qty} ${unitLabel} (${supplier.name})`;
+
+      try {
+        cashTx = await CashTransaction.create({
+          tenantId: req.tenantId,
+          cashRegisterId: cashRegister._id,
+          type: 'cash_in',
+          category: 'supplier_refund',
+          amount: returnedValue,
+          currency: returnedCurrency,
+          exchangeRate: rate,
+          amountUZS,
+          supplierId: supplier._id,
+          stockMovementId: movement._id,
+          description: desc,
+          notes: notes || '',
+          receiptNumber: batchNumber || '',
+          date: new Date(),
+          createdBy: req.user._id,
+        });
+
+        const balanceInc = returnedCurrency === 'UZS'
+          ? { balanceUZS: returnedValue }
+          : { balanceUSD: returnedValue, balanceUZS: amountUZS };
+        await CashRegister.findByIdAndUpdate(cashRegister._id, { $inc: balanceInc });
+      } catch (cashErr) {
+        console.error('[warehouse] supplier-return cash_in failed:', cashErr.message);
+        // Stock return already committed — do not roll back inventory; surface warning to client.
+        cashTx = { error: cashErr.message };
+      }
+    }
+
+    const cashOk = cashTx && !cashTx.error && cashTx._id;
+    const notifyExtra = cashOk
+      ? ` Кассага кирим: ${returnedValue} ${returnedCurrency} (${cashRegister.name}).`
+      : (returnedValue > 0 ? ' Диққат: кассага кирим ёзилмади.' : '');
+
     await createWarehouseNotifications({
       tenantId: req.tenantId,
       actor: req.user,
@@ -1157,21 +1240,37 @@ router.post('/:id/supplier-return', checkPermission('warehouse', 'edit'), async 
       materialName: updated.name,
       quantity: qty,
       unit: updated.unit,
-      notes,
+      notes: `${notes || ''}${notifyExtra}`.trim(),
       movementId: movement._id,
       materialId,
     }).catch((notifyErr) => {
       console.error('[warehouse] supplier-return notify failed:', notifyErr.message);
     });
 
+    const moneyText = returnedValue > 0
+      ? `${returnedValue.toLocaleString('uz-UZ')} ${returnedCurrency}`
+      : '0';
+
     return created(
       res,
       stripPricesForUser(req.user, {
         ...movement.toObject(),
-        returnedValue: consumption.totalCost,
-        returnedCurrency: consumption.currency || currencyFilter || 'UZS',
+        returnedValue,
+        returnedCurrency,
+        cashRegistered: Boolean(cashOk),
+        cashTransactionId: cashOk ? cashTx._id : null,
+        cashRegister: {
+          _id: cashRegister._id,
+          name: cashRegister.name,
+          branch: cashRegister.branch,
+        },
+        cashWarning: cashTx?.error || null,
       }, 'movement'),
-      `Таъминотчига қайтарилди (${consumption.totalCost} ${consumption.currency || currencyFilter || 'UZS'})`,
+      cashOk
+        ? `Қайтарилди. Кассага ${moneyText} кирим қилинди (${cashRegister.name})`
+        : (returnedValue > 0
+          ? `Қайтарилди, лекин кассага ёзишда хато: ${cashTx?.error || 'номаълум'}`
+          : 'Таъминотчига қайтарилди'),
     );
   } catch (err) { next(err); }
 });

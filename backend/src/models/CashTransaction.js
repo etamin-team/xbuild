@@ -15,6 +15,7 @@ const INCOME_CATEGORIES = [
   'initial_payment',
   'installment',
   'mortgage',
+  'supplier_refund',
   'other_income',
 ];
 
@@ -39,6 +40,9 @@ const cashTransactionSchema = new mongoose.Schema({
   apartmentId:           { type: mongoose.Schema.Types.ObjectId, ref: 'Apartment' },
   projectId:             { type: mongoose.Schema.Types.ObjectId, ref: 'Project' },
   paymentScheduleItemId: { type: mongoose.Schema.Types.ObjectId },
+  /** Warehouse supplier-return / purchase link (optional). */
+  stockMovementId:       { type: mongoose.Schema.Types.ObjectId, ref: 'StockMovement' },
+  supplierId:            { type: mongoose.Schema.Types.ObjectId, ref: 'Supplier' },
 
   description:    { type: String, default: '' },
   notes:          { type: String, default: '' },

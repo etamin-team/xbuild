@@ -16,6 +16,7 @@ const CATEGORY_LABELS = {
   initial_payment: 'Бошланғич тўлов',
   installment:     'Бўлиб тўлов',
   mortgage:        'Ипотека',
+  supplier_refund: 'Таъминотчидан қайтарув',
   other_income:    'Бошқа даромад',
   salary:          'Маош',
   materials:       'Материаллар',
@@ -26,7 +27,7 @@ const CATEGORY_LABELS = {
   other:           'Бошқа',
 };
 
-const INCOME_CATS  = ['client_payment', 'initial_payment', 'installment', 'mortgage', 'other_income'];
+const INCOME_CATS  = ['client_payment', 'initial_payment', 'installment', 'mortgage', 'supplier_refund', 'other_income'];
 const EXPENSE_CATS = ['salary', 'materials', 'advertising', 'rent', 'utilities', 'tax', 'other'];
 
 function CreateRegisterModal({ onClose, onSuccess }) {

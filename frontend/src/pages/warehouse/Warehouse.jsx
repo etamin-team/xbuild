@@ -63,6 +63,7 @@ export default function Warehouse() {
   const allowStorekeeperPriceEdit = Boolean(tenant?.settings?.allowStorekeeperPriceEdit);
   const canSetPrice = canSetUnitCost(hasRole, allowStorekeeperPriceEdit);
   const [receiptPriceHighlight, setReceiptPriceHighlight] = useState(false);
+  const [returnResult, setReturnResult] = useState(null);
 
   const [selectedWarehouse, setSelectedWarehouse] = useState(null);
   const [showWarehouseModal, setShowWarehouseModal] = useState(false);
@@ -141,6 +142,7 @@ export default function Warehouse() {
       invoiceNumber: '',
       supplierName: '',
       supplierId: '',
+      cashRegisterId: '',
       notes: '',
       brand: '',
       manufacturer: '',
@@ -193,6 +195,13 @@ export default function Warehouse() {
   const selectedProjectId = operationForm.watch('projectId');
   const selectedSupplierId = operationForm.watch('supplierId');
   const selectedCurrency = operationForm.watch('currency') || 'UZS';
+  const cashRegisters = useMemo(
+    () => (referenceData?.cashRegisters || []).filter((r) => {
+      const curs = Array.isArray(r.currencies) && r.currencies.length ? r.currencies : ['UZS'];
+      return curs.includes(selectedCurrency);
+    }),
+    [referenceData?.cashRegisters, selectedCurrency],
+  );
   const selectedMaterial = materials.find((item) => item._id === selectedMaterialId);
   const stageOptions = useMemo(() => {
     const filteredStages = selectedProjectId
@@ -299,6 +308,15 @@ export default function Warehouse() {
   }, [operationForm, operationType, supplierMaterials]);
 
   useEffect(() => {
+    if (operationType !== 'supplier_return' || !showOperationModal) return;
+    const current = operationForm.getValues('cashRegisterId');
+    const stillValid = cashRegisters.some((r) => String(r._id) === String(current));
+    if (!stillValid) {
+      operationForm.setValue('cashRegisterId', cashRegisters[0]?._id || '');
+    }
+  }, [operationType, showOperationModal, cashRegisters, operationForm, selectedCurrency]);
+
+  useEffect(() => {
     const currentStageId = operationForm.getValues('stageId');
     if (!currentStageId) return;
 
@@ -342,12 +360,27 @@ export default function Warehouse() {
     },
     onSuccess: (res) => {
       invalidateWarehouseData();
-      const msg = res?.message
-        || (operationType === 'supplier_return'
-          ? 'Таъминотчига қайтарилди — омбор қиймати камайтирилди'
-          : `${OPERATION_LABELS[operationType]} сақланди`);
-      notify.success(msg);
-      setShowOperationModal(false);
+      const payload = res?.data;
+      if (operationType === 'supplier_return') {
+        setShowOperationModal(false);
+        setMovementFilter('return');
+        setReturnResult({
+          message: res?.message || 'Таъминотчига қайтарилди',
+          materialName: payload?.materialSnapshot?.name || '',
+          quantity: payload?.quantity,
+          unit: payload?.materialSnapshot?.unit || '',
+          returnedValue: payload?.returnedValue,
+          returnedCurrency: payload?.returnedCurrency || 'UZS',
+          cashRegistered: Boolean(payload?.cashRegistered),
+          cashRegisterName: payload?.cashRegister?.name || '',
+          cashWarning: payload?.cashWarning || null,
+          supplierName: payload?.supplierName || '',
+        });
+        notify.success(res?.message || 'Қайтариш сақланди');
+      } else {
+        notify.success(res?.message || `${OPERATION_LABELS[operationType]} сақланди`);
+        setShowOperationModal(false);
+      }
       operationForm.reset({
         materialId: '',
         quantity: '',
@@ -359,6 +392,7 @@ export default function Warehouse() {
         invoiceNumber: '',
         supplierName: '',
         supplierId: '',
+        cashRegisterId: '',
         notes: '',
         brand: '',
         manufacturer: '',
@@ -367,7 +401,6 @@ export default function Warehouse() {
         toWarehouseId: '',
         reasonCode: '',
       });
-      if (operationType === 'supplier_return') setMovementFilter('return');
     },
     onError: (e) => notify.error(e.message || 'Омбор операциясида хато'),
   });
@@ -397,6 +430,7 @@ export default function Warehouse() {
   const openOperation = (type) => {
     setOperationType(type);
     setReceiptPriceHighlight(false);
+    const defaultCashId = (referenceData?.cashRegisters || [])[0]?._id || '';
     operationForm.reset({
       materialId: '',
       quantity: '',
@@ -408,6 +442,7 @@ export default function Warehouse() {
       invoiceNumber: '',
       supplierName: '',
       supplierId: '',
+      cashRegisterId: type === 'supplier_return' ? defaultCashId : '',
       notes: '',
       brand: '',
       manufacturer: '',
@@ -483,6 +518,10 @@ export default function Warehouse() {
       }
       if (!payload.materialId) {
         notify.error('Материални танланг');
+        return;
+      }
+      if (!payload.cashRegisterId) {
+        notify.error('Кассани танланг — пул кассага кирим бўлади');
         return;
       }
     } else if (canSetPrice) {
@@ -888,8 +927,40 @@ export default function Warehouse() {
               <p className="text-xs text-slate-500 mt-1">
                 {operationType === 'receipt'
                   ? 'UZS ва USD алоҳида ҳисобланади — конвертация йўқ.'
-                  : 'Қайтаришда шу валюта қатламларидан истеъмол қилинади (агар танланса).'}
+                  : 'Қайтаришда шу валюта қатламларидан истеъмол қилинади ва шу валютада кассага кирим ёзилади.'}
               </p>
+            </div>
+          )}
+
+          {operationType === 'supplier_return' && (
+            <div className="md:col-span-2 rounded-xl border border-amber-200 bg-amber-50/70 p-3 space-y-3">
+              <div>
+                <p className="text-sm font-semibold text-amber-900">Кассага пул қайтариш</p>
+                <p className="text-xs text-amber-800 mt-0.5">
+                  Материал омбордан чиқарилади ва FIFO қиймати танланган кассага <b>кирим</b> сифатида ёзилади
+                  (категория: Таъминотчидан қайтарув).
+                </p>
+              </div>
+              <div>
+                <label className="label">Касса *</label>
+                <select
+                  {...operationForm.register('cashRegisterId')}
+                  className="input"
+                >
+                  <option value="">— Кассани танланг —</option>
+                  {cashRegisters.map((r) => (
+                    <option key={r._id} value={r._id}>
+                      {r.name}{r.branch ? ` (${r.branch})` : ''} · {(r.currencies || ['UZS']).join('/')}
+                    </option>
+                  ))}
+                </select>
+                {!cashRegisters.length && (
+                  <p className="text-xs text-red-600 mt-1">
+                    {selectedCurrency} учун фаол касса йўқ. Аввал{' '}
+                    <Link to="/cashier" className="underline">Касса</Link> бўлимида яратинг.
+                  </p>
+                )}
+              </div>
             </div>
           )}
 
@@ -1147,6 +1218,83 @@ export default function Warehouse() {
             <textarea {...operationForm.register('notes')} className="input" rows={3} placeholder="Нима қилингани ҳақида қисқача изоҳ" />
           </div>
         </div>
+      </Modal>
+
+      <Modal
+        isOpen={Boolean(returnResult)}
+        onClose={() => setReturnResult(null)}
+        title="Қайтариш бажарилди"
+        footer={(
+          <>
+            <Button variant="secondary" onClick={() => setReturnResult(null)}>Ёпиш</Button>
+            <Button
+              onClick={() => {
+                setReturnResult(null);
+                window.location.href = '/cashier';
+              }}
+            >
+              Кассада кўриш
+            </Button>
+          </>
+        )}
+      >
+        {returnResult && (
+          <div className="space-y-3">
+            <div className={`rounded-xl border px-4 py-3 ${
+              returnResult.cashRegistered
+                ? 'border-emerald-200 bg-emerald-50'
+                : 'border-amber-200 bg-amber-50'
+            }`}
+            >
+              <p className={`text-sm font-semibold ${
+                returnResult.cashRegistered ? 'text-emerald-900' : 'text-amber-900'
+              }`}
+              >
+                {returnResult.message}
+              </p>
+              {returnResult.cashRegistered ? (
+                <p className="text-xs text-emerald-800 mt-1">
+                  Пул кассага кирим қилинди. Касса → Киримларда «Таъминотчидан қайтарув» категориясида кўрасиз.
+                </p>
+              ) : (
+                <p className="text-xs text-amber-800 mt-1">
+                  Материал қайтарилди, лекин кассага ёзишда муаммо бўлди
+                  {returnResult.cashWarning ? `: ${returnResult.cashWarning}` : '.'}
+                </p>
+              )}
+            </div>
+            <div className="rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm space-y-1.5">
+              {returnResult.materialName && (
+                <p><span className="text-slate-400">Материал:</span> <span className="font-medium text-slate-900">{returnResult.materialName}</span></p>
+              )}
+              {returnResult.supplierName && (
+                <p><span className="text-slate-400">Таъминотчи:</span> <span className="font-medium text-slate-900">{returnResult.supplierName}</span></p>
+              )}
+              {returnResult.quantity != null && (
+                <p>
+                  <span className="text-slate-400">Миқдор:</span>{' '}
+                  <span className="font-medium text-slate-900">
+                    {formatNumber(returnResult.quantity)} {returnResult.unit}
+                  </span>
+                </p>
+              )}
+              {canSeePrice && returnResult.returnedValue != null && (
+                <p>
+                  <span className="text-slate-400">Қайтарилган қиймат:</span>{' '}
+                  <span className="font-semibold text-slate-900">
+                    {formatCurrency(returnResult.returnedValue, returnResult.returnedCurrency)}
+                  </span>
+                </p>
+              )}
+              {returnResult.cashRegisterName && (
+                <p>
+                  <span className="text-slate-400">Касса:</span>{' '}
+                  <span className="font-medium text-slate-900">{returnResult.cashRegisterName}</span>
+                </p>
+              )}
+            </div>
+          </div>
+        )}
       </Modal>
 
       <Modal
