@@ -47,6 +47,11 @@ const schema = z.object({
     (v) => (v === '' || v === undefined || (typeof v === 'number' && Number.isNaN(v)) ? undefined : Number(v)),
     z.number().min(0).optional()
   ),
+  currentCostUSD: z.preprocess(
+    (v) => (v === '' || v === undefined || (typeof v === 'number' && Number.isNaN(v)) ? undefined : Number(v)),
+    z.number().min(0).optional()
+  ),
+  priceCurrency: z.enum(['UZS', 'USD']).default('UZS'),
 });
 
 const defaultValues = {
@@ -59,6 +64,8 @@ const defaultValues = {
   brand: '',
   minStock: '',
   currentCost: '',
+  currentCostUSD: '',
+  priceCurrency: 'UZS',
 };
 
 // Only flag when a positive min threshold is set — otherwise every empty catalog
@@ -69,15 +76,16 @@ const isLowStock = (m) => {
   return Number(m.currentStock) <= min;
 };
 
-function catalogPriceChange(item) {
+function catalogPriceChange(item, currency = 'UZS') {
   const history = Array.isArray(item?.priceHistory) ? item.priceHistory : [];
-  if (history.length < 2) return null;
-  const prev = history[history.length - 2];
-  const last = history[history.length - 1];
+  const sameCur = history.filter((h) => (h.currency === 'USD' ? 'USD' : 'UZS') === currency);
+  if (sameCur.length < 2) return null;
+  const prev = sameCur[sameCur.length - 2];
+  const last = sameCur[sameCur.length - 1];
   const from = Number(prev?.price) || 0;
   const to = Number(last?.price) || 0;
   if (from === to) return null;
-  return { from, to, date: last?.date };
+  return { from, to, date: last?.date, currency };
 }
 
 function MaterialPriceHistoryModal({ material, isOpen, onClose }) {
@@ -318,6 +326,10 @@ export default function Materials() {
       brand: editingMaterial.brand || '',
       minStock: editingMaterial.minStock ?? '',
       currentCost: editingMaterial.currentCost ?? '',
+      currentCostUSD: editingMaterial.currentCostUSD ?? '',
+      priceCurrency: Number(editingMaterial.currentCostUSD) > 0 && !(Number(editingMaterial.currentCost) > 0)
+        ? 'USD'
+        : 'UZS',
     });
   }, [editingMaterial, reset]);
 
@@ -328,20 +340,50 @@ export default function Materials() {
     },
   });
 
+  const priceCurrency = watch('priceCurrency') || 'UZS';
+  const activePriceField = priceCurrency === 'USD' ? 'currentCostUSD' : 'currentCost';
+
   const onSubmit = handleSubmit(async (formData) => {
-    const payload = { ...formData };
+    const { priceCurrency: _cur, ...rest } = formData;
+    const payload = { ...rest };
     if (!canWritePriceNow) {
       delete payload.currentCost;
+      delete payload.currentCostUSD;
+    } else {
+      // Keep the other currency's existing value on edit when only one side is being edited.
+      if (payload.currentCost === undefined && editingMaterial) {
+        payload.currentCost = Number(editingMaterial.currentCost) || 0;
+      }
+      if (payload.currentCostUSD === undefined && editingMaterial) {
+        payload.currentCostUSD = Number(editingMaterial.currentCostUSD) || 0;
+      }
+      if (payload.currentCost !== undefined) {
+        payload.lastPurchasePrice = Number(payload.currentCost) || 0;
+      }
+      if (payload.currentCostUSD !== undefined) {
+        payload.lastPurchasePriceUSD = Number(payload.currentCostUSD) || 0;
+      }
     }
-    const oldPrice = Number(editingMaterial?.currentCost) || Number(editingMaterial?.lastPurchasePrice) || 0;
-    const newPrice = payload.currentCost !== undefined ? Number(payload.currentCost) || 0 : oldPrice;
-    const priceChanged = canEditPrice && editingMaterial && oldPrice !== newPrice;
+
+    const oldUZS = Number(editingMaterial?.currentCost) || Number(editingMaterial?.lastPurchasePrice) || 0;
+    const newUZS = payload.currentCost !== undefined ? Number(payload.currentCost) || 0 : oldUZS;
+    const oldUSD = Number(editingMaterial?.currentCostUSD) || Number(editingMaterial?.lastPurchasePriceUSD) || 0;
+    const newUSD = payload.currentCostUSD !== undefined ? Number(payload.currentCostUSD) || 0 : oldUSD;
+    const uzsChanged = canEditPrice && editingMaterial && oldUZS !== newUZS;
+    const usdChanged = canEditPrice && editingMaterial && oldUSD !== newUSD;
+
+    let successMsg = editingMaterial ? 'Материал муваффақиятли янгиланди' : 'Материал муваффақиятли қўшилди';
+    if (uzsChanged && usdChanged) {
+      successMsg = `Нарх ўзгарди: ${formatCurrency(oldUZS)} → ${formatCurrency(newUZS)}; ${formatCurrency(oldUSD, 'USD')} → ${formatCurrency(newUSD, 'USD')}`;
+    } else if (uzsChanged) {
+      successMsg = `Нарх ўзгарди: ${formatCurrency(oldUZS)} → ${formatCurrency(newUZS)}`;
+    } else if (usdChanged) {
+      successMsg = `Нарх ўзгарди: ${formatCurrency(oldUSD, 'USD')} → ${formatCurrency(newUSD, 'USD')}`;
+    }
 
     await toast.promise(saveMut.mutateAsync(payload), {
       loading: editingMaterial ? 'Материал янгиланмоқда...' : 'Материал сақланмоқда...',
-      success: priceChanged
-        ? `Нарх ўзгарди: ${formatCurrency(oldPrice)} → ${formatCurrency(newPrice)}`
-        : (editingMaterial ? 'Материал муваффақиятли янгиланди' : 'Материал муваффақиятли қўшилди'),
+      success: successMsg,
       error: (e) => e?.message || 'Материални сақлашда хато юз берди',
     });
 
@@ -481,7 +523,10 @@ export default function Materials() {
             <tbody>
               {visibleRows.map((item) => {
                 const isLow = isLowStock(item);
-                const priceChange = catalogPriceChange(item);
+                const priceChangeUZS = catalogPriceChange(item, 'UZS');
+                const priceChangeUSD = catalogPriceChange(item, 'USD');
+                const hasUZS = Number(item.currentCost) > 0 || Number(item.lastPurchasePrice) > 0;
+                const hasUSD = Number(item.currentCostUSD) > 0 || Number(item.lastPurchasePriceUSD) > 0;
                 return (
                   <tr key={item._id}>
                     {canManageMaterials && (
@@ -510,13 +555,25 @@ export default function Materials() {
                     <td className="text-slate-400 text-xs">{formatNumber(item.minStock)}</td>
                     {canSeePrice && (
                       <td className="text-xs">
-                        <div>{formatCurrency(item.currentCost)}</div>
-                        {priceChange && (
-                          <div className="text-[10px] text-amber-700 font-semibold mt-0.5">
-                            Каталог: {formatCurrency(priceChange.from)} → {formatCurrency(priceChange.to)}
+                        {(hasUZS || !hasUSD) && (
+                          <div>{formatCurrency(item.currentCost || item.lastPurchasePrice || 0)}</div>
+                        )}
+                        {hasUSD && (
+                          <div className={hasUZS ? 'text-slate-600 mt-0.5' : ''}>
+                            {formatCurrency(item.currentCostUSD || item.lastPurchasePriceUSD || 0, 'USD')}
                           </div>
                         )}
-                        {!priceChange && item.inventoryAvgCost > 0
+                        {priceChangeUZS && (
+                          <div className="text-[10px] text-amber-700 font-semibold mt-0.5">
+                            UZS: {formatCurrency(priceChangeUZS.from)} → {formatCurrency(priceChangeUZS.to)}
+                          </div>
+                        )}
+                        {priceChangeUSD && (
+                          <div className="text-[10px] text-amber-700 font-semibold mt-0.5">
+                            USD: {formatCurrency(priceChangeUSD.from, 'USD')} → {formatCurrency(priceChangeUSD.to, 'USD')}
+                          </div>
+                        )}
+                        {!priceChangeUZS && item.inventoryAvgCost > 0
                           && Math.abs(Number(item.inventoryAvgCost) - Number(item.currentCost || 0)) > 0.0001 && (
                           <div className="text-[10px] text-slate-400 mt-0.5" title="Қолдиқдаги эски + янги кирим нархларининг ўртачаси (FIFO)">
                             Қолдиқ ўртача: {formatCurrency(item.inventoryAvgCost)}
@@ -627,22 +684,49 @@ export default function Materials() {
             <input {...register('minStock')} type="number" min="0" placeholder="100" className="input" />
           </div>
           <div>
+            <label className="label">Валюта</label>
+            <div className="flex gap-2">
+              {['UZS', 'USD'].map((cur) => (
+                <button
+                  key={cur}
+                  type="button"
+                  onClick={() => setValue('priceCurrency', cur)}
+                  disabled={!canSeePrice}
+                  className={`flex-1 px-3 py-2 rounded-lg text-sm font-semibold border transition-colors disabled:opacity-50 ${
+                    priceCurrency === cur
+                      ? 'bg-blue-600 text-white border-blue-600'
+                      : 'bg-white text-slate-700 border-slate-200 hover:border-slate-300'
+                  }`}
+                >
+                  {cur === 'UZS' ? 'сўм (UZS)' : 'доллар (USD)'}
+                </button>
+              ))}
+            </div>
+          </div>
+          <div className="col-span-2">
             <label className="label">
               {isEditing ? 'Нарх' : 'Бошланғич нарх'}
+              {' '}({priceCurrency === 'USD' ? 'USD' : 'сўм'})
               {canWritePriceNow && !isEditing ? ' *' : ''}
             </label>
             {canSeePrice ? (
               canWritePriceNow ? (
                 <>
                   <SumInput
-                    value={watch('currentCost') ?? ''}
-                    onChange={(raw) => setValue('currentCost', raw === '' ? undefined : raw, { shouldValidate: true })}
-                    placeholder="65 000"
+                    value={watch(activePriceField) ?? ''}
+                    onChange={(raw) => setValue(activePriceField, raw === '' ? undefined : raw, { shouldValidate: true })}
+                    placeholder={priceCurrency === 'USD' ? '100' : '65 000'}
                     className="input"
                   />
-                  {!isEditing && (
-                    <p className="mt-1 text-[11px] text-slate-500">
-                      Янги товар учун нархни киритинг. Кейинчалик ўзгартириш админ рухсатига боғлиқ.
+                  <p className="mt-1 text-[11px] text-slate-500">
+                    UZS ва USD алоҳида сақланади — конвертация йўқ.
+                    {!isEditing ? ' Кейинчалик ўзгартириш админ рухсатига боғлиқ.' : ''}
+                  </p>
+                  {isEditing && (
+                    <p className="mt-1 text-[11px] text-slate-400">
+                      Ҳозирги: {formatCurrency(Number(editingMaterial?.currentCost) || 0)}
+                      {' · '}
+                      {formatCurrency(Number(editingMaterial?.currentCostUSD) || 0, 'USD')}
                     </p>
                   )}
                 </>
@@ -652,9 +736,13 @@ export default function Materials() {
                     className="input bg-slate-50"
                     readOnly
                     value={
-                      editingMaterial?.currentCost != null
-                        ? editingMaterial.currentCost
-                        : (watch('currentCost') || '—')
+                      priceCurrency === 'USD'
+                        ? (editingMaterial?.currentCostUSD != null
+                          ? formatCurrency(editingMaterial.currentCostUSD, 'USD')
+                          : '—')
+                        : (editingMaterial?.currentCost != null
+                          ? formatCurrency(editingMaterial.currentCost)
+                          : (watch('currentCost') || '—'))
                     }
                   />
                   {isEditing && !canEditPrice && (

@@ -17,6 +17,8 @@ const INITIAL_MATERIAL_PRICE_ROLES = new Set(['admin', 'super_admin', 'accountan
 const MATERIAL_PRICE_KEYS = [
   'currentCost',
   'lastPurchasePrice',
+  'currentCostUSD',
+  'lastPurchasePriceUSD',
   'priceHistory',
   'unitPrice',
   'previousPrice',
@@ -24,6 +26,8 @@ const MATERIAL_PRICE_KEYS = [
   'totalValue',
   'inventoryAvgCost',
   'inventoryValue',
+  'inventoryValueUZS',
+  'inventoryValueUSD',
   'unitCost',
   'totalCost',
   'price',

@@ -121,12 +121,20 @@ router.post('/', checkPermission('materials', 'create'), async (req, res, next) 
     if (!canSetInitialMaterialPrice(req.user)) {
       material.currentCost = 0;
       material.lastPurchasePrice = 0;
+      material.currentCostUSD = 0;
+      material.lastPurchasePriceUSD = 0;
     } else {
-      const initial = Number(material.currentCost) || Number(material.lastPurchasePrice) || 0;
-      material.currentCost = initial;
-      material.lastPurchasePrice = initial;
-      if (initial > 0 && (!Array.isArray(material.priceHistory) || material.priceHistory.length === 0)) {
-        material.priceHistory = [{ price: initial, date: new Date() }];
+      const initialUZS = Number(material.currentCost) || Number(material.lastPurchasePrice) || 0;
+      const initialUSD = Number(material.currentCostUSD) || Number(material.lastPurchasePriceUSD) || 0;
+      material.currentCost = initialUZS;
+      material.lastPurchasePrice = initialUZS;
+      material.currentCostUSD = initialUSD;
+      material.lastPurchasePriceUSD = initialUSD;
+      const history = [];
+      if (initialUZS > 0) history.push({ price: initialUZS, date: new Date(), currency: 'UZS' });
+      if (initialUSD > 0) history.push({ price: initialUSD, date: new Date(), currency: 'USD' });
+      if (history.length && (!Array.isArray(material.priceHistory) || material.priceHistory.length === 0)) {
+        material.priceHistory = history;
       }
     }
     material.currentStock = 0;
@@ -357,8 +365,11 @@ router.put('/:id', checkPermission('materials', 'edit'), async (req, res, next) 
     if (req.body.brand != null) setPayload.brand = req.body.brand.trim();
 
     const prevCatalog = Number(existing.lastPurchasePrice) || Number(existing.currentCost) || 0;
+    const prevCatalogUSD = Number(existing.lastPurchasePriceUSD) || Number(existing.currentCostUSD) || 0;
     let priceChanged = false;
+    let usdPriceChanged = false;
     let newCatalogPrice = prevCatalog;
+    let newCatalogPriceUSD = prevCatalogUSD;
 
     if (canEditMaterialPrice(req)) {
       if (setPayload.currentCost !== undefined) {
@@ -378,16 +389,40 @@ router.put('/:id', checkPermission('materials', 'edit'), async (req, res, next) 
           newCatalogPrice = nextLast;
         }
       }
+      if (setPayload.currentCostUSD !== undefined) {
+        const nextCost = Number(setPayload.currentCostUSD) || 0;
+        if (Number(existing.currentCostUSD || 0) !== nextCost) {
+          usdPriceChanged = true;
+          newCatalogPriceUSD = nextCost;
+          if (setPayload.lastPurchasePriceUSD === undefined) {
+            setPayload.lastPurchasePriceUSD = nextCost;
+          }
+        }
+      }
+      if (setPayload.lastPurchasePriceUSD !== undefined) {
+        const nextLast = Number(setPayload.lastPurchasePriceUSD) || 0;
+        if (Number(existing.lastPurchasePriceUSD || 0) !== nextLast) {
+          usdPriceChanged = true;
+          newCatalogPriceUSD = nextLast;
+        }
+      }
     }
 
-    const update = priceChanged
+    const historyEntries = [];
+    if (priceChanged) {
+      historyEntries.push({ price: newCatalogPrice, date: new Date(), currency: 'UZS' });
+    }
+    if (usdPriceChanged) {
+      historyEntries.push({ price: newCatalogPriceUSD, date: new Date(), currency: 'USD' });
+    }
+
+    const update = historyEntries.length
       ? {
         $set: setPayload,
         $push: {
-          priceHistory: {
-            price: newCatalogPrice,
-            date: new Date(),
-          },
+          priceHistory: historyEntries.length === 1
+            ? historyEntries[0]
+            : { $each: historyEntries },
         },
       }
       : setPayload;
@@ -415,6 +450,15 @@ router.put('/:id', checkPermission('materials', 'edit'), async (req, res, next) 
         material,
         previousPrice: prevCatalog,
         newPrice: newCatalogPrice,
+      });
+    }
+    if (usdPriceChanged) {
+      await createMaterialPriceChangeNotifications({
+        tenantId: req.tenantId,
+        actor: req.user,
+        material,
+        previousPrice: prevCatalogUSD,
+        newPrice: newCatalogPriceUSD,
       });
     }
 
