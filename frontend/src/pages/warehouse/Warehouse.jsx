@@ -56,12 +56,11 @@ function StatCard({ label, value, tone = 'slate' }) {
 export default function Warehouse() {
   const qc = useQueryClient();
   const notify = useNotify();
-  const { hasRole, tenant } = useAuthStore();
+  const { hasRole } = useAuthStore();
   const canEdit = hasRole('admin', 'super_admin', 'storekeeper', 'foreman');
   const canCreateWarehouse = hasRole('admin', 'super_admin', 'storekeeper', 'foreman');
   const canSeePrice = canViewProductPrices(hasRole);
-  const allowStorekeeperPriceEdit = Boolean(tenant?.settings?.allowStorekeeperPriceEdit);
-  const canSetPrice = canSetUnitCost(hasRole, allowStorekeeperPriceEdit);
+  const canSetPrice = canSetUnitCost(hasRole);
   const [receiptPriceHighlight, setReceiptPriceHighlight] = useState(false);
   const [returnResult, setReturnResult] = useState(null);
 
@@ -72,8 +71,10 @@ export default function Warehouse() {
   const [operationType, setOperationType] = useState('receipt');
   const [showStockEditModal, setShowStockEditModal] = useState(false);
   const [editingStock, setEditingStock] = useState(null);
-  // all | in (kirim/receipt) | out (chiqish/issue+writeoff+transfer)
-  const [movementFilter, setMovementFilter] = useState('all');
+  /** stock | kirim | chiqim — main right-panel history sections */
+  const [panelTab, setPanelTab] = useState('stock');
+  const [movementDateFrom, setMovementDateFrom] = useState('');
+  const [movementDateTo, setMovementDateTo] = useState('');
 
   const { data: warehouses, isLoading: warehousesLoading } = useQuery({
     queryKey: ['warehouses'],
@@ -105,26 +106,25 @@ export default function Warehouse() {
     enabled: !!selectedWarehouse,
   });
 
+  const historyEnabled = !!selectedWarehouse && (panelTab === 'kirim' || panelTab === 'chiqim');
   const { data: movements, isLoading: movementsLoading } = useQuery({
-    queryKey: ['warehouse-movements', selectedWarehouse, movementFilter],
+    queryKey: ['warehouse-movements', selectedWarehouse, panelTab, movementDateFrom, movementDateTo],
     queryFn: () => {
-      const base = `/warehouses/${selectedWarehouse}/movements?limit=40`;
-      if (movementFilter === 'in') return api.get(`${base}&type=receipt`);
-      if (movementFilter === 'return') return api.get(`${base}&type=supplier_return`);
-      return api.get(base);
+      const params = new URLSearchParams({ limit: '100' });
+      if (panelTab === 'kirim') params.set('type', 'receipt');
+      if (panelTab === 'chiqim') params.set('types', 'issue,writeoff,transfer');
+      if (movementDateFrom) params.set('dateFrom', movementDateFrom);
+      if (movementDateTo) params.set('dateTo', movementDateTo);
+      return api.get(`/warehouses/${selectedWarehouse}/movements?${params.toString()}`);
     },
-    select: (r) => {
-      const rows = r?.data || [];
-      if (movementFilter === 'out') {
-        return rows.filter((m) => ['issue', 'writeoff', 'transfer'].includes(m.type));
-      }
-      return rows;
-    },
-    enabled: !!selectedWarehouse,
+    select: (r) => r?.data || [],
+    enabled: historyEnabled,
   });
 
   useEffect(() => {
-    setMovementFilter('all');
+    setPanelTab('stock');
+    setMovementDateFrom('');
+    setMovementDateTo('');
   }, [selectedWarehouse]);
 
   const warehouseForm = useForm({
@@ -268,8 +268,6 @@ export default function Warehouse() {
     operationForm.setValue('manufacturer', selectedReceiptMaterial.manufacturer || '');
     operationForm.setValue('brand', selectedReceiptMaterial.brand || '');
 
-    if (!canSetPrice) return;
-
     const cur = selectedCurrency === 'USD' ? 'USD' : 'UZS';
     const catalogPrice = (selectedReceiptMaterial.currency === cur)
       ? (Number(selectedReceiptMaterial.unitPrice) || 0)
@@ -277,16 +275,21 @@ export default function Warehouse() {
     const fallbackPrice = cur === 'USD'
       ? Number(selectedReceiptMaterial.lastPurchasePriceUSD || selectedReceiptMaterial.currentCostUSD || 0)
       : Number(selectedReceiptMaterial.lastPurchasePrice || selectedReceiptMaterial.currentCost || 0);
+    // Prefer supplier link price; mirror catalog only as legacy fallback.
     const prefill = catalogPrice > 0 ? catalogPrice : fallbackPrice;
     const minStockPrefill = selectedReceiptMaterial.minStock ?? '';
     operationForm.setValue('unitCost', prefill > 0 ? prefill : '');
-    operationForm.setValue('minStock', minStockPrefill === '' || minStockPrefill == null ? '' : minStockPrefill);
+    if (canSetPrice) {
+      operationForm.setValue('minStock', minStockPrefill === '' || minStockPrefill == null ? '' : minStockPrefill);
+    }
 
     if (!(prefill > 0)) {
       setReceiptPriceHighlight(true);
-      requestAnimationFrame(() => {
-        document.getElementById('receipt-unit-cost')?.focus();
-      });
+      if (canSetPrice) {
+        requestAnimationFrame(() => {
+          document.getElementById('receipt-unit-cost')?.focus();
+        });
+      }
     } else {
       setReceiptPriceHighlight(false);
     }
@@ -651,174 +654,208 @@ export default function Warehouse() {
                   </div>
                 </div>
 
-                <div className="space-y-5">
-                  <div className="table-wrap">
-                    <div className="card-header">
-                      <div>
-                        <h3 className="text-sm font-semibold text-slate-800">Омбор қолдиқлари ва хусусиятлари</h3>
-                        <p className="text-xs text-slate-400 mt-0.5">Ҳар бир омбор учун алоҳида марка, ишлаб чиқарувчи, қолдиқ ва қиймат</p>
-                      </div>
-                    </div>
-                    {stockLoading ? <TableCardSkeleton rows={6} cols={6} /> : (
-                      <div className="overflow-x-auto">
-                        <table className="table">
-                          <thead>
-                            <tr>
-                              {['Материал', 'SKU', 'Ишлаб чиқарувчи / марка', 'Қолдиқ', 'Мин.', ...(canSeePrice ? ['Нарх', 'Жами'] : []), 'Амал'].map((h) => <th key={h}>{h}</th>)}
-                            </tr>
-                          </thead>
-                          <tbody>
-                            {(stock || []).map((item) => (
-                              <tr key={item._id}>
-                                <td>
-                                  <div className="flex items-start gap-2">
-                                    {item.isLow && <AlertTriangle size={14} className="text-amber-500 mt-0.5 shrink-0" />}
-                                    <div>
-                                      <p className="font-medium text-slate-900">{item.name}</p>
-                                      <p className="text-xs text-slate-400">{item.category || 'Тоифасиз'} • {item.unit}</p>
-                                    </div>
-                                  </div>
-                                </td>
-                                <td className="text-xs font-mono text-slate-500">{item.sku || '—'}</td>
-                                <td className="text-xs text-slate-600">
-                                  <p>{item.manufacturer || 'Кўрсатилмаган'}</p>
-                                  <p className="text-slate-400">{item.brand || 'Маркасиз'}</p>
-                                </td>
-                                <td className={`text-sm font-semibold ${item.isLow ? 'text-red-600' : 'text-slate-900'}`}>{formatNumber(item.currentStock)}</td>
-                                <td className="text-xs text-slate-500">{formatNumber(item.minStock)}</td>
-                                {canSeePrice && (
-                                  <td className="text-xs text-slate-700">{formatCurrency(item.currentCost)}</td>
-                                )}
-                                {canSeePrice && (
-                                  <td className="text-xs font-medium text-slate-800">{formatCurrency(item.stockValue)}</td>
-                                )}
-                                <td>
-                                  {canEdit ? (
-                                    <button title="Таҳрирлаш"
-                                      onClick={() => { setEditingStock(item); setShowStockEditModal(true); }}
-                                      className="p-2 rounded-lg text-slate-400 hover:text-blue-600 hover:bg-blue-50 transition-colors">
-                                      <Pencil size={15} />
-                                    </button>
-                                  ) : '—'}
-                                </td>
-                              </tr>
-                            ))}
-                            {!stock?.length && (
-                              <tr>
-                                <td colSpan={8} className="py-10 text-center text-slate-400">Бу омборда ҳали материал йўқ</td>
-                              </tr>
-                            )}
-                          </tbody>
-                        </table>
-                      </div>
-                    )}
+                <div className="space-y-4">
+                  <div className="inline-flex rounded-xl border border-slate-200 bg-slate-50 p-0.5 w-full sm:w-auto flex-wrap">
+                    {[
+                      { id: 'stock', label: 'Қолдиқ' },
+                      { id: 'kirim', label: 'Кирим тарихи' },
+                      { id: 'chiqim', label: 'Чиқим тарихи' },
+                    ].map((tab) => (
+                      <button
+                        key={tab.id}
+                        type="button"
+                        onClick={() => setPanelTab(tab.id)}
+                        className={`flex-1 sm:flex-none px-4 py-2 text-xs font-semibold rounded-lg transition-colors ${
+                          panelTab === tab.id
+                            ? 'bg-white text-slate-900 shadow-sm'
+                            : 'text-slate-500 hover:text-slate-800'
+                        }`}
+                      >
+                        {tab.label}
+                      </button>
+                    ))}
                   </div>
 
-                  <div className="card">
-                    <div className="card-header flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-                      <div>
-                        <h3 className="text-sm font-semibold text-slate-800">Сўнгги ҳаракатлар</h3>
-                        <p className="text-xs text-slate-400 mt-0.5">Ким, қачон ва нима қилгани шу ерда кўринади</p>
+                  {panelTab === 'stock' && (
+                    <div className="table-wrap">
+                      <div className="card-header">
+                        <div>
+                          <h3 className="text-sm font-semibold text-slate-800">Омбор қолдиқлари ва хусусиятлари</h3>
+                          <p className="text-xs text-slate-400 mt-0.5">Ҳар бир омбор учун алоҳида марка, ишлаб чиқарувчи, қолдиқ ва қиймат</p>
+                        </div>
                       </div>
-                      <div className="inline-flex rounded-xl border border-slate-200 bg-slate-50 p-0.5 shrink-0 self-stretch sm:self-auto flex-wrap">
-                        <button
-                          type="button"
-                          onClick={() => setMovementFilter((f) => (f === 'in' ? 'all' : 'in'))}
-                          className={`flex-1 sm:flex-none px-3.5 py-1.5 text-xs font-semibold rounded-lg transition-colors ${
-                            movementFilter === 'in'
-                              ? 'bg-emerald-600 text-white shadow-sm'
-                              : 'text-slate-600 hover:text-slate-900'
-                          }`}
-                        >
-                          Кирим
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setMovementFilter('all')}
-                          className={`flex-1 sm:flex-none px-3 py-1.5 text-xs font-semibold rounded-lg transition-colors ${
-                            movementFilter === 'all'
-                              ? 'bg-white text-slate-900 shadow-sm'
-                              : 'text-slate-500 hover:text-slate-800'
-                          }`}
-                        >
-                          Барча
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setMovementFilter((f) => (f === 'out' ? 'all' : 'out'))}
-                          className={`flex-1 sm:flex-none px-3.5 py-1.5 text-xs font-semibold rounded-lg transition-colors ${
-                            movementFilter === 'out'
-                              ? 'bg-blue-600 text-white shadow-sm'
-                              : 'text-slate-600 hover:text-slate-900'
-                          }`}
-                        >
-                          Чиқиш
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setMovementFilter((f) => (f === 'return' ? 'all' : 'return'))}
-                          className={`flex-1 sm:flex-none px-3.5 py-1.5 text-xs font-semibold rounded-lg transition-colors ${
-                            movementFilter === 'return'
-                              ? 'bg-amber-600 text-white shadow-sm'
-                              : 'text-slate-600 hover:text-slate-900'
-                          }`}
-                        >
-                          Қайтариш
-                        </button>
-                      </div>
-                    </div>
-                    <div className="p-4 space-y-3">
-                      {movementsLoading ? <TableCardSkeleton rows={6} cols={6} /> : (
-                        (movements || []).length ? movements.map((movement) => (
-                          <div key={movement._id} className={`rounded-xl border p-3 ${
-                            movement.type === 'supplier_return' ? 'border-amber-200 bg-amber-50/40' : 'border-slate-200'
-                          }`}
-                          >
-                            <div className="flex items-start justify-between gap-3">
-                              <div>
-                                <p className="text-sm font-semibold text-slate-900">{movement.actionLabel || OPERATION_LABELS[movement.type] || movement.type}</p>
-                                <p className="text-xs text-slate-500 mt-0.5">
-                                  {movement.materialSnapshot?.name || movement.materialId?.name} • {formatNumber(movement.quantity)} {movement.materialSnapshot?.unit || movement.materialId?.unit}
-                                </p>
-                              </div>
-                              <span className="badge badge-gray">{formatDateTime(movement.createdAt)}</span>
-                            </div>
-                            <div className="text-xs text-slate-500 mt-3 space-y-1">
-                              <p>Бажарган: {movement.createdBy?.firstName} {movement.createdBy?.lastName} ({movement.createdBy?.role || 'фойдаланувчи'})</p>
-                              <p>Қолдиқ: {formatNumber(movement.stockBefore)} {'->'} {formatNumber(movement.stockAfter)}</p>
-                              {(movement.supplierName || movement.supplierId?.name) && (
-                                <p>Таъминотчи: {movement.supplierName || movement.supplierId?.name}</p>
+                      {stockLoading ? <TableCardSkeleton rows={6} cols={6} /> : (
+                        <div className="overflow-x-auto">
+                          <table className="table">
+                            <thead>
+                              <tr>
+                                {['Материал', 'SKU', 'Ишлаб чиқарувчи / марка', 'Қолдиқ', 'Мин.', ...(canSeePrice ? ['Нарх', 'Жами'] : []), 'Амал'].map((h) => <th key={h}>{h}</th>)}
+                              </tr>
+                            </thead>
+                            <tbody>
+                              {(stock || []).map((item) => (
+                                <tr key={item._id}>
+                                  <td>
+                                    <div className="flex items-start gap-2">
+                                      {item.isLow && <AlertTriangle size={14} className="text-amber-500 mt-0.5 shrink-0" />}
+                                      <div>
+                                        <p className="font-medium text-slate-900">{item.name}</p>
+                                        <p className="text-xs text-slate-400">{item.category || 'Тоифасиз'} • {item.unit}</p>
+                                      </div>
+                                    </div>
+                                  </td>
+                                  <td className="font-mono text-xs text-slate-500">{item.sku || '—'}</td>
+                                  <td className="text-xs text-slate-600">
+                                    {[item.manufacturer, item.brand].filter(Boolean).join(' · ') || '—'}
+                                    {item.location ? <span className="block text-slate-400 mt-0.5">{item.location}</span> : null}
+                                  </td>
+                                  <td className={`font-semibold ${item.isLow ? 'text-red-600' : 'text-slate-900'}`}>{formatNumber(item.currentStock)}</td>
+                                  <td className="text-xs text-slate-400">{formatNumber(item.minStock)}</td>
+                                  {canSeePrice && (
+                                    <td className="text-xs font-medium">{formatCurrency(item.unitCost || item.currentCost || 0, item.currency || 'UZS')}</td>
+                                  )}
+                                  {canSeePrice && (
+                                    <td className="text-xs font-medium">{formatCurrency(item.stockValue || 0, item.currency || 'UZS')}</td>
+                                  )}
+                                  <td>
+                                    {canEdit ? (
+                                      <button title="Таҳрирлаш"
+                                        onClick={() => { setEditingStock(item); setShowStockEditModal(true); }}
+                                        className="p-2 rounded-lg text-slate-400 hover:text-blue-600 hover:bg-blue-50 transition-colors">
+                                        <Pencil size={15} />
+                                      </button>
+                                    ) : '—'}
+                                  </td>
+                                </tr>
+                              ))}
+                              {!stock?.length && (
+                                <tr>
+                                  <td colSpan={8} className="py-10 text-center text-slate-400">Бу омборда ҳали материал йўқ</td>
+                                </tr>
                               )}
-                              {canSeePrice && movement.totalCost != null && (
-                                <p className={`font-semibold ${movement.type === 'supplier_return' ? 'text-amber-800' : 'text-slate-700'}`}>
-                                  {movement.type === 'supplier_return' ? 'Қайтарилган қиймат: ' : 'Қиймат: '}
-                                  {formatCurrency(movement.totalCost, movement.currency || 'UZS')}
-                                </p>
-                              )}
-                              {movement.currency && (
-                                <p>Валюта: {movement.currency === 'USD' ? 'USD' : 'UZS'}</p>
-                              )}
-                              {movement.toWarehouseId && <p>Қайси омборга: {movement.toWarehouseId.name}</p>}
-                              {movement.projectId && <p>Лойиҳа: {movement.projectId.name}</p>}
-                              {movement.stageId && <p>Босқич: {movement.stageId.name}</p>}
-                              {movement.reasonCode && <p>Сабаб: {movement.reasonCode}</p>}
-                              {movement.notes && <p>Изоҳ: {movement.notes}</p>}
-                            </div>
-                          </div>
-                        )) : (
-                          <p className="text-sm text-slate-400">
-                            {movementFilter === 'in'
-                              ? 'Кирим ҳаракатлари йўқ'
-                              : movementFilter === 'out'
-                                ? 'Чиқиш ҳаракатлари йўқ'
-                                : movementFilter === 'return'
-                                  ? 'Таъминотчига қайтариш ҳаракатлари йўқ'
-                                  : 'Ҳаракатлар ҳали йўқ'}
-                          </p>
-                        )
+                            </tbody>
+                          </table>
+                        </div>
                       )}
                     </div>
-                  </div>
+                  )}
+
+                  {(panelTab === 'kirim' || panelTab === 'chiqim') && (
+                    <div className="card">
+                      <div className="card-header flex flex-col gap-3">
+                        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+                          <div>
+                            <h3 className="text-sm font-semibold text-slate-800">
+                              {panelTab === 'kirim' ? 'Кирим тарихи' : 'Чиқим тарихи'}
+                            </h3>
+                            <p className="text-xs text-slate-400 mt-0.5">
+                              {panelTab === 'kirim'
+                                ? 'Таъминотчидан киримлар — сана, нарх ва етказиб берувчи'
+                                : 'Чиқиш ҳаракатлари — FIFO бўйича ҳисобланган нарх билан'}
+                            </p>
+                          </div>
+                        </div>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <label className="text-xs text-slate-500">Дан</label>
+                          <input
+                            type="date"
+                            value={movementDateFrom}
+                            onChange={(e) => setMovementDateFrom(e.target.value)}
+                            className="input w-36 text-sm py-1.5"
+                          />
+                          <label className="text-xs text-slate-500">Гача</label>
+                          <input
+                            type="date"
+                            value={movementDateTo}
+                            onChange={(e) => setMovementDateTo(e.target.value)}
+                            className="input w-36 text-sm py-1.5"
+                          />
+                          {(movementDateFrom || movementDateTo) && (
+                            <button
+                              type="button"
+                              onClick={() => { setMovementDateFrom(''); setMovementDateTo(''); }}
+                              className="text-xs font-semibold text-slate-500 hover:text-slate-800 px-2 py-1"
+                            >
+                              Тозалаш
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                      <div className="p-0 overflow-x-auto">
+                        {movementsLoading ? (
+                          <div className="p-4"><TableCardSkeleton rows={6} cols={6} /></div>
+                        ) : (movements || []).length ? (
+                          <table className="table">
+                            <thead>
+                              <tr>
+                                {(panelTab === 'kirim'
+                                  ? ['Сана', 'Материал', 'Миқдор', ...(canSeePrice ? ['Бирлик нархи', 'Жами'] : []), 'Таъминотчи', 'Ким']
+                                  : ['Сана', 'Тури', 'Материал', 'Миқдор', ...(canSeePrice ? ['FIFO нарх', 'Жами'] : []), 'Лойиҳа / босқич', 'Ким']
+                                ).map((h) => <th key={h}>{h}</th>)}
+                              </tr>
+                            </thead>
+                            <tbody>
+                              {(movements || []).map((movement) => {
+                                const matName = movement.materialSnapshot?.name || movement.materialId?.name || '—';
+                                const matUnit = movement.materialSnapshot?.unit || movement.materialId?.unit || '';
+                                const actor = [movement.createdBy?.firstName, movement.createdBy?.lastName].filter(Boolean).join(' ') || '—';
+                                const cur = movement.currency || 'UZS';
+                                if (panelTab === 'kirim') {
+                                  return (
+                                    <tr key={movement._id}>
+                                      <td className="text-xs text-slate-600 whitespace-nowrap">{formatDateTime(movement.createdAt)}</td>
+                                      <td>
+                                        <p className="text-sm font-medium text-slate-900">{matName}</p>
+                                        {movement.invoiceNumber ? <p className="text-[11px] text-slate-400">№ {movement.invoiceNumber}</p> : null}
+                                      </td>
+                                      <td className="text-sm">{formatNumber(movement.quantity)}{matUnit ? ` ${matUnit}` : ''}</td>
+                                      {canSeePrice && (
+                                        <td className="text-xs font-medium">{formatCurrency(movement.unitCost || 0, cur)}</td>
+                                      )}
+                                      {canSeePrice && (
+                                        <td className="text-xs font-semibold">{formatCurrency(movement.totalCost || 0, cur)}</td>
+                                      )}
+                                      <td className="text-xs text-slate-600">{movement.supplierName || movement.supplierId?.name || '—'}</td>
+                                      <td className="text-xs text-slate-500">{actor}</td>
+                                    </tr>
+                                  );
+                                }
+                                return (
+                                  <tr key={movement._id}>
+                                    <td className="text-xs text-slate-600 whitespace-nowrap">{formatDateTime(movement.createdAt)}</td>
+                                    <td className="text-xs font-semibold text-slate-700">
+                                      {movement.actionLabel || OPERATION_LABELS[movement.type] || movement.type}
+                                    </td>
+                                    <td className="text-sm font-medium text-slate-900">{matName}</td>
+                                    <td className="text-sm">{formatNumber(movement.quantity)}{matUnit ? ` ${matUnit}` : ''}</td>
+                                    {canSeePrice && (
+                                      <td className="text-xs font-medium" title="FIFO бўйича ўртача бирлик нархи">
+                                        {formatCurrency(movement.unitCost || 0, cur)}
+                                      </td>
+                                    )}
+                                    {canSeePrice && (
+                                      <td className="text-xs font-semibold">{formatCurrency(movement.totalCost || 0, cur)}</td>
+                                    )}
+                                    <td className="text-xs text-slate-600">
+                                      {movement.projectId?.name || '—'}
+                                      {movement.stageId?.name ? ` · ${movement.stageId.name}` : ''}
+                                      {movement.toWarehouseId?.name ? ` → ${movement.toWarehouseId.name}` : ''}
+                                      {movement.reasonCode ? ` (${movement.reasonCode})` : ''}
+                                    </td>
+                                    <td className="text-xs text-slate-500">{actor}</td>
+                                  </tr>
+                                );
+                              })}
+                            </tbody>
+                          </table>
+                        ) : (
+                          <p className="text-sm text-slate-400 p-6">
+                            {panelTab === 'kirim' ? 'Кирим ҳаракатлари йўқ' : 'Чиқим ҳаракатлари йўқ'}
+                          </p>
+                        )}
+                      </div>
+                    </div>
+                  )}
                 </div>
               </>
             )}
@@ -1064,7 +1101,7 @@ export default function Warehouse() {
                 />
                 {receiptPriceHighlight && (
                   <p className="form-error mt-1">
-                    Нарх каталогда йўқ — қўлда киритинг ёки{' '}
+                    Таъминотчида нарх йўқ — қўлда киритинг ёки{' '}
                     <Link to="/suppliers" className="underline underline-offset-2">
                       Таъминотчилар → нарх қўйинг
                     </Link>
@@ -1099,22 +1136,27 @@ export default function Warehouse() {
             <div className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-600 space-y-1 md:col-span-2">
               {canSeePrice && (
                 <p>
-                  <span className="text-slate-400">Нарх:</span>{' '}
+                  <span className="text-slate-400">Нарх (таъминотчи):</span>{' '}
                   <span className={`font-semibold ${
-                    !(Number(selectedReceiptMaterial.currentCost || selectedReceiptMaterial.lastPurchasePrice || selectedReceiptMaterial.unitPrice) > 0)
+                    !(Number(selectedReceiptMaterial.unitPrice) > 0)
                       ? 'text-amber-700'
                       : 'text-slate-800'
                   }`}
                   >
-                    {formatCurrency(selectedReceiptMaterial.currentCost || selectedReceiptMaterial.lastPurchasePrice || selectedReceiptMaterial.unitPrice || 0)}
+                    {formatCurrency(
+                      Number(selectedReceiptMaterial.unitPrice) > 0
+                        ? selectedReceiptMaterial.unitPrice
+                        : 0,
+                      selectedReceiptMaterial.currency || selectedCurrency || 'UZS',
+                    )}
                   </span>
                 </p>
               )}
               {canSeePrice && selectedReceiptMaterial.priceChanged && selectedReceiptMaterial.previousPrice != null && (
                 <p className="text-amber-800 font-semibold">
-                  Нарх ўзгарди: {formatCurrency(selectedReceiptMaterial.previousPrice)}
+                  Нарх ўзгарди: {formatCurrency(selectedReceiptMaterial.previousPrice, selectedReceiptMaterial.currency || 'UZS')}
                   {' → '}
-                  {formatCurrency(selectedReceiptMaterial.unitPrice || selectedReceiptMaterial.lastPurchasePrice || 0)}
+                  {formatCurrency(selectedReceiptMaterial.unitPrice || 0, selectedReceiptMaterial.currency || 'UZS')}
                 </p>
               )}
               <p>
@@ -1123,16 +1165,16 @@ export default function Warehouse() {
                   {formatNumber(selectedReceiptMaterial.minStock ?? 0)}
                 </span>
               </p>
-              {canSeePrice && !(Number(selectedReceiptMaterial.currentCost || selectedReceiptMaterial.lastPurchasePrice || selectedReceiptMaterial.unitPrice) > 0) ? (
+              {canSeePrice && !(Number(selectedReceiptMaterial.unitPrice) > 0) ? (
                 <p className="text-[11px] text-amber-800 font-medium">
-                  Материалда нарх йўқ.{' '}
-                  <Link to="/materials" className="underline underline-offset-2 hover:text-amber-950">
-                    Материаллар → нарх қўйинг
+                  Таъминотчида нарх йўқ.{' '}
+                  <Link to="/suppliers" className="underline underline-offset-2 hover:text-amber-950">
+                    Таъминотчилар → нарх қўйинг
                   </Link>
                 </p>
               ) : (
                 <p className="text-[11px] text-slate-400">
-                  Нарх Материаллардан автоматик олинади.
+                  Нарх танланган таъминотчидан автоматик олинади.
                 </p>
               )}
             </div>

@@ -27,14 +27,13 @@ export default function Suppliers() {
   const qc = useQueryClient();
   const notify = useNotify();
   const confirm = useConfirm();
-  const { hasRole, tenant } = useAuthStore();
+  const { hasRole } = useAuthStore();
   // Edit/add/delete: admin or suppliers head only. Storekeepers and others can view.
   const canManage = hasRole('admin', 'super_admin', 'supplier_head');
   // Omborchi can assign materials to a supplier.
   const canAssignMaterials = hasRole('admin', 'super_admin', 'supplier_head', 'storekeeper');
-  // Нарх — admin / supplier_head / accountant, or omborchi when admin enabled toggle.
-  const canSetPricing = hasRole('admin', 'super_admin', 'supplier_head', 'accountant')
-    || (Boolean(tenant?.settings?.allowStorekeeperPriceEdit) && hasRole('storekeeper'));
+  // Нарх — only admin / supplier_head on Таъминотчилар.
+  const canSetPricing = hasRole('admin', 'super_admin', 'supplier_head');
 
   const [showModal, setShowModal] = useState(false);
   const [editingSupplier, setEditingSupplier] = useState(null);

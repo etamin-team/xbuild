@@ -1,18 +1,17 @@
 /**
  * Product / material cost visibility.
  * Foreman (prorab) and usta must not see catalog or stock unit prices.
- * Admin / super_admin / accountant may change catalog Нарх anytime.
- * Omborchi may set initial Нарх only when creating a new material by default;
- * admin can enable allowStorekeeperPriceEdit so omborchi may also edit prices.
- * кирим still takes price from Материаллар unless write roles (or flag) apply.
+ * Material catalog prices are display mirrors only — set on Таъминотчилар.
+ * Admin / accountant may override unitCost on warehouse кирим for corrections.
  */
 
 const PRICE_HIDDEN_ROLES = new Set(['foreman', 'usta']);
 
+/** Who may override unitCost on warehouse receipt / adjust. */
 const UNIT_COST_WRITE_ROLES = new Set(['admin', 'super_admin', 'accountant']);
 
-/** Roles allowed to set Бошланғич нарх on material CREATE. */
-const INITIAL_MATERIAL_PRICE_ROLES = new Set(['admin', 'super_admin', 'accountant', 'storekeeper']);
+/** Who may set supplier+material prices on Таъминотчилар. */
+const SUPPLIER_PRICING_ROLES = new Set(['admin', 'super_admin', 'supplier_head']);
 
 const MATERIAL_PRICE_KEYS = [
   'currentCost',
@@ -51,22 +50,19 @@ function canViewProductPrices(user) {
 }
 
 /**
- * Who may set / change catalog unit cost.
+ * Who may override unit cost on warehouse operations (not Materials catalog).
  * @param {object} user
- * @param {object} [opts]
- * @param {boolean} [opts.allowStorekeeperPriceEdit] - tenant setting from admin toggle
+ * @param {object} [opts] - kept for call-site compatibility; storekeeper toggle ignored for catalog
  */
 function canSetUnitCost(user, opts = {}) {
   if (!user?.role) return false;
-  if (UNIT_COST_WRITE_ROLES.has(user.role)) return true;
-  if (user.role === 'storekeeper' && opts.allowStorekeeperPriceEdit) return true;
-  return false;
+  void opts;
+  return UNIT_COST_WRITE_ROLES.has(user.role);
 }
 
-/** Create-time initial catalog price (includes omborchi). */
-function canSetInitialMaterialPrice(user) {
-  if (!user?.role) return false;
-  return INITIAL_MATERIAL_PRICE_ROLES.has(user.role);
+/** @deprecated Material create no longer accepts prices — always false. */
+function canSetInitialMaterialPrice() {
+  return false;
 }
 
 /** Helper: read flag from Express req (set by authenticate). */
@@ -74,6 +70,11 @@ function canSetUnitCostFromReq(req) {
   return canSetUnitCost(req.user, {
     allowStorekeeperPriceEdit: Boolean(req.allowStorekeeperPriceEdit),
   });
+}
+
+function canSetSupplierPricing(user) {
+  if (!user?.role) return false;
+  return SUPPLIER_PRICING_ROLES.has(user.role);
 }
 
 function toPlain(doc) {
@@ -150,7 +151,6 @@ function stripSupplierMaterialRow(row) {
 function stripSupplierPrices(doc) {
   const o = toPlain(doc);
   if (!o || typeof o !== 'object') return o;
-  // Single materialsDetailed row or nested detail payload.
   for (const key of SUPPLIER_DETAIL_PRICE_KEYS) delete o[key];
   if (Array.isArray(o.materialsDetailed)) {
     o.materialsDetailed = o.materialsDetailed.map(stripSupplierMaterialRow);
@@ -222,6 +222,8 @@ function stripMaterialPriceHistoryPayload(payload) {
       }
       : o.material,
     priceChanges: [],
+    receipts: [],
+    timeline: [],
     remainingByPrice: [],
     lots: [],
     summary: {
@@ -265,11 +267,13 @@ function stripPricesForUser(user, payload, kind = 'material') {
 module.exports = {
   PRICE_HIDDEN_ROLES,
   UNIT_COST_WRITE_ROLES,
-  INITIAL_MATERIAL_PRICE_ROLES,
+  SUPPLIER_PRICING_ROLES,
+  INITIAL_MATERIAL_PRICE_ROLES: new Set(),
   canViewProductPrices,
   canSetUnitCost,
   canSetUnitCostFromReq,
   canSetInitialMaterialPrice,
+  canSetSupplierPricing,
   stripMaterialPrices,
   stripCustodyPrices,
   stripMovementPrices,

@@ -5,14 +5,14 @@ const { authenticate, checkPermission, authorize } = require('../middleware/auth
 const Material = require('../models/Material');
 const StockLayer = require('../models/StockLayer');
 const { success, created, paginated, notFound, error } = require('../utils/response');
-const { createMaterialNotifications, createMaterialPriceChangeNotifications } = require('../utils/materialNotifications');
+const { createMaterialNotifications } = require('../utils/materialNotifications');
 const {
   canViewProductPrices,
-  canSetUnitCostFromReq,
-  canSetInitialMaterialPrice,
   stripPricesForUser,
 } = require('../utils/priceVisibility');
 const WarehouseStock = require('../models/WarehouseStock');
+const StockMovement = require('../models/StockMovement');
+const Supplier = require('../models/Supplier');
 const { attachAggregatedStock, activeStockFilter } = require('../utils/materialStock');
 const { sanitizeObjectIds } = require('../utils/objectIds');
 const { hardDeleteMaterial } = require('../utils/hardDeleteMaterial');
@@ -24,29 +24,15 @@ const OPTIONAL_MATERIAL_OBJECT_ID_KEYS = ['warehouseId'];
 /** Catalog stock is a rolled-up cache of WarehouseStock — never accept client writes. */
 const STOCK_CACHE_KEYS = ['currentStock', 'totalReceived', 'totalIssued'];
 
-/** Admin / accountant, or omborchi when tenant flag is on. */
-function canEditMaterialPrice(req) {
-  return canSetUnitCostFromReq(req);
-}
-
-/**
- * Strip price fields by mode:
- * - create: omborchi + admin may set initial currentCost
- * - update: admin/accountant, or omborchi if allowStorekeeperPriceEdit
- */
-function applyMaterialPricePolicy(req, body, { mode = 'update' } = {}) {
+/** Prices are set only on Таъминотчилар — always strip from Materials create/update. */
+function applyMaterialPricePolicy(_req, body) {
   const next = { ...body };
   for (const key of STOCK_CACHE_KEYS) delete next[key];
-  const allowPrice = mode === 'create'
-    ? canSetInitialMaterialPrice(req.user)
-    : canEditMaterialPrice(req);
-  if (!allowPrice) {
-    delete next.currentCost;
-    delete next.lastPurchasePrice;
-    delete next.currentCostUSD;
-    delete next.lastPurchasePriceUSD;
-    delete next.priceHistory;
-  }
+  delete next.currentCost;
+  delete next.lastPurchasePrice;
+  delete next.currentCostUSD;
+  delete next.lastPurchasePriceUSD;
+  delete next.priceHistory;
   return next;
 }
 
@@ -110,7 +96,7 @@ router.post('/', checkPermission('materials', 'create'), async (req, res, next) 
     if (!manufacturer?.trim()) return error(res, 'manufacturer is required', 400);
     if (!brand?.trim()) return error(res, 'brand is required', 400);
 
-    const payload = applyMaterialPricePolicy(req, req.body, { mode: 'create' });
+    const payload = applyMaterialPricePolicy(req, req.body);
     sanitizeObjectIds(payload, OPTIONAL_MATERIAL_OBJECT_ID_KEYS);
     const material = new Material({
       ...payload,
@@ -118,26 +104,12 @@ router.post('/', checkPermission('materials', 'create'), async (req, res, next) 
       brand: brand.trim(),
       tenantId: req.tenantId,
       createdBy: req.user._id,
+      currentCost: 0,
+      lastPurchasePrice: 0,
+      currentCostUSD: 0,
+      lastPurchasePriceUSD: 0,
+      priceHistory: [],
     });
-    if (!canSetInitialMaterialPrice(req.user)) {
-      material.currentCost = 0;
-      material.lastPurchasePrice = 0;
-      material.currentCostUSD = 0;
-      material.lastPurchasePriceUSD = 0;
-    } else {
-      const initialUZS = Number(material.currentCost) || Number(material.lastPurchasePrice) || 0;
-      const initialUSD = Number(material.currentCostUSD) || Number(material.lastPurchasePriceUSD) || 0;
-      material.currentCost = initialUZS;
-      material.lastPurchasePrice = initialUZS;
-      material.currentCostUSD = initialUSD;
-      material.lastPurchasePriceUSD = initialUSD;
-      const history = [];
-      if (initialUZS > 0) history.push({ price: initialUZS, date: new Date(), currency: 'UZS' });
-      if (initialUSD > 0) history.push({ price: initialUSD, date: new Date(), currency: 'USD' });
-      if (history.length && (!Array.isArray(material.priceHistory) || material.priceHistory.length === 0)) {
-        material.priceHistory = history;
-      }
-    }
     material.currentStock = 0;
     if (!material.barcode) material.barcode = barcodeForId(material._id);
     await saveWithUniqueBarcode(material);
@@ -201,7 +173,7 @@ router.get('/lookup', checkPermission('materials', 'view'), async (req, res, nex
 
 /**
  * GET /materials/:id/price-history
- * Catalog price-change timeline + remaining FIFO lots (how much left at each price).
+ * Receipt timeline (supplier + date + price) + catalog changes + FIFO lots.
  */
 router.get('/:id/price-history', checkPermission('materials', 'view'), async (req, res, next) => {
   try {
@@ -215,15 +187,27 @@ router.get('/:id/price-history', checkPermission('materials', 'view'), async (re
     }).lean();
     if (!material) return notFound(res, 'Material not found');
 
-    const layers = await StockLayer.find({
-      tenantId: req.tenantId,
-      materialId: material._id,
-      remainingQty: { $gt: 0 },
-    })
-      .populate('warehouseId', 'name')
-      .populate('supplierId', 'name')
-      .sort({ receiptDate: 1, _id: 1 })
-      .lean();
+    const [layers, receiptMovements] = await Promise.all([
+      StockLayer.find({
+        tenantId: req.tenantId,
+        materialId: material._id,
+        remainingQty: { $gt: 0 },
+      })
+        .populate('warehouseId', 'name')
+        .populate('supplierId', 'name')
+        .sort({ receiptDate: 1, _id: 1 })
+        .lean(),
+      StockMovement.find({
+        tenantId: req.tenantId,
+        materialId: material._id,
+        type: 'receipt',
+      })
+        .populate('supplierId', 'name')
+        .populate('warehouseId', 'name')
+        .sort({ createdAt: -1 })
+        .limit(200)
+        .lean(),
+    ]);
 
     const lots = layers.map((l) => ({
       _id: l._id,
@@ -240,7 +224,6 @@ router.get('/:id/price-history', checkPermission('materials', 'view'), async (re
       value: (Number(l.remainingQty) || 0) * (Number(l.unitCost) || 0),
     }));
 
-    // Collapse remaining lots by unit price + currency.
     const byPriceMap = new Map();
     for (const lot of lots) {
       const key = `${lot.currency}:${lot.unitCost}`;
@@ -265,12 +248,23 @@ router.get('/:id/price-history', checkPermission('materials', 'view'), async (re
       return a.unitCost - b.unitCost;
     });
 
+    const supplierIds = [
+      ...new Set(
+        (material.priceHistory || [])
+          .map((h) => (h?.supplierId ? String(h.supplierId) : null))
+          .filter(Boolean),
+      ),
+    ];
+    const suppliers = supplierIds.length
+      ? await Supplier.find({ _id: { $in: supplierIds }, tenantId: req.tenantId }).select('name').lean()
+      : [];
+    const supplierNameById = new Map(suppliers.map((s) => [String(s._id), s.name]));
+
     const priceChanges = (material.priceHistory || [])
       .filter((h) => h && h.date != null && Number(h.price) >= 0)
       .map((h, i, arr) => {
         const price = Number(h.price) || 0;
         const currency = h.currency === 'USD' ? 'USD' : 'UZS';
-        // Previous price in same currency only.
         let prev = null;
         for (let j = i - 1; j >= 0; j -= 1) {
           const pc = arr[j].currency === 'USD' ? 'USD' : 'UZS';
@@ -279,17 +273,58 @@ router.get('/:id/price-history', checkPermission('materials', 'view'), async (re
             break;
           }
         }
+        const sid = h.supplierId ? String(h.supplierId) : null;
         return {
           price,
           currency,
           date: h.date,
           previousPrice: prev,
           delta: prev == null ? null : price - prev,
-          supplierId: h.supplierId || null,
+          supplierId: sid,
+          supplierName: sid ? (supplierNameById.get(sid) || null) : null,
           source: 'catalog',
         };
       })
       .sort((a, b) => new Date(b.date) - new Date(a.date));
+
+    const receipts = receiptMovements.map((m) => ({
+      _id: m._id,
+      date: m.createdAt,
+      supplierId: m.supplierId?._id || m.supplierId || null,
+      supplierName: m.supplierName || m.supplierId?.name || null,
+      unitCost: Number(m.unitCost) || 0,
+      totalCost: Number(m.totalCost) || 0,
+      currency: m.currency === 'USD' ? 'USD' : 'UZS',
+      quantity: Number(m.quantity) || 0,
+      warehouse: m.warehouseId?.name || null,
+      warehouseId: m.warehouseId?._id || m.warehouseId || null,
+      source: 'receipt',
+    }));
+
+    const timeline = [
+      ...receipts.map((r) => ({
+        kind: 'receipt',
+        date: r.date,
+        supplierName: r.supplierName,
+        unitCost: r.unitCost,
+        currency: r.currency,
+        quantity: r.quantity,
+        warehouse: r.warehouse,
+        totalCost: r.totalCost,
+      })),
+      ...priceChanges.map((c) => ({
+        kind: 'price_change',
+        date: c.date,
+        supplierName: c.supplierName,
+        unitCost: c.price,
+        currency: c.currency,
+        previousPrice: c.previousPrice,
+        delta: c.delta,
+        quantity: null,
+        warehouse: null,
+        totalCost: null,
+      })),
+    ].sort((a, b) => new Date(b.date) - new Date(a.date));
 
     const remainingQty = lots.reduce((s, l) => s + l.remainingQty, 0);
     const inventoryValueUZS = lots
@@ -313,6 +348,8 @@ router.get('/:id/price-history', checkPermission('materials', 'view'), async (re
         lastPurchasePriceUSD: material.lastPurchasePriceUSD || 0,
       },
       priceChanges,
+      receipts,
+      timeline,
       remainingByPrice,
       lots,
       summary: {
@@ -357,7 +394,7 @@ router.put('/:id', checkPermission('materials', 'edit'), async (req, res, next) 
     if (!nextManufacturer?.trim()) return error(res, 'manufacturer is required', 400);
     if (!nextBrand?.trim()) return error(res, 'brand is required', 400);
 
-    const payload = applyMaterialPricePolicy(req, req.body, { mode: 'update' });
+    const payload = applyMaterialPricePolicy(req, req.body);
     sanitizeObjectIds(payload, OPTIONAL_MATERIAL_OBJECT_ID_KEYS);
     const previous = existing.toObject();
 
@@ -365,72 +402,9 @@ router.put('/:id', checkPermission('materials', 'edit'), async (req, res, next) 
     if (req.body.manufacturer != null) setPayload.manufacturer = req.body.manufacturer.trim();
     if (req.body.brand != null) setPayload.brand = req.body.brand.trim();
 
-    const prevCatalog = Number(existing.lastPurchasePrice) || Number(existing.currentCost) || 0;
-    const prevCatalogUSD = Number(existing.lastPurchasePriceUSD) || Number(existing.currentCostUSD) || 0;
-    let priceChanged = false;
-    let usdPriceChanged = false;
-    let newCatalogPrice = prevCatalog;
-    let newCatalogPriceUSD = prevCatalogUSD;
-
-    if (canEditMaterialPrice(req)) {
-      if (setPayload.currentCost !== undefined) {
-        const nextCost = Number(setPayload.currentCost) || 0;
-        if (Number(existing.currentCost) !== nextCost) {
-          priceChanged = true;
-          newCatalogPrice = nextCost;
-          if (setPayload.lastPurchasePrice === undefined) {
-            setPayload.lastPurchasePrice = nextCost;
-          }
-        }
-      }
-      if (setPayload.lastPurchasePrice !== undefined) {
-        const nextLast = Number(setPayload.lastPurchasePrice) || 0;
-        if (Number(existing.lastPurchasePrice) !== nextLast) {
-          priceChanged = true;
-          newCatalogPrice = nextLast;
-        }
-      }
-      if (setPayload.currentCostUSD !== undefined) {
-        const nextCost = Number(setPayload.currentCostUSD) || 0;
-        if (Number(existing.currentCostUSD || 0) !== nextCost) {
-          usdPriceChanged = true;
-          newCatalogPriceUSD = nextCost;
-          if (setPayload.lastPurchasePriceUSD === undefined) {
-            setPayload.lastPurchasePriceUSD = nextCost;
-          }
-        }
-      }
-      if (setPayload.lastPurchasePriceUSD !== undefined) {
-        const nextLast = Number(setPayload.lastPurchasePriceUSD) || 0;
-        if (Number(existing.lastPurchasePriceUSD || 0) !== nextLast) {
-          usdPriceChanged = true;
-          newCatalogPriceUSD = nextLast;
-        }
-      }
-    }
-
-    const historyEntries = [];
-    if (priceChanged) {
-      historyEntries.push({ price: newCatalogPrice, date: new Date(), currency: 'UZS' });
-    }
-    if (usdPriceChanged) {
-      historyEntries.push({ price: newCatalogPriceUSD, date: new Date(), currency: 'USD' });
-    }
-
-    const update = historyEntries.length
-      ? {
-        $set: setPayload,
-        $push: {
-          priceHistory: historyEntries.length === 1
-            ? historyEntries[0]
-            : { $each: historyEntries },
-        },
-      }
-      : setPayload;
-
     const material = await Material.findOneAndUpdate(
       { _id: req.params.id, tenantId: req.tenantId },
-      update,
+      { $set: setPayload },
       { new: true },
     );
     if (!material) return notFound(res);
@@ -443,25 +417,6 @@ router.put('/:id', checkPermission('materials', 'edit'), async (req, res, next) 
       previous,
       next: material.toObject(),
     });
-
-    if (priceChanged) {
-      await createMaterialPriceChangeNotifications({
-        tenantId: req.tenantId,
-        actor: req.user,
-        material,
-        previousPrice: prevCatalog,
-        newPrice: newCatalogPrice,
-      });
-    }
-    if (usdPriceChanged) {
-      await createMaterialPriceChangeNotifications({
-        tenantId: req.tenantId,
-        actor: req.user,
-        material,
-        previousPrice: prevCatalogUSD,
-        newPrice: newCatalogPriceUSD,
-      });
-    }
 
     const withStock = await attachAggregatedStock(req.tenantId, material);
     return success(res, withStock);

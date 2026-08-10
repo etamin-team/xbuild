@@ -14,10 +14,10 @@ import { EmptyState } from '../../components/common/EmptyState';
 import { Spinner } from '../../components/common/Spinner';
 import { formatCurrency, formatNumber, formatDateTime } from '../../utils/format';
 import { useAuthStore } from '../../store/authStore';
-import { SumInput } from '../../components/common/SumInput';
 import { useLabelPrint } from '../../components/common/LabelPrint';
-import { canSetUnitCost, canSetInitialMaterialPrice, canViewProductPrices } from '../../utils/priceVisibility';
+import { canViewProductPrices } from '../../utils/priceVisibility';
 import { useConfirm } from '../../hooks/useConfirm';
+import { Link } from 'react-router-dom';
 
 function materialLabel(item) {
   return {
@@ -44,15 +44,6 @@ const schema = z.object({
     (v) => (v === '' || v === undefined || (typeof v === 'number' && Number.isNaN(v)) ? undefined : Number(v)),
     z.number().min(0).optional()
   ),
-  currentCost: z.preprocess(
-    (v) => (v === '' || v === undefined || (typeof v === 'number' && Number.isNaN(v)) ? undefined : Number(v)),
-    z.number().min(0).optional()
-  ),
-  currentCostUSD: z.preprocess(
-    (v) => (v === '' || v === undefined || (typeof v === 'number' && Number.isNaN(v)) ? undefined : Number(v)),
-    z.number().min(0).optional()
-  ),
-  priceCurrency: z.enum(['UZS', 'USD']).default('UZS'),
 });
 
 const defaultValues = {
@@ -64,9 +55,6 @@ const defaultValues = {
   manufacturer: '',
   brand: '',
   minStock: '',
-  currentCost: '',
-  currentCostUSD: '',
-  priceCurrency: 'UZS',
 };
 
 // Only flag when a positive min threshold is set — otherwise every empty catalog
@@ -101,6 +89,7 @@ function MaterialPriceHistoryModal({ material, isOpen, onClose }) {
   const summary = data?.summary || {};
   const remainingByPrice = data?.remainingByPrice || [];
   const lots = data?.lots || [];
+  const receipts = data?.receipts || [];
   const priceChanges = data?.priceChanges || [];
 
   return (
@@ -124,11 +113,11 @@ function MaterialPriceHistoryModal({ material, isOpen, onClose }) {
         <div className="space-y-5">
           <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
             <div className="rounded-xl bg-slate-50 border border-slate-100 px-3 py-2">
-              <p className="text-[11px] text-slate-500">Каталог (UZS)</p>
+              <p className="text-[11px] text-slate-500">Кўрсатилган (UZS)</p>
               <p className="text-sm font-semibold text-slate-900">{formatCurrency(summary.catalogPrice)}</p>
             </div>
             <div className="rounded-xl bg-slate-50 border border-slate-100 px-3 py-2">
-              <p className="text-[11px] text-slate-500">Каталог (USD)</p>
+              <p className="text-[11px] text-slate-500">Кўрсатилган (USD)</p>
               <p className="text-sm font-semibold text-slate-900">{formatCurrency(summary.catalogPriceUSD || 0, 'USD')}</p>
             </div>
             <div className="rounded-xl bg-slate-50 border border-slate-100 px-3 py-2">
@@ -152,6 +141,53 @@ function MaterialPriceHistoryModal({ material, isOpen, onClose }) {
               </p>
             </div>
           </div>
+
+          <p className="text-xs text-slate-500">
+            Нархни фақат{' '}
+            <Link to="/suppliers" className="text-blue-600 underline underline-offset-2" onClick={onClose}>
+              Таъминотчилар
+            </Link>
+            {' '}саҳифасида ўзгартириш мумкин.
+          </p>
+
+          <section>
+            <h3 className="text-sm font-semibold text-slate-900 mb-2">Таъминотчидан киримлар</h3>
+            {receipts.length === 0 ? (
+              <p className="text-xs text-slate-500">Ҳали кирим қайд этилмаган.</p>
+            ) : (
+              <div className="overflow-x-auto rounded-xl border border-slate-200 max-h-56 overflow-y-auto">
+                <table className="w-full text-sm">
+                  <thead className="sticky top-0 bg-slate-50">
+                    <tr className="text-left text-[11px] uppercase tracking-wide text-slate-500">
+                      <th className="px-3 py-2">Сана</th>
+                      <th className="px-3 py-2">Таъминотчи</th>
+                      <th className="px-3 py-2">Нарх</th>
+                      <th className="px-3 py-2">Миқдор</th>
+                      <th className="px-3 py-2">Омбор</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {receipts.map((row) => (
+                      <tr key={row._id} className="border-t border-slate-100">
+                        <td className="px-3 py-2 text-xs text-slate-600 whitespace-nowrap">
+                          {row.date ? formatDateTime(row.date) : '—'}
+                        </td>
+                        <td className="px-3 py-2 text-xs text-slate-800">{row.supplierName || '—'}</td>
+                        <td className="px-3 py-2 font-medium">
+                          {formatCurrency(row.unitCost, row.currency || 'UZS')}
+                          <span className="ml-1 text-[10px] text-slate-400">{row.currency || 'UZS'}</span>
+                        </td>
+                        <td className="px-3 py-2">
+                          {formatNumber(row.quantity)}{unit ? ` ${unit}` : ''}
+                        </td>
+                        <td className="px-3 py-2 text-xs text-slate-500">{row.warehouse || '—'}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </section>
 
           <section>
             <h3 className="text-sm font-semibold text-slate-900 mb-2">Қолдиқ қайси нархда (FIFO)</h3>
@@ -198,7 +234,7 @@ function MaterialPriceHistoryModal({ material, isOpen, onClose }) {
                       <th className="px-3 py-2">Валюта</th>
                       <th className="px-3 py-2">Нарх</th>
                       <th className="px-3 py-2">Қолдиқ</th>
-                      <th className="px-3 py-2">Омбор</th>
+                      <th className="px-3 py-2">Омбор / таъминотчи</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -228,7 +264,7 @@ function MaterialPriceHistoryModal({ material, isOpen, onClose }) {
           )}
 
           <section>
-            <h3 className="text-sm font-semibold text-slate-900 mb-2">Каталог нарх ўзгаришлари</h3>
+            <h3 className="text-sm font-semibold text-slate-900 mb-2">Нарх ўзгаришлари</h3>
             {priceChanges.length === 0 ? (
               <p className="text-xs text-slate-500">Ҳали нарх ўзгариши қайд этилмаган.</p>
             ) : (
@@ -245,6 +281,7 @@ function MaterialPriceHistoryModal({ material, isOpen, onClose }) {
                       </p>
                       <p className="text-[11px] text-slate-500">
                         {h.date ? formatDateTime(h.date) : '—'}
+                        {h.supplierName ? ` · ${h.supplierName}` : ''}
                         {h.previousPrice != null && (
                           <> · олдинги: {formatCurrency(h.previousPrice, h.currency || 'UZS')}</>
                         )}
@@ -269,15 +306,10 @@ function MaterialPriceHistoryModal({ material, isOpen, onClose }) {
 export default function Materials() {
   const qc = useQueryClient();
   const confirm = useConfirm();
-  const { hasRole, tenant } = useAuthStore();
+  const { hasRole } = useAuthStore();
   const canManageMaterials = hasRole('admin', 'super_admin', 'storekeeper');
   /** Hard delete (cascade) — admin only. */
   const canDeleteMaterials = hasRole('admin', 'super_admin');
-  const allowStorekeeperPriceEdit = Boolean(tenant?.settings?.allowStorekeeperPriceEdit);
-  /** Change Нарх on existing material — admin/accountant, or omborchi when admin enabled toggle. */
-  const canEditPrice = canSetUnitCost(hasRole, allowStorekeeperPriceEdit);
-  /** Set Бошланғич нарх when creating — includes omborchi. */
-  const canSetCreatePrice = canSetInitialMaterialPrice(hasRole);
   const canSeePrice = canViewProductPrices(hasRole);
   const [showModal, setShowModal] = useState(false);
   const [search, setSearch] = useState('');
@@ -286,7 +318,6 @@ export default function Materials() {
   const [selected, setSelected] = useState(() => new Set());
   const [lowOnly, setLowOnly] = useState(false);
   const isEditing = Boolean(editingMaterial?._id);
-  const canWritePriceNow = isEditing ? canEditPrice : canSetCreatePrice;
   /** null = default API order; 'desc' = қолдиқ катта → кичик; 'asc' = кичик → катта */
   const [stockSort, setStockSort] = useState(null);
   const { printLabels, labelPrinterNode } = useLabelPrint();
@@ -306,8 +337,6 @@ export default function Materials() {
     register,
     handleSubmit,
     reset,
-    watch,
-    setValue,
     formState: { errors, isSubmitting },
   } = useForm({
     resolver: zodResolver(schema),
@@ -329,11 +358,6 @@ export default function Materials() {
       manufacturer: editingMaterial.manufacturer || '',
       brand: editingMaterial.brand || '',
       minStock: editingMaterial.minStock ?? '',
-      currentCost: editingMaterial.currentCost ?? '',
-      currentCostUSD: editingMaterial.currentCostUSD ?? '',
-      priceCurrency: Number(editingMaterial.currentCostUSD) > 0 && !(Number(editingMaterial.currentCost) > 0)
-        ? 'USD'
-        : 'UZS',
     });
   }, [editingMaterial, reset]);
 
@@ -389,50 +413,18 @@ export default function Materials() {
     deleteMut.mutate(item._id);
   };
 
-  const priceCurrency = watch('priceCurrency') || 'UZS';
-  const activePriceField = priceCurrency === 'USD' ? 'currentCostUSD' : 'currentCost';
-
   const onSubmit = handleSubmit(async (formData) => {
-    const { priceCurrency: _cur, ...rest } = formData;
-    const payload = { ...rest };
-    if (!canWritePriceNow) {
-      delete payload.currentCost;
-      delete payload.currentCostUSD;
-    } else {
-      // Keep the other currency's existing value on edit when only one side is being edited.
-      if (payload.currentCost === undefined && editingMaterial) {
-        payload.currentCost = Number(editingMaterial.currentCost) || 0;
-      }
-      if (payload.currentCostUSD === undefined && editingMaterial) {
-        payload.currentCostUSD = Number(editingMaterial.currentCostUSD) || 0;
-      }
-      if (payload.currentCost !== undefined) {
-        payload.lastPurchasePrice = Number(payload.currentCost) || 0;
-      }
-      if (payload.currentCostUSD !== undefined) {
-        payload.lastPurchasePriceUSD = Number(payload.currentCostUSD) || 0;
-      }
-    }
-
-    const oldUZS = Number(editingMaterial?.currentCost) || Number(editingMaterial?.lastPurchasePrice) || 0;
-    const newUZS = payload.currentCost !== undefined ? Number(payload.currentCost) || 0 : oldUZS;
-    const oldUSD = Number(editingMaterial?.currentCostUSD) || Number(editingMaterial?.lastPurchasePriceUSD) || 0;
-    const newUSD = payload.currentCostUSD !== undefined ? Number(payload.currentCostUSD) || 0 : oldUSD;
-    const uzsChanged = canEditPrice && editingMaterial && oldUZS !== newUZS;
-    const usdChanged = canEditPrice && editingMaterial && oldUSD !== newUSD;
-
-    let successMsg = editingMaterial ? 'Материал муваффақиятли янгиланди' : 'Материал муваффақиятли қўшилди';
-    if (uzsChanged && usdChanged) {
-      successMsg = `Нарх ўзгарди: ${formatCurrency(oldUZS)} → ${formatCurrency(newUZS)}; ${formatCurrency(oldUSD, 'USD')} → ${formatCurrency(newUSD, 'USD')}`;
-    } else if (uzsChanged) {
-      successMsg = `Нарх ўзгарди: ${formatCurrency(oldUZS)} → ${formatCurrency(newUZS)}`;
-    } else if (usdChanged) {
-      successMsg = `Нарх ўзгарди: ${formatCurrency(oldUSD, 'USD')} → ${formatCurrency(newUSD, 'USD')}`;
-    }
+    const payload = { ...formData };
+    delete payload.currentCost;
+    delete payload.currentCostUSD;
+    delete payload.lastPurchasePrice;
+    delete payload.lastPurchasePriceUSD;
+    delete payload.priceHistory;
+    delete payload.priceCurrency;
 
     await toast.promise(saveMut.mutateAsync(payload), {
       loading: editingMaterial ? 'Материал янгиланмоқда...' : 'Материал сақланмоқда...',
-      success: successMsg,
+      success: editingMaterial ? 'Материал муваффақиятли янгиланди' : 'Материал муваффақиятли қўшилди',
       error: (e) => e?.message || 'Материални сақлашда хато юз берди',
     });
 
@@ -444,6 +436,7 @@ export default function Materials() {
     setEditingMaterial(null);
     reset(defaultValues);
   });
+
 
   const closeModal = () => {
     setShowModal(false);
@@ -606,38 +599,45 @@ export default function Materials() {
                     <td className="text-slate-400 text-xs">{formatNumber(item.minStock)}</td>
                     {canSeePrice && (
                       <td className="text-xs">
-                        <div className="space-y-0.5">
-                          <div>
-                            <span className="text-[10px] font-semibold text-slate-400 mr-1">UZS</span>
-                            <span className="font-medium text-slate-900">{formatCurrency(catalogUZS)}</span>
+                        <button
+                          type="button"
+                          title="Нарх тарихини очиш"
+                          onClick={() => setHistoryMaterial(item)}
+                          className="text-left w-full rounded-lg px-1 py-0.5 -mx-1 hover:bg-violet-50 transition-colors group"
+                        >
+                          <div className="space-y-0.5">
+                            <div>
+                              <span className="text-[10px] font-semibold text-slate-400 mr-1">UZS</span>
+                              <span className="font-medium text-slate-900 group-hover:text-violet-700 group-hover:underline underline-offset-2">{formatCurrency(catalogUZS)}</span>
+                            </div>
+                            <div>
+                              <span className="text-[10px] font-semibold text-slate-400 mr-1">USD</span>
+                              <span className="font-medium text-slate-900 group-hover:text-violet-700 group-hover:underline underline-offset-2">{formatCurrency(catalogUSD, 'USD')}</span>
+                            </div>
                           </div>
-                          <div>
-                            <span className="text-[10px] font-semibold text-slate-400 mr-1">USD</span>
-                            <span className="font-medium text-slate-900">{formatCurrency(catalogUSD, 'USD')}</span>
-                          </div>
-                        </div>
-                        {priceChangeUZS && (
-                          <div className="text-[10px] text-amber-700 font-semibold mt-0.5">
-                            UZS: {formatCurrency(priceChangeUZS.from)} → {formatCurrency(priceChangeUZS.to)}
-                          </div>
-                        )}
-                        {priceChangeUSD && (
-                          <div className="text-[10px] text-amber-700 font-semibold mt-0.5">
-                            USD: {formatCurrency(priceChangeUSD.from, 'USD')} → {formatCurrency(priceChangeUSD.to, 'USD')}
-                          </div>
-                        )}
-                        {!priceChangeUZS && item.inventoryAvgCost > 0
-                          && Math.abs(Number(item.inventoryAvgCost) - catalogUZS) > 0.0001 && (
-                          <div className="text-[10px] text-slate-400 mt-0.5" title="Қолдиқдаги UZS кирим нархларининг ўртачаси (FIFO)">
-                            UZS ўртача: {formatCurrency(item.inventoryAvgCost)}
-                          </div>
-                        )}
-                        {!priceChangeUSD && item.inventoryAvgCostUSD > 0
-                          && Math.abs(Number(item.inventoryAvgCostUSD) - catalogUSD) > 0.0001 && (
-                          <div className="text-[10px] text-slate-400 mt-0.5" title="Қолдиқдаги USD кирим нархларининг ўртачаси (FIFO)">
-                            USD ўртача: {formatCurrency(item.inventoryAvgCostUSD, 'USD')}
-                          </div>
-                        )}
+                          {priceChangeUZS && (
+                            <div className="text-[10px] text-amber-700 font-semibold mt-0.5">
+                              UZS: {formatCurrency(priceChangeUZS.from)} → {formatCurrency(priceChangeUZS.to)}
+                            </div>
+                          )}
+                          {priceChangeUSD && (
+                            <div className="text-[10px] text-amber-700 font-semibold mt-0.5">
+                              USD: {formatCurrency(priceChangeUSD.from, 'USD')} → {formatCurrency(priceChangeUSD.to, 'USD')}
+                            </div>
+                          )}
+                          {!priceChangeUZS && item.inventoryAvgCost > 0
+                            && Math.abs(Number(item.inventoryAvgCost) - catalogUZS) > 0.0001 && (
+                            <div className="text-[10px] text-slate-400 mt-0.5" title="Қолдиқдаги UZS кирим нархларининг ўртачаси (FIFO)">
+                              UZS ўртача: {formatCurrency(item.inventoryAvgCost)}
+                            </div>
+                          )}
+                          {!priceChangeUSD && item.inventoryAvgCostUSD > 0
+                            && Math.abs(Number(item.inventoryAvgCostUSD) - catalogUSD) > 0.0001 && (
+                            <div className="text-[10px] text-slate-400 mt-0.5" title="Қолдиқдаги USD кирим нархларининг ўртачаси (FIFO)">
+                              USD ўртача: {formatCurrency(item.inventoryAvgCostUSD, 'USD')}
+                            </div>
+                          )}
+                        </button>
                       </td>
                     )}
                     {canSeePrice && (
@@ -757,77 +757,17 @@ export default function Materials() {
             <label className="label">Мин. захира</label>
             <input {...register('minStock')} type="number" min="0" placeholder="100" className="input" />
           </div>
-          <div>
-            <label className="label">Валюта</label>
-            <div className="flex gap-2">
-              {['UZS', 'USD'].map((cur) => (
-                <button
-                  key={cur}
-                  type="button"
-                  onClick={() => setValue('priceCurrency', cur)}
-                  disabled={!canSeePrice}
-                  className={`flex-1 px-3 py-2 rounded-lg text-sm font-semibold border transition-colors disabled:opacity-50 ${
-                    priceCurrency === cur
-                      ? 'bg-blue-600 text-white border-blue-600'
-                      : 'bg-white text-slate-700 border-slate-200 hover:border-slate-300'
-                  }`}
-                >
-                  {cur === 'UZS' ? 'сўм (UZS)' : 'доллар (USD)'}
-                </button>
-              ))}
-            </div>
-          </div>
-          <div className="col-span-2">
-            <label className="label">
-              {isEditing ? 'Нарх' : 'Бошланғич нарх'}
-              {' '}({priceCurrency === 'USD' ? 'USD' : 'сўм'})
-              {canWritePriceNow && !isEditing ? ' *' : ''}
-            </label>
-            {canSeePrice ? (
-              canWritePriceNow ? (
-                <>
-                  <SumInput
-                    value={watch(activePriceField) ?? ''}
-                    onChange={(raw) => setValue(activePriceField, raw === '' ? undefined : raw, { shouldValidate: true })}
-                    placeholder={priceCurrency === 'USD' ? '100' : '65 000'}
-                    className="input"
-                  />
-                  <p className="mt-1 text-[11px] text-slate-500">
-                    UZS ва USD алоҳида сақланади — конвертация йўқ.
-                    {!isEditing ? ' Кейинчалик ўзгартириш админ рухсатига боғлиқ.' : ''}
-                  </p>
-                  {isEditing && (
-                    <p className="mt-1 text-[11px] text-slate-400">
-                      Ҳозирги: {formatCurrency(Number(editingMaterial?.currentCost) || 0)}
-                      {' · '}
-                      {formatCurrency(Number(editingMaterial?.currentCostUSD) || 0, 'USD')}
-                    </p>
-                  )}
-                </>
-              ) : (
-                <>
-                  <input
-                    className="input bg-slate-50"
-                    readOnly
-                    value={
-                      priceCurrency === 'USD'
-                        ? (editingMaterial?.currentCostUSD != null
-                          ? formatCurrency(editingMaterial.currentCostUSD, 'USD')
-                          : '—')
-                        : (editingMaterial?.currentCost != null
-                          ? formatCurrency(editingMaterial.currentCost)
-                          : (watch('currentCost') || '—'))
-                    }
-                  />
-                  {isEditing && !canEditPrice && (
-                    <p className="mt-1 text-[11px] text-amber-700">
-                      Нархни ўзгартириш учун рухсат йўқ. Админ Созламаларда омборчига рухсат бериши мумкин.
-                    </p>
-                  )}
-                </>
-              )
-            ) : (
-              <input className="input bg-slate-50" readOnly value="—" />
+          <div className="col-span-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-600">
+            Нарх фақат{' '}
+            <Link to="/suppliers" className="text-blue-600 underline underline-offset-2">Таъминотчилар</Link>
+            {' '}саҳифасида қўйилади (ҳар бир таъминотчи учун алоҳида).
+            {isEditing && canSeePrice && (
+              <span className="block mt-1 text-slate-500">
+                Ҳозирги кўрсаткич:{' '}
+                {formatCurrency(Number(editingMaterial?.currentCost) || 0)}
+                {' · '}
+                {formatCurrency(Number(editingMaterial?.currentCostUSD) || 0, 'USD')}
+              </span>
             )}
           </div>
         </div>

@@ -7,7 +7,7 @@ const Material = require('../models/Material');
 const StockMovement = require('../models/StockMovement');
 const { success, created, paginated, notFound, error } = require('../utils/response');
 const { createMaterialPriceChangeNotifications } = require('../utils/materialNotifications');
-const { stripPricesForUser, canSetUnitCostFromReq } = require('../utils/priceVisibility');
+const { stripPricesForUser } = require('../utils/priceVisibility');
 
 router.use(authenticate);
 
@@ -15,8 +15,8 @@ router.use(authenticate);
 const SUPPLIER_MANAGE_ROLES = ['admin', 'super_admin', 'supplier_head'];
 /** Omborchi may assign which materials a supplier delivers. */
 const SUPPLIER_MATERIALS_ROLES = ['admin', 'super_admin', 'supplier_head', 'storekeeper'];
-/** Base pricing roles; omborchi allowed when tenant allowStorekeeperPriceEdit is on. */
-const SUPPLIER_PRICING_ROLES = ['admin', 'super_admin', 'supplier_head', 'accountant'];
+/** Prices only on Таъминотчилар — admin / supplier_head. */
+const SUPPLIER_PRICING_ROLES = ['admin', 'super_admin', 'supplier_head'];
 
 function requireRoles(roles, message) {
   return (req, res, next) => {
@@ -25,11 +25,10 @@ function requireRoles(roles, message) {
   };
 }
 
-/** Admin / supplier_head / accountant, or omborchi when admin enabled the toggle. */
+/** Admin / supplier_head only — no omborchi/accountant price writes. */
 function requireSupplierPricing(message) {
   return (req, res, next) => {
     if (SUPPLIER_PRICING_ROLES.includes(req.user.role)) return next();
-    if (canSetUnitCostFromReq(req)) return next();
     return res.status(403).json({ success: false, message });
   };
 }

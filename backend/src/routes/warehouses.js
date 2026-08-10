@@ -331,13 +331,37 @@ router.get('/:id/movements', checkPermission('warehouse', 'view'), async (req, r
     const warehouse = await ensureWarehouseAccess(req, req.params.id);
     if (!warehouse) return notFound(res);
 
-    const { page = 1, limit = 50, type, materialId } = req.query;
+    const { page = 1, limit = 100, type, types, materialId, dateFrom, dateTo } = req.query;
     const filter = {
       tenantId: req.tenantId,
       $or: [{ warehouseId: req.params.id }, { toWarehouseId: req.params.id }],
     };
-    if (type && MOVEMENT_TYPES.includes(type)) filter.type = type;
+    if (types) {
+      const list = String(types).split(',').map((t) => t.trim()).filter((t) => MOVEMENT_TYPES.includes(t));
+      if (list.length === 1) filter.type = list[0];
+      else if (list.length > 1) filter.type = { $in: list };
+    } else if (type && MOVEMENT_TYPES.includes(type)) {
+      filter.type = type;
+    }
     if (materialId) filter.materialId = materialId;
+    if (dateFrom || dateTo) {
+      filter.createdAt = {};
+      if (dateFrom) {
+        const from = new Date(dateFrom);
+        if (!Number.isNaN(from.getTime())) {
+          from.setHours(0, 0, 0, 0);
+          filter.createdAt.$gte = from;
+        }
+      }
+      if (dateTo) {
+        const to = new Date(dateTo);
+        if (!Number.isNaN(to.getTime())) {
+          to.setHours(23, 59, 59, 999);
+          filter.createdAt.$lte = to;
+        }
+      }
+      if (!Object.keys(filter.createdAt).length) delete filter.createdAt;
+    }
 
     const [data, total] = await Promise.all([
       StockMovement.find(filter)
@@ -347,6 +371,7 @@ router.get('/:id/movements', checkPermission('warehouse', 'view'), async (req, r
         .populate('toWarehouseId', 'name')
         .populate('projectId', 'name')
         .populate('stageId', 'name')
+        .populate('supplierId', 'name')
         .sort({ createdAt: -1 })
         .skip((page - 1) * limit)
         .limit(Number(limit)),
@@ -400,15 +425,12 @@ router.post('/:id/receipt', checkPermission('warehouse', 'edit'), async (req, re
       return error(res, 'Бу материал танланган етказиб берувчига бириктирилмаган', 400);
     }
 
-    // Prefer catalog row matching this currency; fall back to any unitPrice.
+    // Prefer supplier link price for this currency; admin may override via body unitCost.
     const catalogCurrency = costing.normalizeCurrency(catalogRow.currency || 'UZS');
     const catalogCost = catalogCurrency === currency
       ? normalizeNumber(catalogRow.unitPrice || 0)
       : 0;
 
-    // Omborchi never sets price — Нарх from Материаллар catalog (next-receipt price),
-    // not inventory weighted average. Old FIFO lots keep their own StockLayer prices.
-    // Only admin / super_admin / accountant may honor body unitCost.
     const honorBodyCost = canSetUnitCostFromReq(req);
     const costFromBody = honorBodyCost && unitCost !== '' && unitCost != null
       ? normalizeNumber(unitCost)
@@ -416,16 +438,19 @@ router.post('/:id/receipt', checkPermission('warehouse', 'edit'), async (req, re
     const materialCost = currency === 'USD'
       ? normalizeNumber(material.currentCostUSD || material.lastPurchasePriceUSD || 0)
       : normalizeNumber(material.currentCost || material.lastPurchasePrice || 0);
-    const cost = costFromBody != null && costFromBody > 0
-      ? costFromBody
-      : (materialCost > 0 ? materialCost : catalogCost);
+    // Order: supplier link → admin body override → legacy material catalog mirror.
+    const cost = catalogCost > 0
+      ? (costFromBody != null && costFromBody > 0 ? costFromBody : catalogCost)
+      : (costFromBody != null && costFromBody > 0
+        ? costFromBody
+        : materialCost);
     if (cost <= 0) {
       if (honorBodyCost) {
         return error(res, 'Нархни киритинг (0 дан катта бўлиши керак)', 400);
       }
       return error(
         res,
-        `Бу материал учун ${currency} нарх ҳали киритилмаган. Материалларда нарх қўйинг (админ)`,
+        'Таъминотчида бу материал учун нарх киритилмаган',
         400,
       );
     }

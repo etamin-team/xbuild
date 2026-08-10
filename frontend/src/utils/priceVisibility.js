@@ -1,11 +1,14 @@
 /** Roles that must not see material / stock unit prices (prorab, usta). */
 export const PRODUCT_PRICE_HIDDEN_ROLES = ['foreman', 'usta'];
 
-/** Roles that may change catalog Нарх on existing materials. */
+/** Roles that may override unitCost on warehouse кирим / adjust. */
 export const UNIT_COST_WRITE_ROLES = ['admin', 'super_admin', 'accountant'];
 
-/** Roles that may set Бошланғич нарх when creating a new material (includes omborchi). */
-export const INITIAL_MATERIAL_PRICE_ROLES = ['admin', 'super_admin', 'accountant', 'storekeeper'];
+/** Roles that may set prices on Таъминотчилар (supplier+material link). */
+export const SUPPLIER_PRICING_ROLES = ['admin', 'super_admin', 'supplier_head'];
+
+/** @deprecated Material create/edit no longer accepts catalog prices. */
+export const INITIAL_MATERIAL_PRICE_ROLES = [];
 
 export function canViewProductPrices(roleOrHasRole) {
   if (typeof roleOrHasRole === 'function') {
@@ -15,24 +18,24 @@ export function canViewProductPrices(roleOrHasRole) {
 }
 
 /**
- * Who may change catalog unit cost on existing materials / кирим override.
- * @param {string|function} roleOrHasRole
- * @param {boolean} [allowStorekeeperPriceEdit] - tenant setting from admin toggle
+ * Who may override unit cost on warehouse operations.
+ * Catalog Нарх is set only on Таъминотчилар.
  */
-export function canSetUnitCost(roleOrHasRole, allowStorekeeperPriceEdit = false) {
+export function canSetUnitCost(roleOrHasRole) {
   if (typeof roleOrHasRole === 'function') {
-    if (roleOrHasRole(...UNIT_COST_WRITE_ROLES)) return true;
-    if (allowStorekeeperPriceEdit && roleOrHasRole('storekeeper')) return true;
-    return false;
+    return roleOrHasRole(...UNIT_COST_WRITE_ROLES);
   }
-  if (roleOrHasRole && UNIT_COST_WRITE_ROLES.includes(roleOrHasRole)) return true;
-  if (allowStorekeeperPriceEdit && roleOrHasRole === 'storekeeper') return true;
+  return roleOrHasRole && UNIT_COST_WRITE_ROLES.includes(roleOrHasRole);
+}
+
+/** Always false — prices come from supplier links only. */
+export function canSetInitialMaterialPrice() {
   return false;
 }
 
-export function canSetInitialMaterialPrice(roleOrHasRole) {
+export function canSetSupplierPricing(roleOrHasRole) {
   if (typeof roleOrHasRole === 'function') {
-    return roleOrHasRole(...INITIAL_MATERIAL_PRICE_ROLES);
+    return roleOrHasRole(...SUPPLIER_PRICING_ROLES);
   }
-  return roleOrHasRole && INITIAL_MATERIAL_PRICE_ROLES.includes(roleOrHasRole);
+  return roleOrHasRole && SUPPLIER_PRICING_ROLES.includes(roleOrHasRole);
 }
