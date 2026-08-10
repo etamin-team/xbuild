@@ -11,7 +11,7 @@ const PRICE_HIDDEN_ROLES = new Set(['foreman', 'usta']);
 const UNIT_COST_WRITE_ROLES = new Set(['admin', 'super_admin', 'accountant']);
 
 /** Who may set supplier+material prices on Таъминотчилар. */
-const SUPPLIER_PRICING_ROLES = new Set(['admin', 'super_admin', 'supplier_head']);
+const SUPPLIER_PRICING_ROLES = new Set(['admin', 'super_admin', 'supplier_head', 'storekeeper', 'accountant']);
 
 const MATERIAL_PRICE_KEYS = [
   'currentCost',

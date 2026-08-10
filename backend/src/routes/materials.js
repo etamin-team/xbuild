@@ -33,6 +33,26 @@ function applyMaterialPricePolicy(_req, body) {
   delete next.currentCostUSD;
   delete next.lastPurchasePriceUSD;
   delete next.priceHistory;
+
+  if (Array.isArray(next.images)) {
+    next.images = next.images.filter((u) => typeof u === 'string' && u.trim()).map((u) => u.trim());
+  } else {
+    delete next.images;
+  }
+
+  if (Array.isArray(next.files)) {
+    next.files = next.files
+      .filter((f) => f && typeof f.url === 'string' && f.url.trim())
+      .map((f) => ({
+        url: String(f.url).trim(),
+        name: String(f.name || '').trim(),
+        mimeType: String(f.mimeType || '').trim(),
+        size: Number(f.size) || 0,
+      }));
+  } else {
+    delete next.files;
+  }
+
   return next;
 }
 

@@ -15,8 +15,8 @@ router.use(authenticate);
 const SUPPLIER_MANAGE_ROLES = ['admin', 'super_admin', 'supplier_head'];
 /** Omborchi may assign which materials a supplier delivers. */
 const SUPPLIER_MATERIALS_ROLES = ['admin', 'super_admin', 'supplier_head', 'storekeeper'];
-/** Prices only on Таъминотчилар — admin / supplier_head. */
-const SUPPLIER_PRICING_ROLES = ['admin', 'super_admin', 'supplier_head'];
+/** Prices on Таъминотчилар — admin, supplier_head, storekeeper, accountant. */
+const SUPPLIER_PRICING_ROLES = ['admin', 'super_admin', 'supplier_head', 'storekeeper', 'accountant'];
 
 function requireRoles(roles, message) {
   return (req, res, next) => {
@@ -163,8 +163,11 @@ router.get('/:id', checkPermission('materials', 'view'), async (req, res, next) 
 
 /**
  * PUT /api/v1/suppliers/:id/materials
- * Body: { materialIds: string[] }
- * Omborchi / admin / supplier_head — assign catalog materials (keeps existing prices).
+ * Body: {
+ *   materialIds: string[],
+ *   prices?: { [materialId]: { unitPrice, currency, minStock } }
+ * }
+ * Omborchi / admin / supplier_head — assign catalog materials (keeps existing prices unless prices map provided).
  */
 router.put(
   '/:id/materials',
@@ -176,6 +179,8 @@ router.put(
 
       const rawIds = Array.isArray(req.body.materialIds) ? req.body.materialIds : [];
       const uniqueIds = [...new Set(rawIds.map(String).filter(isObjectId))];
+      const pricesMap = req.body.prices && typeof req.body.prices === 'object' ? req.body.prices : {};
+      const canPrice = SUPPLIER_PRICING_ROLES.includes(req.user.role);
 
       if (uniqueIds.length) {
         const count = await Material.countDocuments({
@@ -191,16 +196,63 @@ router.put(
       const prevById = new Map(
         (supplier.materials || []).map((m) => [String(m.materialId), m]),
       );
+      const priceUpdates = [];
+
       supplier.materials = uniqueIds.map((id) => {
         const prev = prevById.get(String(id));
+        const incoming = canPrice ? pricesMap[id] || pricesMap[String(id)] : null;
+        let unitPrice = prev?.unitPrice ?? 0;
+        let currency = prev?.currency === 'USD' ? 'USD' : 'UZS';
+        let minStock = prev?.minStock ?? 0;
+
+        if (incoming && typeof incoming === 'object') {
+          const nextPrice = Number(incoming.unitPrice);
+          const nextMin = Number(incoming.minStock);
+          if (!Number.isNaN(nextPrice) && nextPrice >= 0) unitPrice = nextPrice;
+          if (incoming.currency === 'USD' || incoming.currency === 'UZS') currency = incoming.currency;
+          if (!Number.isNaN(nextMin) && nextMin >= 0) minStock = nextMin;
+
+          const prevPrice = Number(prev?.unitPrice) || 0;
+          const prevCur = prev?.currency === 'USD' ? 'USD' : 'UZS';
+          if (!prev || prevPrice !== unitPrice || prevCur !== currency || Number(prev?.minStock || 0) !== minStock) {
+            priceUpdates.push({ materialId: id, unitPrice, currency, minStock, previousPrice: prevPrice });
+          }
+        }
+
         return {
           materialId: id,
-          unitPrice: prev?.unitPrice ?? 0,
-          currency: prev?.currency === 'USD' ? 'USD' : 'UZS',
-          minStock: prev?.minStock ?? 0,
+          unitPrice,
+          currency,
+          minStock,
         };
       });
       await supplier.save();
+
+      // Mirror supplier prices onto Material catalog display + history.
+      for (const upd of priceUpdates) {
+        const update = {
+          $set: {
+            minStock: upd.minStock,
+            ...(upd.currency === 'USD'
+              ? { lastPurchasePriceUSD: upd.unitPrice, currentCostUSD: upd.unitPrice }
+              : { lastPurchasePrice: upd.unitPrice, currentCost: upd.unitPrice }),
+          },
+        };
+        if (upd.unitPrice !== upd.previousPrice) {
+          update.$push = {
+            priceHistory: {
+              price: upd.unitPrice,
+              date: new Date(),
+              currency: upd.currency,
+              supplierId: supplier._id,
+            },
+          };
+        }
+        await Material.findOneAndUpdate(
+          { _id: upd.materialId, tenantId: req.tenantId, isActive: true },
+          update,
+        );
+      }
 
       const detailed = await populateSupplierMaterials(supplier);
       return success(res, detailed, 'Материаллар бириктирилди');

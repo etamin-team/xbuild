@@ -1,10 +1,13 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import toast from 'react-hot-toast';
-import { Plus, Package, AlertTriangle, Pencil, QrCode, Printer, ArrowDownWideNarrow, ArrowUpNarrowWide, History, Trash2 } from 'lucide-react';
+import {
+  Plus, Package, AlertTriangle, Pencil, QrCode, Printer, ArrowDownWideNarrow,
+  ArrowUpNarrowWide, History, Trash2, Paperclip, X, FileText, Image as ImageIcon,
+} from 'lucide-react';
 import api from '../../api';
 import { PageWrapper } from '../../components/layout/PageWrapper';
 import { Button } from '../../components/common/Button';
@@ -18,6 +21,34 @@ import { useLabelPrint } from '../../components/common/LabelPrint';
 import { canViewProductPrices } from '../../utils/priceVisibility';
 import { useConfirm } from '../../hooks/useConfirm';
 import { Link } from 'react-router-dom';
+
+function isImageMime(mime, name = '') {
+  if (typeof mime === 'string' && mime.startsWith('image/')) return true;
+  return /\.(jpe?g|png|gif|webp)$/i.test(name || '');
+}
+
+function normalizeMaterialFiles(material) {
+  const fromFiles = Array.isArray(material?.files)
+    ? material.files
+      .filter((f) => f?.url)
+      .map((f) => ({
+        url: f.url,
+        name: f.name || 'file',
+        mimeType: f.mimeType || '',
+        size: Number(f.size) || 0,
+      }))
+    : [];
+  if (fromFiles.length) return fromFiles;
+  // Legacy: images[] only
+  return (Array.isArray(material?.images) ? material.images : [])
+    .filter(Boolean)
+    .map((url, i) => ({
+      url,
+      name: `image-${i + 1}`,
+      mimeType: 'image/*',
+      size: 0,
+    }));
+}
 
 function materialLabel(item) {
   return {
@@ -317,6 +348,9 @@ export default function Materials() {
   const [historyMaterial, setHistoryMaterial] = useState(null);
   const [selected, setSelected] = useState(() => new Set());
   const [lowOnly, setLowOnly] = useState(false);
+  const [materialFiles, setMaterialFiles] = useState([]);
+  const [uploadingFiles, setUploadingFiles] = useState(false);
+  const fileInputRef = useRef(null);
   const isEditing = Boolean(editingMaterial?._id);
   /** null = default API order; 'desc' = қолдиқ катта → кичик; 'asc' = кичик → катта */
   const [stockSort, setStockSort] = useState(null);
@@ -346,6 +380,7 @@ export default function Materials() {
   useEffect(() => {
     if (!editingMaterial) {
       reset(defaultValues);
+      setMaterialFiles([]);
       return;
     }
 
@@ -359,7 +394,44 @@ export default function Materials() {
       brand: editingMaterial.brand || '',
       minStock: editingMaterial.minStock ?? '',
     });
+    setMaterialFiles(normalizeMaterialFiles(editingMaterial));
   }, [editingMaterial, reset]);
+
+  const uploadMaterialFiles = async (fileList) => {
+    const files = Array.from(fileList || []);
+    if (!files.length) return;
+    setUploadingFiles(true);
+    try {
+      const uploaded = [];
+      for (const file of files) {
+        const fd = new FormData();
+        fd.append('file', file);
+        fd.append('folder', 'materials');
+        const res = await api.post('/storage/upload', fd, {
+          headers: { 'Content-Type': 'multipart/form-data' },
+        });
+        const data = res?.data || res;
+        if (!data?.url) throw new Error('Файл URL қайтмади');
+        uploaded.push({
+          url: data.url,
+          name: data.originalName || file.name,
+          mimeType: data.mimeType || file.type || '',
+          size: data.size || file.size || 0,
+        });
+      }
+      setMaterialFiles((prev) => [...prev, ...uploaded]);
+      toast.success(uploaded.length > 1 ? `${uploaded.length} та файл юкланди` : 'Файл юкланди');
+    } catch (e) {
+      toast.error(e?.message || 'Файл юклашда хато');
+    } finally {
+      setUploadingFiles(false);
+      if (fileInputRef.current) fileInputRef.current.value = '';
+    }
+  };
+
+  const removeMaterialFile = (idx) => {
+    setMaterialFiles((prev) => prev.filter((_, i) => i !== idx));
+  };
 
   const saveMut = useMutation({
     mutationFn: (payload) => {
@@ -422,6 +494,17 @@ export default function Materials() {
     delete payload.priceHistory;
     delete payload.priceCurrency;
 
+    const files = materialFiles.map((f) => ({
+      url: f.url,
+      name: f.name || '',
+      mimeType: f.mimeType || '',
+      size: Number(f.size) || 0,
+    }));
+    payload.files = files;
+    payload.images = files
+      .filter((f) => isImageMime(f.mimeType, f.name))
+      .map((f) => f.url);
+
     await toast.promise(saveMut.mutateAsync(payload), {
       loading: editingMaterial ? 'Материал янгиланмоқда...' : 'Материал сақланмоқда...',
       success: editingMaterial ? 'Материал муваффақиятли янгиланди' : 'Материал муваффақиятли қўшилди',
@@ -434,13 +517,14 @@ export default function Materials() {
     qc.invalidateQueries({ queryKey: ['notif-dropdown'] });
     setShowModal(false);
     setEditingMaterial(null);
+    setMaterialFiles([]);
     reset(defaultValues);
   });
-
 
   const closeModal = () => {
     setShowModal(false);
     setEditingMaterial(null);
+    setMaterialFiles([]);
     reset(defaultValues);
   };
 
@@ -479,7 +563,19 @@ export default function Materials() {
     <PageWrapper
       title="Материаллар"
       subtitle="Ишлаб чиқарувчи ва маркаси мажбурий бўлган материаллар рўйхати"
-      actions={canManageMaterials ? <Button icon={<Plus size={15} />} onClick={() => setShowModal(true)}>Материал қўшиш</Button> : null}
+      actions={canManageMaterials ? (
+        <Button
+          icon={<Plus size={15} />}
+          onClick={() => {
+            setEditingMaterial(null);
+            setMaterialFiles([]);
+            reset(defaultValues);
+            setShowModal(true);
+          }}
+        >
+          Материал қўшиш
+        </Button>
+      ) : null}
     >
       <div className="flex flex-col sm:flex-row gap-3 mb-2 sm:items-center">
         <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Қидириш..." className="input max-w-xs w-full sm:w-auto" />
@@ -769,6 +865,75 @@ export default function Materials() {
                 {formatCurrency(Number(editingMaterial?.currentCostUSD) || 0, 'USD')}
               </span>
             )}
+          </div>
+
+          <div className="col-span-2">
+            <label className="label">Файллар / расмлар</label>
+            <div className="rounded-xl border border-dashed border-slate-300 bg-slate-50/70 p-3 space-y-3">
+              <div className="flex flex-wrap items-center gap-2">
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  icon={<Paperclip size={14} />}
+                  loading={uploadingFiles}
+                  onClick={() => fileInputRef.current?.click()}
+                >
+                  Файл қўшиш
+                </Button>
+                <span className="text-[11px] text-slate-400">
+                  Расм, PDF, Word, Excel (макс. 100MB)
+                </span>
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  multiple
+                  accept="image/*,.pdf,.doc,.docx,.xls,.xlsx"
+                  className="hidden"
+                  onChange={(e) => uploadMaterialFiles(e.target.files)}
+                />
+              </div>
+              {materialFiles.length === 0 ? (
+                <p className="text-xs text-slate-400">Ҳали файл қўшилмаган</p>
+              ) : (
+                <ul className="space-y-2">
+                  {materialFiles.map((file, idx) => (
+                    <li
+                      key={`${file.url}-${idx}`}
+                      className="flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-2.5 py-2"
+                    >
+                      {isImageMime(file.mimeType, file.name) ? (
+                        <img
+                          src={file.url}
+                          alt={file.name}
+                          className="w-10 h-10 rounded object-cover shrink-0 bg-slate-100"
+                        />
+                      ) : (
+                        <div className="w-10 h-10 rounded bg-slate-100 flex items-center justify-center shrink-0">
+                          <FileText size={16} className="text-slate-500" />
+                        </div>
+                      )}
+                      <a
+                        href={file.url}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="min-w-0 flex-1 text-xs font-medium text-blue-600 hover:underline truncate"
+                      >
+                        {file.name || 'Файл'}
+                      </a>
+                      <button
+                        type="button"
+                        title="Олиб ташлаш"
+                        onClick={() => removeMaterialFile(idx)}
+                        className="p-1.5 rounded-lg text-slate-400 hover:text-red-500 hover:bg-red-50"
+                      >
+                        <X size={14} />
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
           </div>
         </div>
       </Modal>

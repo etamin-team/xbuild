@@ -4,8 +4,8 @@ export const PRODUCT_PRICE_HIDDEN_ROLES = ['foreman', 'usta'];
 /** Roles that may override unitCost on warehouse кирим / adjust. */
 export const UNIT_COST_WRITE_ROLES = ['admin', 'super_admin', 'accountant'];
 
-/** Roles that may set prices on Таъминотчилар (supplier+material link). */
-export const SUPPLIER_PRICING_ROLES = ['admin', 'super_admin', 'supplier_head'];
+/** Who may set prices on Таъминотчилар (supplier+material link). */
+export const SUPPLIER_PRICING_ROLES = ['admin', 'super_admin', 'supplier_head', 'storekeeper', 'accountant'];
 
 /** @deprecated Material create/edit no longer accepts catalog prices. */
 export const INITIAL_MATERIAL_PRICE_ROLES = [];

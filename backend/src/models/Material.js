@@ -11,6 +11,13 @@ const materialSchema = new mongoose.Schema({
   manufacturer: { type: String, required: true, trim: true },
   description: { type: String },
   images: [{ type: String }],
+  /** Attached files (photos, PDF, docs) uploaded via /storage/upload. */
+  files: [{
+    url: { type: String, required: true },
+    name: { type: String, default: '' },
+    mimeType: { type: String, default: '' },
+    size: { type: Number, default: 0 },
+  }],
   specifications: { type: mongoose.Schema.Types.Mixed },
   minStock: { type: Number, default: 0 },
   isActive: { type: Boolean, default: true },

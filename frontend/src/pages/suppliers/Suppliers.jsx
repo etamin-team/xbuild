@@ -32,8 +32,8 @@ export default function Suppliers() {
   const canManage = hasRole('admin', 'super_admin', 'supplier_head');
   // Omborchi can assign materials to a supplier.
   const canAssignMaterials = hasRole('admin', 'super_admin', 'supplier_head', 'storekeeper');
-  // Нарх — only admin / supplier_head on Таъминотчилар.
-  const canSetPricing = hasRole('admin', 'super_admin', 'supplier_head');
+  // Нарх — admin / supplier_head / storekeeper / accountant on Таъминотчилар.
+  const canSetPricing = hasRole('admin', 'super_admin', 'supplier_head', 'storekeeper', 'accountant');
 
   const [showModal, setShowModal] = useState(false);
   const [editingSupplier, setEditingSupplier] = useState(null);
@@ -41,8 +41,9 @@ export default function Suppliers() {
   const [expandedId, setExpandedId] = useState(null);
   const [pickMaterialId, setPickMaterialId] = useState('');
   const [addUnitPrice, setAddUnitPrice] = useState('');
+  const [addCurrency, setAddCurrency] = useState('UZS');
   const [addMinStock, setAddMinStock] = useState('');
-  const [pricingDraft, setPricingDraft] = useState({}); // materialId -> { unitPrice, minStock }
+  const [pricingDraft, setPricingDraft] = useState({}); // materialId -> { unitPrice, minStock, currency }
   const [pickEquipmentId, setPickEquipmentId] = useState('');
   const [addEqUnitPrice, setAddEqUnitPrice] = useState('');
   const [addEqCurrency, setAddEqCurrency] = useState('UZS');
@@ -165,14 +166,19 @@ export default function Suppliers() {
   });
 
   const assignMut = useMutation({
-    mutationFn: (materialIds) => api.put(`/suppliers/${expandedId}/materials`, { materialIds }),
+    mutationFn: ({ materialIds, prices }) => api.put(`/suppliers/${expandedId}/materials`, {
+      materialIds,
+      ...(prices ? { prices } : {}),
+    }),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['supplier-detail', expandedId] });
       qc.invalidateQueries({ queryKey: ['suppliers'] });
       qc.invalidateQueries({ queryKey: ['supplier-materials', expandedId] });
+      qc.invalidateQueries({ queryKey: ['materials'] });
       notify.success('Материаллар янгиланди');
       setPickMaterialId('');
       setAddUnitPrice('');
+      setAddCurrency('UZS');
       setAddMinStock('');
     },
     onError: (e) => notify.error(e.message || 'Материални бириктиришда хато'),
@@ -229,6 +235,7 @@ export default function Suppliers() {
     setExpandedId((prev) => (prev === id ? null : id));
     setPickMaterialId('');
     setAddUnitPrice('');
+    setAddCurrency('UZS');
     setAddMinStock('');
     setPickEquipmentId('');
     setAddEqUnitPrice('');
@@ -241,34 +248,28 @@ export default function Suppliers() {
     const hasPrice = addUnitPrice !== '' && !Number.isNaN(priceNum) && priceNum > 0;
 
     if (canSetPricing && !hasPrice) {
-      const ok = await confirm({
-        title: 'Нарх қўйилмаган',
-        message: 'Бирлик нархи 0 бўлса омбор киримда нарх топилмайди. Барибир нархсиз қўшишни давом эттирасизми?',
-        confirmText: 'Нархсиз қўшиш',
-        variant: 'danger',
-      });
-      if (!ok) return;
+      notify.error('Бирлик нархини киритинг (0 дан катта)');
+      return;
     }
 
     const materialId = String(pickMaterialId);
     const ids = [...assignedMaterials.map((m) => String(m.materialId)), materialId];
     const minStockNum = addMinStock === '' ? 0 : Number(addMinStock) || 0;
+    const currency = addCurrency === 'USD' ? 'USD' : 'UZS';
 
     try {
-      await assignMut.mutateAsync(ids);
-      if (canSetPricing && hasPrice) {
-        await pricingMut.mutateAsync({
-          materialId,
-          unitPrice: priceNum,
-          minStock: minStockNum,
-        });
-      } else if (canSetPricing && minStockNum > 0) {
-        await pricingMut.mutateAsync({
-          materialId,
-          unitPrice: 0,
-          minStock: minStockNum,
-        });
-      }
+      await assignMut.mutateAsync({
+        materialIds: ids,
+        prices: canSetPricing
+          ? {
+            [materialId]: {
+              unitPrice: hasPrice ? priceNum : 0,
+              currency,
+              minStock: minStockNum,
+            },
+          }
+          : undefined,
+      });
     } catch {
       /* mutations already notify */
     }
@@ -285,7 +286,7 @@ export default function Suppliers() {
     const ids = assignedMaterials
       .map((m) => String(m.materialId))
       .filter((id) => id !== String(materialId));
-    assignMut.mutate(ids);
+    assignMut.mutate({ materialIds: ids });
   };
 
   const savePricing = async (materialId) => {
@@ -469,6 +470,17 @@ export default function Suppliers() {
                               </div>
                               {canSetPricing && (
                                 <>
+                                  <div className="sm:w-28">
+                                    <label className="label text-[11px] mb-1">Валюта</label>
+                                    <select
+                                      className="input text-xs py-1.5"
+                                      value={addCurrency}
+                                      onChange={(e) => setAddCurrency(e.target.value === 'USD' ? 'USD' : 'UZS')}
+                                    >
+                                      <option value="UZS">UZS</option>
+                                      <option value="USD">USD</option>
+                                    </select>
+                                  </div>
                                   <div className="sm:w-40">
                                     <label className="label text-[11px] mb-1">
                                       Бирлик нархи <span className="text-amber-600">*</span>
@@ -524,6 +536,7 @@ export default function Suppliers() {
                                 <tr>
                                   <th>Материал</th>
                                   <th>Марка</th>
+                                  <th>Валюта</th>
                                   <th>Бирлик нархи</th>
                                   <th>Мин. қолдиқ</th>
                                   {(canSetPricing || canAssignMaterials) && <th />}
@@ -532,8 +545,13 @@ export default function Suppliers() {
                               <tbody>
                                 {assignedMaterials.map((m) => {
                                   const id = String(m.materialId);
-                                  const draft = pricingDraft[id] || { unitPrice: m.unitPrice, minStock: m.minStock };
+                                  const draft = pricingDraft[id] || {
+                                    unitPrice: m.unitPrice,
+                                    minStock: m.minStock,
+                                    currency: m.currency === 'USD' ? 'USD' : 'UZS',
+                                  };
                                   const priceMissing = !(Number(m.unitPrice) > 0);
+                                  const draftCur = draft.currency === 'USD' ? 'USD' : 'UZS';
                                   return (
                                     <tr key={id} className={priceMissing ? 'bg-amber-50/50' : undefined}>
                                       <td className="font-medium">
@@ -548,6 +566,22 @@ export default function Suppliers() {
                                       <td className="text-slate-500">{m.brand || '—'}</td>
                                       {canSetPricing ? (
                                         <>
+                                          <td className="min-w-[88px]">
+                                            <select
+                                              className="input text-xs py-1.5"
+                                              value={draftCur}
+                                              onChange={(e) => setPricingDraft((prev) => ({
+                                                ...prev,
+                                                [id]: {
+                                                  ...draft,
+                                                  currency: e.target.value === 'USD' ? 'USD' : 'UZS',
+                                                },
+                                              }))}
+                                            >
+                                              <option value="UZS">UZS</option>
+                                              <option value="USD">USD</option>
+                                            </select>
+                                          </td>
                                           <td className="min-w-[140px]">
                                             <SumInput
                                               value={draft.unitPrice ?? ''}
@@ -560,7 +594,7 @@ export default function Suppliers() {
                                             />
                                             {m.priceChanged && m.previousPrice != null && (
                                               <p className="text-[10px] text-amber-700 mt-1 font-medium">
-                                                Ўзгарди: {formatCurrency(m.previousPrice)} → {formatCurrency(m.unitPrice || 0)}
+                                                Ўзгарди: {formatCurrency(m.previousPrice, m.currency || 'UZS')} → {formatCurrency(m.unitPrice || 0, m.currency || 'UZS')}
                                               </p>
                                             )}
                                           </td>
@@ -579,13 +613,14 @@ export default function Suppliers() {
                                         </>
                                       ) : (
                                         <>
+                                          <td className="text-slate-500">{m.currency === 'USD' ? 'USD' : 'UZS'}</td>
                                           <td>
                                             <span className={priceMissing ? 'text-amber-700 font-medium' : ''}>
-                                              {formatCurrency(m.unitPrice || 0)}
+                                              {formatCurrency(m.unitPrice || 0, m.currency || 'UZS')}
                                             </span>
                                             {m.priceChanged && m.previousPrice != null && (
                                               <p className="text-[10px] text-amber-700 mt-0.5 font-medium">
-                                                Олдинги: {formatCurrency(m.previousPrice)}
+                                                Олдинги: {formatCurrency(m.previousPrice, m.currency || 'UZS')}
                                               </p>
                                             )}
                                           </td>
