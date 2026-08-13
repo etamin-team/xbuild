@@ -258,11 +258,10 @@ export default function Warehouse() {
   const depletingOps = operationType === 'issue'
     || operationType === 'transfer'
     || operationType === 'writeoff';
-  const operationStockRows = depletingOps ? (stock || []) : [];
-  const receiptMaterials = operationType === 'supplier_return'
-    ? supplierMaterials
-    : operationType === 'receipt'
-      ? materials.map((m) => {
+  const receiptMaterials = useMemo(() => {
+    if (operationType === 'supplier_return') return supplierMaterials;
+    if (operationType === 'receipt') {
+      return materials.map((m) => {
         const link = supplierMaterials.find((row) => String(row.materialId) === String(m._id));
         return {
           ...m,
@@ -274,29 +273,33 @@ export default function Warehouse() {
           priceChanged: link?.priceChanged,
           previousPrice: link?.previousPrice,
         };
-      })
-      : depletingOps
-        ? operationStockRows.map((row) => ({
-          _id: row.materialId || row._id,
-          materialId: row.materialId,
-          name: row.name,
-          sku: row.sku,
-          unit: row.unit,
-          currentStock: row.currentStock,
-          minStock: row.minStock,
-          qtyUZS: row.qtyUZS,
-          qtyUSD: row.qtyUSD,
-          stockValueUZS: row.stockValueUZS,
-          stockValueUSD: row.stockValueUSD,
-        }))
-        : materials.map((m) => {
-          const wh = (stock || []).find((s) => String(s.materialId) === String(m._id));
-          return {
-            ...m,
-            currentStock: wh?.currentStock ?? 0,
-            unit: wh?.unit || m.unit,
-          };
-        });
+      });
+    }
+    if (depletingOps) {
+      return (stock || []).map((row) => ({
+        _id: row.materialId || row._id,
+        materialId: row.materialId,
+        name: row.name,
+        sku: row.sku,
+        unit: row.unit,
+        currentStock: row.currentStock,
+        minStock: row.minStock,
+        qtyUZS: row.qtyUZS,
+        qtyUSD: row.qtyUSD,
+        stockValueUZS: row.stockValueUZS,
+        stockValueUSD: row.stockValueUSD,
+      }));
+    }
+    return materials.map((m) => {
+      const wh = (stock || []).find((s) => String(s.materialId) === String(m._id));
+      return {
+        ...m,
+        currentStock: wh?.currentStock ?? 0,
+        unit: wh?.unit || m.unit,
+      };
+    });
+  }, [operationType, supplierMaterials, materials, depletingOps, stock]);
+
   const selectedReceiptMaterial = useMemo(() => {
     if (operationType === 'supplier_return') {
       return supplierMaterials.find((m) => String(m.materialId) === String(selectedMaterialId)) || null;
@@ -307,21 +310,24 @@ export default function Warehouse() {
     return receiptMaterials.find((m) => String(m._id || m.materialId) === String(selectedMaterialId)) || selectedMaterial || null;
   }, [operationType, selectedMaterial, supplierMaterials, receiptMaterials, selectedMaterialId]);
 
+  // Prefill only when supplier / material / currency actually change.
+  // selectedReceiptMaterial was a new object every render and wiped digits after the dot.
   useEffect(() => {
-    if (operationType !== 'receipt' || !selectedReceiptMaterial) return;
-    operationForm.setValue('manufacturer', selectedReceiptMaterial.manufacturer || '');
-    operationForm.setValue('brand', selectedReceiptMaterial.brand || '');
+    if (operationType !== 'receipt' || !selectedMaterialId) return;
+    const row = receiptMaterials.find((m) => String(m._id || m.materialId) === String(selectedMaterialId));
+    if (!row) return;
+    operationForm.setValue('manufacturer', row.manufacturer || '');
+    operationForm.setValue('brand', row.brand || '');
 
     const cur = selectedCurrency === 'USD' ? 'USD' : 'UZS';
-    const catalogPrice = (selectedReceiptMaterial.currency === cur)
-      ? (Number(selectedReceiptMaterial.unitPrice) || 0)
+    const catalogPrice = (row.currency === cur)
+      ? (Number(row.unitPrice) || 0)
       : 0;
     const fallbackPrice = cur === 'USD'
-      ? Number(selectedReceiptMaterial.lastPurchasePriceUSD || selectedReceiptMaterial.currentCostUSD || 0)
-      : Number(selectedReceiptMaterial.lastPurchasePrice || selectedReceiptMaterial.currentCost || 0);
-    // Prefer supplier link price; mirror catalog only as legacy fallback.
+      ? Number(row.lastPurchasePriceUSD || row.currentCostUSD || 0)
+      : Number(row.lastPurchasePrice || row.currentCost || 0);
     const prefill = catalogPrice > 0 ? catalogPrice : fallbackPrice;
-    const minStockPrefill = selectedReceiptMaterial.minStock ?? '';
+    const minStockPrefill = row.minStock ?? '';
     operationForm.setValue('unitCost', prefill > 0 ? prefill : '');
     if (canSetReceiptPrice) {
       operationForm.setValue('minStock', minStockPrefill === '' || minStockPrefill == null ? '' : minStockPrefill);
@@ -337,7 +343,8 @@ export default function Warehouse() {
     } else {
       setReceiptPriceHighlight(false);
     }
-  }, [operationForm, operationType, selectedReceiptMaterial, canSetReceiptPrice, selectedCurrency]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- do not retrigger on receiptMaterials identity
+  }, [operationForm, operationType, selectedMaterialId, selectedSupplierId, selectedCurrency, canSetReceiptPrice]);
 
   useEffect(() => {
     if (operationType !== 'supplier_return') return;

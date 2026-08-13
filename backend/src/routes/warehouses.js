@@ -136,7 +136,7 @@ router.get('/reference-data', checkPermission('warehouse', 'view'), async (req, 
       Material.find({ tenantId: req.tenantId, isActive: true })
         .select('name sku unit category brand manufacturer minStock lastPurchasePrice currentCost')
         .sort({ name: 1 })
-        .limit(300),
+        .limit(1000),
       Warehouse.find(warehouseFilter).select('name type').sort({ name: 1 }),
       Project.find({ tenantId: req.tenantId, isActive: true }).select('name').sort({ name: 1 }).limit(200),
       Stage.find({ tenantId: req.tenantId }).select('name projectId').sort({ name: 1 }).limit(300),
