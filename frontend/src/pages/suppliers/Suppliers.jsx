@@ -67,7 +67,7 @@ export default function Suppliers() {
 
   const { data: allMaterials = [] } = useQuery({
     queryKey: ['materials-for-supplier-assign', deferredAssignMaterialQuery],
-    queryFn: () => api.get(`/materials?search=${encodeURIComponent(deferredAssignMaterialQuery)}&limit=100`),
+    queryFn: () => api.get(`/materials?search=${encodeURIComponent(deferredAssignMaterialQuery)}&limit=500`),
     select: (r) => r?.data || [],
     enabled: canAssignMaterials,
     placeholderData: (prev) => prev,
@@ -493,7 +493,7 @@ export default function Suppliers() {
                                     .filter(Boolean)
                                     .join(' ')}
                                   onQueryChange={setAssignMaterialQuery}
-                                  filterLocal={false}
+                                  filterLocal
                                   placeholder={availableMaterials.length || pickMaterialId ? 'Материал танланг...' : 'Материал топилмади — қидиринг'}
                                   searchPlaceholder="Номи, SKU, марка, ишлаб чиқарувчи..."
                                   emptyMessage="Материал топилмади"

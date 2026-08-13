@@ -18,7 +18,7 @@ import { omitEmptyObjectIds } from '../../utils/objectIds';
 import { useNotify } from '../../hooks/useNotify';
 import { useAuthStore } from '../../store/authStore';
 import { SumInput } from '../../components/common/SumInput';
-import { canSetUnitCost, canViewProductPrices } from '../../utils/priceVisibility';
+import { canSetSupplierPricing, canSetUnitCost, canViewProductPrices } from '../../utils/priceVisibility';
 
 const OPERATION_LABELS = {
   receipt: 'Кирим',
@@ -87,6 +87,7 @@ export default function Warehouse() {
   const canCreateWarehouse = hasRole('admin', 'super_admin', 'storekeeper', 'foreman');
   const canSeePrice = canViewProductPrices(hasRole);
   const canSetPrice = canSetUnitCost(hasRole);
+  const canSetReceiptPrice = canSetSupplierPricing(hasRole);
   const [receiptPriceHighlight, setReceiptPriceHighlight] = useState(false);
   const [returnResult, setReturnResult] = useState(null);
 
@@ -257,11 +258,25 @@ export default function Warehouse() {
   const depletingOps = operationType === 'issue'
     || operationType === 'transfer'
     || operationType === 'writeoff';
-  const operationStockRows = depletingOps ? (stock || []) : [];
-  const receiptMaterials = (operationType === 'receipt' || operationType === 'supplier_return')
-    ? supplierMaterials
-    : depletingOps
-      ? operationStockRows.map((row) => ({
+  const receiptMaterials = useMemo(() => {
+    if (operationType === 'supplier_return') return supplierMaterials;
+    if (operationType === 'receipt') {
+      return materials.map((m) => {
+        const link = supplierMaterials.find((row) => String(row.materialId) === String(m._id));
+        return {
+          ...m,
+          materialId: m._id,
+          unitPrice: link?.unitPrice,
+          currency: link?.currency,
+          minStock: link?.minStock ?? m.minStock,
+          linkedToSupplier: Boolean(link),
+          priceChanged: link?.priceChanged,
+          previousPrice: link?.previousPrice,
+        };
+      });
+    }
+    if (depletingOps) {
+      return (stock || []).map((row) => ({
         _id: row.materialId || row._id,
         materialId: row.materialId,
         name: row.name,
@@ -273,45 +288,54 @@ export default function Warehouse() {
         qtyUSD: row.qtyUSD,
         stockValueUZS: row.stockValueUZS,
         stockValueUSD: row.stockValueUSD,
-      }))
-      : materials.map((m) => {
-        const wh = (stock || []).find((s) => String(s.materialId) === String(m._id));
-        return {
-          ...m,
-          currentStock: wh?.currentStock ?? 0,
-          unit: wh?.unit || m.unit,
-        };
-      });
+      }));
+    }
+    return materials.map((m) => {
+      const wh = (stock || []).find((s) => String(s.materialId) === String(m._id));
+      return {
+        ...m,
+        currentStock: wh?.currentStock ?? 0,
+        unit: wh?.unit || m.unit,
+      };
+    });
+  }, [operationType, supplierMaterials, materials, depletingOps, stock]);
+
   const selectedReceiptMaterial = useMemo(() => {
-    if (operationType === 'receipt' || operationType === 'supplier_return') {
+    if (operationType === 'supplier_return') {
       return supplierMaterials.find((m) => String(m.materialId) === String(selectedMaterialId)) || null;
+    }
+    if (operationType === 'receipt') {
+      return receiptMaterials.find((m) => String(m._id || m.materialId) === String(selectedMaterialId)) || null;
     }
     return receiptMaterials.find((m) => String(m._id || m.materialId) === String(selectedMaterialId)) || selectedMaterial || null;
   }, [operationType, selectedMaterial, supplierMaterials, receiptMaterials, selectedMaterialId]);
 
+  // Prefill only when supplier / material / currency actually change.
+  // selectedReceiptMaterial was a new object every render and wiped digits after the dot.
   useEffect(() => {
-    if (operationType !== 'receipt' || !selectedReceiptMaterial) return;
-    operationForm.setValue('manufacturer', selectedReceiptMaterial.manufacturer || '');
-    operationForm.setValue('brand', selectedReceiptMaterial.brand || '');
+    if (operationType !== 'receipt' || !selectedMaterialId) return;
+    const row = receiptMaterials.find((m) => String(m._id || m.materialId) === String(selectedMaterialId));
+    if (!row) return;
+    operationForm.setValue('manufacturer', row.manufacturer || '');
+    operationForm.setValue('brand', row.brand || '');
 
     const cur = selectedCurrency === 'USD' ? 'USD' : 'UZS';
-    const catalogPrice = (selectedReceiptMaterial.currency === cur)
-      ? (Number(selectedReceiptMaterial.unitPrice) || 0)
+    const catalogPrice = (row.currency === cur)
+      ? (Number(row.unitPrice) || 0)
       : 0;
     const fallbackPrice = cur === 'USD'
-      ? Number(selectedReceiptMaterial.lastPurchasePriceUSD || selectedReceiptMaterial.currentCostUSD || 0)
-      : Number(selectedReceiptMaterial.lastPurchasePrice || selectedReceiptMaterial.currentCost || 0);
-    // Prefer supplier link price; mirror catalog only as legacy fallback.
+      ? Number(row.lastPurchasePriceUSD || row.currentCostUSD || 0)
+      : Number(row.lastPurchasePrice || row.currentCost || 0);
     const prefill = catalogPrice > 0 ? catalogPrice : fallbackPrice;
-    const minStockPrefill = selectedReceiptMaterial.minStock ?? '';
+    const minStockPrefill = row.minStock ?? '';
     operationForm.setValue('unitCost', prefill > 0 ? prefill : '');
-    if (canSetPrice) {
+    if (canSetReceiptPrice) {
       operationForm.setValue('minStock', minStockPrefill === '' || minStockPrefill == null ? '' : minStockPrefill);
     }
 
     if (!(prefill > 0)) {
       setReceiptPriceHighlight(true);
-      if (canSetPrice) {
+      if (canSetReceiptPrice) {
         requestAnimationFrame(() => {
           document.getElementById('receipt-unit-cost')?.focus();
         });
@@ -319,10 +343,11 @@ export default function Warehouse() {
     } else {
       setReceiptPriceHighlight(false);
     }
-  }, [operationForm, operationType, selectedReceiptMaterial, canSetPrice, selectedCurrency]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- do not retrigger on receiptMaterials identity
+  }, [operationForm, operationType, selectedMaterialId, selectedSupplierId, selectedCurrency, canSetReceiptPrice]);
 
   useEffect(() => {
-    if (operationType !== 'receipt' && operationType !== 'supplier_return') return;
+    if (operationType !== 'supplier_return') return;
     const current = operationForm.getValues('materialId');
     if (!current) return;
     const ok = supplierMaterials.some((m) => String(m.materialId) === String(current));
@@ -363,6 +388,9 @@ export default function Warehouse() {
     qc.invalidateQueries({ queryKey: ['notif-count'] });
     qc.invalidateQueries({ queryKey: ['notif-dropdown'] });
     qc.invalidateQueries({ queryKey: ['materials'] });
+    qc.invalidateQueries({ queryKey: ['suppliers'] });
+    qc.invalidateQueries({ queryKey: ['supplier-materials'] });
+    qc.invalidateQueries({ queryKey: ['warehouse-reference-data'] });
   };
 
   const warehouseMut = useMutation({
@@ -513,7 +541,7 @@ export default function Warehouse() {
         notify.error('Етказиб берувчини танланг');
         return;
       }
-      if (canSetPrice) {
+      if (canSetReceiptPrice) {
         const cost = values.unitCost === '' || values.unitCost == null
           ? NaN
           : Number(values.unitCost);
@@ -528,7 +556,6 @@ export default function Warehouse() {
           ? undefined
           : Number(values.minStock);
       } else {
-        // Foreman / others: catalog or material cost resolved on server.
         delete payload.unitCost;
         delete payload.minStock;
       }
@@ -988,7 +1015,9 @@ export default function Warehouse() {
                 disabled={!(referenceData?.suppliers || []).length}
               />
               {!selectedSupplierId && (
-                <p className="text-xs text-slate-500 mt-1">Аввал етказиб берувчини танланг — материаллар рўйхати шу ердан келади.</p>
+                <p className="text-xs text-slate-500 mt-1">
+                  Аввал таъминотчини танланг. Нарх шу таъминотчига ёзилади — бошқасида бошқа нарх бўлиши мумкин.
+                </p>
               )}
             </div>
           ) : null}
@@ -1076,21 +1105,38 @@ export default function Warehouse() {
                 if ((depletingOps || operationType === 'adjust') && item.currentStock != null) {
                   return `қолдиқ: ${formatNumber(item.currentStock)}${item.unit ? ` ${item.unit}` : ''}`;
                 }
+                if (operationType === 'receipt') {
+                  const bits = [item.manufacturer, item.brand].filter(Boolean);
+                  if (item.linkedToSupplier && Number(item.unitPrice) > 0) {
+                    bits.push(`${formatNumber(item.unitPrice)} ${item.currency === 'USD' ? 'USD' : 'сўм'}`);
+                  } else if (!item.linkedToSupplier) {
+                    bits.push('янги');
+                  }
+                  return bits.join(' · ');
+                }
                 return [item.manufacturer, item.brand].filter(Boolean).join(' · ') || '';
               }}
               optionSearchText={(item) => [item.name, item.sku, item.brand, item.manufacturer, item.category]
                 .filter(Boolean)
                 .join(' ')}
               placeholder={
-                (operationType === 'receipt' || operationType === 'supplier_return')
+                operationType === 'supplier_return'
                   ? (selectedSupplierId
                     ? (supplierMaterialsLoading ? 'Юкланмоқда...' : 'Материални танланг')
                     : 'Аввал етказиб берувчини танланг')
-                  : 'Материални танланг'
+                  : operationType === 'receipt'
+                    ? (selectedSupplierId ? 'Материални танланг' : 'Аввал етказиб берувчини танланг')
+                    : 'Материални танланг'
               }
               searchPlaceholder="Номи, SKU, марка ёки ишлаб чиқарувчи..."
               emptyMessage="Материал топилмади"
-              disabled={(operationType === 'receipt' || operationType === 'supplier_return') && (!selectedSupplierId || supplierMaterialsLoading)}
+              disabled={
+                operationType === 'supplier_return'
+                  ? (!selectedSupplierId || supplierMaterialsLoading)
+                  : operationType === 'receipt'
+                    ? !selectedSupplierId
+                    : false
+              }
               error={operationErrors.materialId?.message}
             />
             {/* keep RHF required validation without a native <select> */}
@@ -1098,8 +1144,13 @@ export default function Warehouse() {
               type="hidden"
               {...operationForm.register('materialId', { required: 'Материални танланг' })}
             />
-            {(operationType === 'receipt' || operationType === 'supplier_return') && selectedSupplierId && !supplierMaterialsLoading && receiptMaterials.length === 0 && (
+            {(operationType === 'supplier_return') && selectedSupplierId && !supplierMaterialsLoading && receiptMaterials.length === 0 && (
               <p className="form-error">Бу таъминотчига ҳали материал бириктирилмаган</p>
+            )}
+            {operationType === 'receipt' && selectedReceiptMaterial && !selectedReceiptMaterial.linkedToSupplier && (
+              <p className="text-xs text-amber-800 mt-1">
+                Шу таъминотчидан биринчи кирим — нарх сақланади.
+              </p>
             )}
           </div>
 
@@ -1139,7 +1190,7 @@ export default function Warehouse() {
             </div>
           )}
 
-          {operationType === 'receipt' && selectedReceiptMaterial && canSetPrice && (
+          {operationType === 'receipt' && selectedReceiptMaterial && canSetReceiptPrice && (
             <>
               <div>
                 <label className="label">Нарх ({selectedCurrency === 'USD' ? 'USD' : 'сўм'}) *</label>
@@ -1152,24 +1203,10 @@ export default function Warehouse() {
                   }}
                   placeholder="Нархни киритинг"
                   className={`input ${receiptPriceHighlight ? 'border-amber-400 ring-2 ring-amber-200' : ''}`}
-                 decimals={3} />
+                  decimals={3}
+                />
                 {receiptPriceHighlight && (
-                  <p className="form-error mt-1">
-                    Таъминотчида нарх йўқ — қўлда киритинг ёки{' '}
-                    <Link to="/suppliers" className="underline underline-offset-2">
-                      Таъминотчилар → нарх қўйинг
-                    </Link>
-                  </p>
-                )}
-                {canSeePrice && selectedReceiptMaterial.priceChanged && selectedReceiptMaterial.previousPrice != null && (
-                  <p className="text-xs text-amber-800 font-semibold mt-1">
-                    Нарх ўзгарди: {formatCurrency(selectedReceiptMaterial.previousPrice, selectedReceiptMaterial.currency || 'UZS')}
-                    {' → '}
-                    {formatCurrency(
-                      selectedReceiptMaterial.unitPrice || selectedReceiptMaterial.lastPurchasePrice || 0,
-                      selectedReceiptMaterial.currency || 'UZS',
-                    )}
-                  </p>
+                  <p className="form-error mt-1">Нархни киритинг (0 дан катта)</p>
                 )}
               </div>
               <div>
@@ -1183,10 +1220,20 @@ export default function Warehouse() {
                 />
                 {operationErrors.minStock && <p className="form-error">{operationErrors.minStock.message}</p>}
               </div>
+              {canSeePrice && selectedReceiptMaterial.priceChanged && selectedReceiptMaterial.previousPrice != null && (
+                <p className="text-xs text-amber-800 font-semibold md:col-span-2">
+                  Нарх ўзгарди: {formatCurrency(selectedReceiptMaterial.previousPrice, selectedReceiptMaterial.currency || 'UZS')}
+                  {' → '}
+                  {formatCurrency(
+                    selectedReceiptMaterial.unitPrice || selectedReceiptMaterial.lastPurchasePrice || 0,
+                    selectedReceiptMaterial.currency || 'UZS',
+                  )}
+                </p>
+              )}
             </>
           )}
 
-          {operationType === 'receipt' && selectedReceiptMaterial && !canSetPrice && (
+          {operationType === 'receipt' && selectedReceiptMaterial && !canSetReceiptPrice && (
             <div className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-600 space-y-1 md:col-span-2">
               {canSeePrice && (
                 <p>
@@ -1206,31 +1253,9 @@ export default function Warehouse() {
                   </span>
                 </p>
               )}
-              {canSeePrice && selectedReceiptMaterial.priceChanged && selectedReceiptMaterial.previousPrice != null && (
-                <p className="text-amber-800 font-semibold">
-                  Нарх ўзгарди: {formatCurrency(selectedReceiptMaterial.previousPrice, selectedReceiptMaterial.currency || 'UZS')}
-                  {' → '}
-                  {formatCurrency(selectedReceiptMaterial.unitPrice || 0, selectedReceiptMaterial.currency || 'UZS')}
-                </p>
-              )}
-              <p>
-                <span className="text-slate-400">Мин. қолдиқ:</span>{' '}
-                <span className="font-semibold text-slate-800">
-                  {formatNumber(selectedReceiptMaterial.minStock ?? 0)}
-                </span>
+              <p className="text-[11px] text-slate-400">
+                Нарх танланган таъминотчидан олинади.
               </p>
-              {canSeePrice && !(Number(selectedReceiptMaterial.unitPrice) > 0) ? (
-                <p className="text-[11px] text-amber-800 font-medium">
-                  Таъминотчида нарх йўқ.{' '}
-                  <Link to="/suppliers" className="underline underline-offset-2 hover:text-amber-950">
-                    Таъминотчилар → нарх қўйинг
-                  </Link>
-                </p>
-              ) : (
-                <p className="text-[11px] text-slate-400">
-                  Нарх танланган таъминотчидан автоматик олинади.
-                </p>
-              )}
             </div>
           )}
 
