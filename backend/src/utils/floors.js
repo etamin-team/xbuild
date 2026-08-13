@@ -77,10 +77,29 @@ function listProjectFloorNumbers(project) {
   return nums;
 }
 
+/** residential | podval | parking | technical */
+function floorKind(project, n) {
+  const num = Number(n);
+  if (!Number.isFinite(num)) return 'residential';
+  if (num === 0) return 'technical';
+  if (num > 0) return 'residential';
+  const { podval } = undergroundConfig(project || {});
+  const k = Math.abs(num);
+  if (k <= podval) return 'podval';
+  return 'parking';
+}
+
+function isUndergroundFloor(project, n) {
+  const kind = floorKind(project, n);
+  return kind === 'podval' || kind === 'parking' || kind === 'technical';
+}
+
 module.exports = {
   floorLabel,
   floorLabelFor,
   undergroundConfig,
   computeUndergroundCount,
   listProjectFloorNumbers,
+  floorKind,
+  isUndergroundFloor,
 };
