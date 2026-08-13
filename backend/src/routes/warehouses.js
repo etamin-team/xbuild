@@ -18,8 +18,10 @@ const { createWarehouseNotifications, notifyMaterialCritical } = require('../uti
 const {
   canViewProductPrices,
   canSetUnitCostFromReq,
+  canSetSupplierPricing,
   stripPricesForUser,
 } = require('../utils/priceVisibility');
+const { upsertSupplierMaterialLink } = require('../utils/upsertSupplierMaterialLink');
 const costing = require('../services/costing');
 const { checkFloorLimitByStage } = require('../utils/floorLimit');
 const { syncMaterialAggregate, activeStockFilter } = require('../utils/materialStock');
@@ -134,7 +136,7 @@ router.get('/reference-data', checkPermission('warehouse', 'view'), async (req, 
       Material.find({ tenantId: req.tenantId, isActive: true })
         .select('name sku unit category brand manufacturer minStock lastPurchasePrice currentCost')
         .sort({ name: 1 })
-        .limit(300),
+        .limit(1000),
       Warehouse.find(warehouseFilter).select('name type').sort({ name: 1 }),
       Project.find({ tenantId: req.tenantId, isActive: true }).select('name').sort({ name: 1 }).limit(200),
       Stage.find({ tenantId: req.tenantId }).select('name projectId').sort({ name: 1 }).limit(300),
@@ -473,43 +475,27 @@ router.post('/:id/receipt', checkPermission('warehouse', 'edit'), async (req, re
     const catalogRow = (supplier.materials || []).find(
       (m) => String(m.materialId) === String(materialId),
     );
-    if (!catalogRow) {
-      return error(res, 'Бу материал танланган етказиб берувчига бириктирилмаган', 400);
-    }
 
-    // Prefer supplier link price for this currency; admin may override via body unitCost.
-    const catalogCurrency = costing.normalizeCurrency(catalogRow.currency || 'UZS');
-    const catalogCost = catalogCurrency === currency
+    // This receipt's price belongs to THIS supplier. Other suppliers keep their own.
+    const catalogCurrency = costing.normalizeCurrency(catalogRow?.currency || 'UZS');
+    const catalogCost = catalogRow && catalogCurrency === currency
       ? normalizeUnitCost(catalogRow.unitPrice || 0)
       : 0;
 
-    const honorBodyCost = canSetUnitCostFromReq(req);
+    const honorBodyCost = canSetSupplierPricing(req.user);
     const costFromBody = honorBodyCost && unitCost !== '' && unitCost != null
       ? normalizeUnitCost(unitCost)
       : null;
-    const materialCost = currency === 'USD'
-      ? normalizeUnitCost(material.currentCostUSD || material.lastPurchasePriceUSD || 0)
-      : normalizeUnitCost(material.currentCost || material.lastPurchasePrice || 0);
-    // Order: supplier link → admin body override → legacy material catalog mirror.
-    const cost = catalogCost > 0
-      ? (costFromBody != null && costFromBody > 0 ? costFromBody : catalogCost)
-      : (costFromBody != null && costFromBody > 0
-        ? costFromBody
-        : materialCost);
+    const cost = (costFromBody != null && costFromBody > 0)
+      ? costFromBody
+      : catalogCost;
     if (cost <= 0) {
-      if (honorBodyCost) {
-        return error(res, 'Нархни киритинг (0 дан катта бўлиши керак)', 400);
-      }
-      return error(
-        res,
-        'Таъминотчида бу материал учун нарх киритилмаган',
-        400,
-      );
+      return error(res, 'Нархни киритинг (0 дан катта бўлиши керак)', 400);
     }
 
     const honorBodyMinStock = honorBodyCost;
     const resolvedMinStock = !honorBodyMinStock || minStock == null || minStock === ''
-      ? normalizeNumber(catalogRow.minStock ?? material.minStock ?? 0)
+      ? normalizeNumber(catalogRow?.minStock ?? material.minStock ?? 0)
       : normalizeNumber(minStock);
     const resolvedBrand = brand || material.brand;
     const resolvedManufacturer = manufacturer || material.manufacturer;
@@ -523,6 +509,17 @@ router.post('/:id/receipt', checkPermission('warehouse', 'edit'), async (req, re
       brand: resolvedBrand,
       manufacturer: resolvedManufacturer,
     };
+
+    const linkResult = await upsertSupplierMaterialLink({
+      tenantId: req.tenantId,
+      supplierId,
+      materialId,
+      unitPrice: cost,
+      currency,
+      minStock: resolvedMinStock,
+      mirrorCatalog: false,
+    });
+    if (!linkResult.ok) return error(res, linkResult.message || 'Таъминотчи нархи сақланмади', 400);
 
     const stock = await getOrCreateWarehouseStock({
       tenantId: req.tenantId,

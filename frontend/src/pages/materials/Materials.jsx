@@ -18,9 +18,11 @@ import { Spinner } from '../../components/common/Spinner';
 import { formatCurrency, formatNumber, formatDateTime } from '../../utils/format';
 import { useAuthStore } from '../../store/authStore';
 import { useLabelPrint } from '../../components/common/LabelPrint';
-import { canViewProductPrices } from '../../utils/priceVisibility';
+import { canSetSupplierPricing, canViewProductPrices } from '../../utils/priceVisibility';
 import { useConfirm } from '../../hooks/useConfirm';
 import { Link } from 'react-router-dom';
+import { Combobox } from '../../components/common/Combobox';
+import { SumInput } from '../../components/common/SumInput';
 
 function isImageMime(mime, name = '') {
   if (typeof mime === 'string' && mime.startsWith('image/')) return true;
@@ -75,6 +77,21 @@ const schema = z.object({
     (v) => (v === '' || v === undefined || (typeof v === 'number' && Number.isNaN(v)) ? undefined : Number(v)),
     z.number().min(0).optional()
   ),
+  supplierId: z.string().optional(),
+  unitPrice: z.preprocess(
+    (v) => (v === '' || v === undefined || v === null ? undefined : Number(v)),
+    z.number().positive('Нарх 0 дан катта бўлсин').optional()
+  ),
+  currency: z.enum(['UZS', 'USD']).optional(),
+}).superRefine((data, ctx) => {
+  const hasSupplier = Boolean(data.supplierId);
+  const hasPrice = data.unitPrice != null && Number(data.unitPrice) > 0;
+  if (hasSupplier && !hasPrice) {
+    ctx.addIssue({ code: z.ZodIssueCode.custom, message: 'Таъминотчи танланса нархни киритинг', path: ['unitPrice'] });
+  }
+  if (hasPrice && !hasSupplier) {
+    ctx.addIssue({ code: z.ZodIssueCode.custom, message: 'Нарх учун таъминотчини танланг', path: ['supplierId'] });
+  }
 });
 
 const defaultValues = {
@@ -86,6 +103,9 @@ const defaultValues = {
   manufacturer: '',
   brand: '',
   minStock: '',
+  supplierId: '',
+  unitPrice: '',
+  currency: 'UZS',
 };
 
 // Only flag when a positive min threshold is set — otherwise every empty catalog
@@ -342,6 +362,7 @@ export default function Materials() {
   /** Hard delete (cascade) — admin only. */
   const canDeleteMaterials = hasRole('admin', 'super_admin');
   const canSeePrice = canViewProductPrices(hasRole);
+  const canSetCreateSupplierPrice = canSetSupplierPricing(hasRole);
   const [showModal, setShowModal] = useState(false);
   const [search, setSearch] = useState('');
   const [editingMaterial, setEditingMaterial] = useState(null);
@@ -371,10 +392,22 @@ export default function Materials() {
     register,
     handleSubmit,
     reset,
+    watch,
+    setValue,
     formState: { errors, isSubmitting },
   } = useForm({
     resolver: zodResolver(schema),
     defaultValues,
+  });
+
+  const createUnitPrice = watch('unitPrice');
+  const createCurrency = watch('currency') || 'UZS';
+
+  const { data: suppliers = [] } = useQuery({
+    queryKey: ['suppliers', 'material-create'],
+    queryFn: () => api.get('/suppliers?limit=200'),
+    select: (r) => r?.data || [],
+    enabled: showModal && !isEditing && canSetCreateSupplierPrice,
   });
 
   useEffect(() => {
@@ -393,6 +426,9 @@ export default function Materials() {
       manufacturer: editingMaterial.manufacturer || '',
       brand: editingMaterial.brand || '',
       minStock: editingMaterial.minStock ?? '',
+      supplierId: '',
+      unitPrice: '',
+      currency: 'UZS',
     });
     setMaterialFiles(normalizeMaterialFiles(editingMaterial));
   }, [editingMaterial, reset]);
@@ -505,6 +541,16 @@ export default function Materials() {
       .filter((f) => isImageMime(f.mimeType, f.name))
       .map((f) => f.url);
 
+    if (editingMaterial?._id) {
+      delete payload.supplierId;
+      delete payload.unitPrice;
+      delete payload.currency;
+    } else if (!payload.supplierId || !(Number(payload.unitPrice) > 0)) {
+      delete payload.supplierId;
+      delete payload.unitPrice;
+      delete payload.currency;
+    }
+
     await toast.promise(saveMut.mutateAsync(payload), {
       loading: editingMaterial ? 'Материал янгиланмоқда...' : 'Материал сақланмоқда...',
       success: editingMaterial ? 'Материал муваффақиятли янгиланди' : 'Материал муваффақиятли қўшилди',
@@ -515,6 +561,7 @@ export default function Materials() {
     qc.invalidateQueries({ queryKey: ['notifications'] });
     qc.invalidateQueries({ queryKey: ['notif-count'] });
     qc.invalidateQueries({ queryKey: ['notif-dropdown'] });
+    qc.invalidateQueries({ queryKey: ['suppliers'] });
     setShowModal(false);
     setEditingMaterial(null);
     setMaterialFiles([]);
@@ -853,19 +900,59 @@ export default function Materials() {
             <label className="label">Мин. захира</label>
             <input {...register('minStock')} type="number" min="0" placeholder="100" className="input" />
           </div>
-          <div className="col-span-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-600">
-            Нарх фақат{' '}
-            <Link to="/suppliers" className="text-blue-600 underline underline-offset-2">Таъминотчилар</Link>
-            {' '}саҳифасида қўйилади (ҳар бир таъминотчи учун алоҳида).
-            {isEditing && canSeePrice && (
-              <span className="block mt-1 text-slate-500">
-                Ҳозирги кўрсаткич:{' '}
-                {formatCurrency(Number(editingMaterial?.currentCost) || 0)}
-                {' · '}
-                {formatCurrency(Number(editingMaterial?.currentCostUSD) || 0, 'USD')}
-              </span>
-            )}
-          </div>
+          {!isEditing && canSetCreateSupplierPrice && (
+            <div className="col-span-2 rounded-xl border border-slate-200 bg-slate-50/80 p-3 space-y-3">
+              <p className="text-sm font-semibold text-slate-800">Биринчи таъминотчи нархи</p>
+              <p className="text-xs text-slate-500 -mt-1">
+                Ихтиёрий. Қўймасангиз — Омбор киримда таъминотчи танлаб нарх ёзилади. Ҳар таъминотчида алоҳида нарх.
+              </p>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="label">Таъминотчи</label>
+                  <Combobox
+                    value={watch('supplierId') || ''}
+                    onChange={(id) => setValue('supplierId', id || '', { shouldValidate: true })}
+                    options={suppliers}
+                    optionLabel={(s) => s.name}
+                    optionSubLabel={(s) => s.phone || ''}
+                    placeholder="Кейинроқ (киримда)"
+                    searchPlaceholder="Таъминотчи номи..."
+                    emptyMessage="Таъминотчи топилмади"
+                  />
+                  {errors.supplierId && <p className="form-error">{errors.supplierId.message}</p>}
+                </div>
+                <div>
+                  <label className="label">Нарх ({createCurrency === 'USD' ? 'USD' : 'сўм'})</label>
+                  <div className="flex gap-2">
+                    <SumInput
+                      value={createUnitPrice ?? ''}
+                      onChange={(raw) => setValue('unitPrice', raw === '' ? '' : raw, { shouldValidate: true })}
+                      placeholder="Масалан 12 500"
+                      className={`input flex-1 ${errors.unitPrice ? 'border-red-400' : ''}`}
+                      decimals={3}
+                    />
+                    <select {...register('currency')} className="input w-24 shrink-0">
+                      <option value="UZS">UZS</option>
+                      <option value="USD">USD</option>
+                    </select>
+                  </div>
+                  {errors.unitPrice && <p className="form-error">{errors.unitPrice.message}</p>}
+                </div>
+              </div>
+            </div>
+          )}
+          {isEditing && canSeePrice && (
+            <div className="col-span-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-600">
+              Ҳозирги кўрсаткич:{' '}
+              {formatCurrency(Number(editingMaterial?.currentCost) || 0)}
+              {' · '}
+              {formatCurrency(Number(editingMaterial?.currentCostUSD) || 0, 'USD')}
+              {' · '}
+              нархни{' '}
+              <Link to="/suppliers" className="text-blue-600 underline underline-offset-2">Таъминотчилар</Link>
+              {' '}ёки Омбор киримда ўзгартиринг.
+            </div>
+          )}
 
           <div className="col-span-2">
             <label className="label">Файллар / расмлар</label>

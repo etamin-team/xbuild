@@ -8,8 +8,10 @@ const { success, created, paginated, notFound, error } = require('../utils/respo
 const { createMaterialNotifications } = require('../utils/materialNotifications');
 const {
   canViewProductPrices,
+  canSetSupplierPricing,
   stripPricesForUser,
 } = require('../utils/priceVisibility');
+const { upsertSupplierMaterialLink } = require('../utils/upsertSupplierMaterialLink');
 const WarehouseStock = require('../models/WarehouseStock');
 const StockMovement = require('../models/StockMovement');
 const Supplier = require('../models/Supplier');
@@ -19,7 +21,7 @@ const { hardDeleteMaterial } = require('../utils/hardDeleteMaterial');
 
 router.use(authenticate);
 
-const OPTIONAL_MATERIAL_OBJECT_ID_KEYS = ['warehouseId'];
+const OPTIONAL_MATERIAL_OBJECT_ID_KEYS = ['warehouseId', 'supplierId'];
 
 /** Catalog stock is a rolled-up cache of WarehouseStock — never accept client writes. */
 const STOCK_CACHE_KEYS = ['currentStock', 'totalReceived', 'totalIssued'];
@@ -33,6 +35,8 @@ function applyMaterialPricePolicy(_req, body) {
   delete next.currentCostUSD;
   delete next.lastPurchasePriceUSD;
   delete next.priceHistory;
+  delete next.unitPrice;
+  delete next.supplierId;
 
   if (Array.isArray(next.images)) {
     next.images = next.images.filter((u) => typeof u === 'string' && u.trim()).map((u) => u.trim());
@@ -143,6 +147,27 @@ router.post('/', checkPermission('materials', 'create'), async (req, res, next) 
     material.currentStock = 0;
     if (!material.barcode) material.barcode = barcodeForId(material._id);
     await saveWithUniqueBarcode(material);
+
+    const createSupplierId = mongoose.Types.ObjectId.isValid(req.body.supplierId)
+      ? req.body.supplierId
+      : null;
+    const createPrice = Number(req.body.unitPrice);
+    if (
+      createSupplierId
+      && canSetSupplierPricing(req.user)
+      && Number.isFinite(createPrice)
+      && createPrice > 0
+    ) {
+      await upsertSupplierMaterialLink({
+        tenantId: req.tenantId,
+        supplierId: createSupplierId,
+        materialId: material._id,
+        unitPrice: createPrice,
+        currency: req.body.currency === 'USD' ? 'USD' : 'UZS',
+        minStock: material.minStock,
+        mirrorCatalog: true,
+      });
+    }
 
     await createMaterialNotifications({
       tenantId: req.tenantId,
