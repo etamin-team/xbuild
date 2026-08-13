@@ -21,6 +21,7 @@ import { useLabelPrint } from '../../components/common/LabelPrint';
 import { canSetSupplierPricing, canViewProductPrices } from '../../utils/priceVisibility';
 import { useConfirm } from '../../hooks/useConfirm';
 import { Link } from 'react-router-dom';
+import { Combobox } from '../../components/common/Combobox';
 import { SumInput } from '../../components/common/SumInput';
 
 function isImageMime(mime, name = '') {
@@ -900,54 +901,58 @@ export default function Materials() {
             <input {...register('minStock')} type="number" min="0" placeholder="100" className="input" />
           </div>
           {!isEditing && canSetCreateSupplierPrice && (
-            <>
-              <div>
-                <label className="label">Таъминотчи</label>
-                <select {...register('supplierId')} className={`input ${errors.supplierId ? 'border-red-400' : ''}`}>
-                  <option value="">Кейинроқ (киримда)</option>
-                  {suppliers.map((s) => (
-                    <option key={s._id} value={s._id}>{s.name}</option>
-                  ))}
-                </select>
-                {errors.supplierId && <p className="form-error">{errors.supplierId.message}</p>}
-              </div>
-              <div>
-                <label className="label">Нарх ({createCurrency === 'USD' ? 'USD' : 'сўм'})</label>
-                <div className="flex gap-2">
-                  <SumInput
-                    value={createUnitPrice ?? ''}
-                    onChange={(raw) => setValue('unitPrice', raw === '' ? '' : raw, { shouldValidate: true })}
-                    placeholder="Масалан 12500"
-                    className={`input flex-1 ${errors.unitPrice ? 'border-red-400' : ''}`}
-                    decimals={3}
+            <div className="col-span-2 rounded-xl border border-slate-200 bg-slate-50/80 p-3 space-y-3">
+              <p className="text-sm font-semibold text-slate-800">Биринчи таъминотчи нархи</p>
+              <p className="text-xs text-slate-500 -mt-1">
+                Ихтиёрий. Қўймасангиз — Омбор киримда таъминотчи танлаб нарх ёзилади. Ҳар таъминотчида алоҳида нарх.
+              </p>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="label">Таъминотчи</label>
+                  <Combobox
+                    value={watch('supplierId') || ''}
+                    onChange={(id) => setValue('supplierId', id || '', { shouldValidate: true })}
+                    options={suppliers}
+                    optionLabel={(s) => s.name}
+                    optionSubLabel={(s) => s.phone || ''}
+                    placeholder="Кейинроқ (киримда)"
+                    searchPlaceholder="Таъминотчи номи..."
+                    emptyMessage="Таъминотчи топилмади"
                   />
-                  <select {...register('currency')} className="input w-24 shrink-0">
-                    <option value="UZS">UZS</option>
-                    <option value="USD">USD</option>
-                  </select>
+                  {errors.supplierId && <p className="form-error">{errors.supplierId.message}</p>}
                 </div>
-                {errors.unitPrice && <p className="form-error">{errors.unitPrice.message}</p>}
+                <div>
+                  <label className="label">Нарх ({createCurrency === 'USD' ? 'USD' : 'сўм'})</label>
+                  <div className="flex gap-2">
+                    <SumInput
+                      value={createUnitPrice ?? ''}
+                      onChange={(raw) => setValue('unitPrice', raw === '' ? '' : raw, { shouldValidate: true })}
+                      placeholder="Масалан 12 500"
+                      className={`input flex-1 ${errors.unitPrice ? 'border-red-400' : ''}`}
+                      decimals={3}
+                    />
+                    <select {...register('currency')} className="input w-24 shrink-0">
+                      <option value="UZS">UZS</option>
+                      <option value="USD">USD</option>
+                    </select>
+                  </div>
+                  {errors.unitPrice && <p className="form-error">{errors.unitPrice.message}</p>}
+                </div>
               </div>
-            </>
+            </div>
           )}
-          <div className="col-span-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-600">
-            Нарх <b>таъминотчига</b> боғланади, каталогнинг ўзига эмас. Бир материални турли таъминотчилардан турли нархда олишингиз мумкин.
-            {!isEditing && (
-              <span className="block mt-1 text-slate-500">
-                Янги материалда нарх қўйишингиз мумкин, ёки кейин Омбор → Киримда таъминотчи танлаб нархни ёзишингиз мумкин.
-              </span>
-            )}
-            {isEditing && canSeePrice && (
-              <span className="block mt-1 text-slate-500">
-                Ҳозирги кўрсаткич:{' '}
-                {formatCurrency(Number(editingMaterial?.currentCost) || 0)}
-                {' · '}
-                {formatCurrency(Number(editingMaterial?.currentCostUSD) || 0, 'USD')}
-                {' · '}
-                <Link to="/suppliers" className="text-blue-600 underline underline-offset-2">Таъминотчилар</Link>
-              </span>
-            )}
-          </div>
+          {isEditing && canSeePrice && (
+            <div className="col-span-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-600">
+              Ҳозирги кўрсаткич:{' '}
+              {formatCurrency(Number(editingMaterial?.currentCost) || 0)}
+              {' · '}
+              {formatCurrency(Number(editingMaterial?.currentCostUSD) || 0, 'USD')}
+              {' · '}
+              нархни{' '}
+              <Link to="/suppliers" className="text-blue-600 underline underline-offset-2">Таъминотчилар</Link>
+              {' '}ёки Омбор киримда ўзгартиринг.
+            </div>
+          )}
 
           <div className="col-span-2">
             <label className="label">Файллар / расмлар</label>

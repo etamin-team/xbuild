@@ -1008,7 +1008,9 @@ export default function Warehouse() {
                 disabled={!(referenceData?.suppliers || []).length}
               />
               {!selectedSupplierId && (
-                <p className="text-xs text-slate-500 mt-1">Аввал етказиб берувчини танланг — материаллар рўйхати шу ердан келади.</p>
+                <p className="text-xs text-slate-500 mt-1">
+                  Аввал таъминотчини танланг. Нарх шу таъминотчига ёзилади — бошқасида бошқа нарх бўлиши мумкин.
+                </p>
               )}
             </div>
           ) : null}
@@ -1097,9 +1099,13 @@ export default function Warehouse() {
                   return `қолдиқ: ${formatNumber(item.currentStock)}${item.unit ? ` ${item.unit}` : ''}`;
                 }
                 if (operationType === 'receipt') {
-                  const extra = item.linkedToSupplier ? '' : ' · янги таъминотчи';
-                  const base = [item.manufacturer, item.brand].filter(Boolean).join(' · ');
-                  return `${base || ''}${extra}`.trim() || (item.linkedToSupplier ? '' : 'янги таъминотчи');
+                  const bits = [item.manufacturer, item.brand].filter(Boolean);
+                  if (item.linkedToSupplier && Number(item.unitPrice) > 0) {
+                    bits.push(`${formatNumber(item.unitPrice)} ${item.currency === 'USD' ? 'USD' : 'сўм'}`);
+                  } else if (!item.linkedToSupplier) {
+                    bits.push('янги');
+                  }
+                  return bits.join(' · ');
                 }
                 return [item.manufacturer, item.brand].filter(Boolean).join(' · ') || '';
               }}
@@ -1136,7 +1142,7 @@ export default function Warehouse() {
             )}
             {operationType === 'receipt' && selectedReceiptMaterial && !selectedReceiptMaterial.linkedToSupplier && (
               <p className="text-xs text-amber-800 mt-1">
-                Бу материал шу таъминотчига ҳали бириктирилмаган — киримдаги нарх шу таъминотчи учун сақланади.
+                Шу таъминотчидан биринчи кирим — нарх сақланади.
               </p>
             )}
           </div>
@@ -1190,24 +1196,10 @@ export default function Warehouse() {
                   }}
                   placeholder="Нархни киритинг"
                   className={`input ${receiptPriceHighlight ? 'border-amber-400 ring-2 ring-amber-200' : ''}`}
-                 decimals={3} />
+                  decimals={3}
+                />
                 {receiptPriceHighlight && (
-                  <p className="form-error mt-1">
-                    Шу таъминотчи учун нархни киритинг. Бошқа таъминотчида бошқа нарх бўлиши мумкин.
-                  </p>
-                )}
-                <p className="text-[11px] text-slate-500 mt-1">
-                  Нарх танланган таъминотчига ёзилади. Бир материални бошқа таъминотчидан бошқа нархда олишингиз мумкин.
-                </p>
-                {canSeePrice && selectedReceiptMaterial.priceChanged && selectedReceiptMaterial.previousPrice != null && (
-                  <p className="text-xs text-amber-800 font-semibold mt-1">
-                    Нарх ўзгарди: {formatCurrency(selectedReceiptMaterial.previousPrice, selectedReceiptMaterial.currency || 'UZS')}
-                    {' → '}
-                    {formatCurrency(
-                      selectedReceiptMaterial.unitPrice || selectedReceiptMaterial.lastPurchasePrice || 0,
-                      selectedReceiptMaterial.currency || 'UZS',
-                    )}
-                  </p>
+                  <p className="form-error mt-1">Нархни киритинг (0 дан катта)</p>
                 )}
               </div>
               <div>
@@ -1221,6 +1213,16 @@ export default function Warehouse() {
                 />
                 {operationErrors.minStock && <p className="form-error">{operationErrors.minStock.message}</p>}
               </div>
+              {canSeePrice && selectedReceiptMaterial.priceChanged && selectedReceiptMaterial.previousPrice != null && (
+                <p className="text-xs text-amber-800 font-semibold md:col-span-2">
+                  Нарх ўзгарди: {formatCurrency(selectedReceiptMaterial.previousPrice, selectedReceiptMaterial.currency || 'UZS')}
+                  {' → '}
+                  {formatCurrency(
+                    selectedReceiptMaterial.unitPrice || selectedReceiptMaterial.lastPurchasePrice || 0,
+                    selectedReceiptMaterial.currency || 'UZS',
+                  )}
+                </p>
+              )}
             </>
           )}
 
