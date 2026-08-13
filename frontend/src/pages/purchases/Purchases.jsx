@@ -469,7 +469,7 @@ export default function Purchases() {
                           onChange={(raw) => setValue(`items.${index}.unitPrice`, raw === '' ? '' : raw, { shouldValidate: true })}
                           placeholder="0"
                           className={`input text-sm ${itemErrors?.unitPrice ? 'border-red-400' : ''}`}
-                        />
+                         decimals={3} />
                         {itemErrors?.unitPrice && <p className="form-error text-xs mt-1">{itemErrors.unitPrice.message}</p>}
                       </div>
                       <div className="flex items-end gap-2">

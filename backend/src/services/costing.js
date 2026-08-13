@@ -12,6 +12,7 @@
  */
 const StockLayer = require('../models/StockLayer');
 const WarehouseStock = require('../models/WarehouseStock');
+const { roundUnitCost } = require('../utils/roundUnitCost');
 
 const EPS = 1e-9;
 const CURRENCIES = ['UZS', 'USD'];
@@ -30,7 +31,7 @@ async function addLayer({
     tenantId,
     warehouseId,
     materialId,
-    unitCost: Number(unitCost) || 0,
+    unitCost: roundUnitCost(unitCost),
     currency: normalizeCurrency(currency),
     receivedQty: Number(qty) || 0,
     remainingQty: Number(qty) || 0,
@@ -225,7 +226,7 @@ async function repriceLayers({ tenantId, warehouseId, materialId, unitCost, curr
       remainingQty: { $gt: 0 },
       currency: normalizeCurrency(currency),
     },
-    { $set: { unitCost: Number(unitCost) || 0 } },
+    { $set: { unitCost: roundUnitCost(unitCost) } },
   );
 }
 

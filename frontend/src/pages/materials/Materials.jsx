@@ -363,7 +363,7 @@ export default function Materials() {
 
   const { data, isLoading } = useQuery({
     queryKey: ['materials', search],
-    queryFn: () => api.get(`/materials?search=${search}&limit=100`),
+    queryFn: () => api.get(`/materials?search=${encodeURIComponent(search)}&limit=100`),
     select: (r) => r.data,
   });
 

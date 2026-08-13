@@ -12,11 +12,13 @@ const { success, created, paginated, notFound, error } = require('../utils/respo
 const costing = require('../services/costing');
 const { syncMaterialAggregate } = require('../utils/materialStock');
 const { optionalObjectId, sanitizeObjectIds } = require('../utils/objectIds');
+const { roundUnitCost } = require('../utils/roundUnitCost');
 
 router.use(authenticate);
 
 function isObjectId(v) { return !!optionalObjectId(v); }
 function normalizeNumber(v, fallback = 0) { const n = Number(v); return Number.isFinite(n) ? n : fallback; }
+function normalizeUnitCost(v, fallback = 0) { return roundUnitCost(v, fallback); }
 
 const OPTIONAL_PURCHASE_OBJECT_ID_KEYS = ['supplierId', 'warehouseId', 'responsibleId'];
 
@@ -115,7 +117,7 @@ router.post('/', checkPermission('warehouse', 'edit'), async (req, res, next) =>
         unit: item.unit?.trim() || material.unit || '',
         category: material.category || item.category || '',
         quantity: normalizeNumber(item.quantity),
-        unitPrice: normalizeNumber(item.unitPrice),
+        unitPrice: normalizeUnitCost(item.unitPrice),
         totalPrice: normalizeNumber(item.quantity) * normalizeNumber(item.unitPrice),
         batchNumber: item.batchNumber || '',
         receivedQuantity: 0,
@@ -187,7 +189,7 @@ router.put('/:id', checkPermission('warehouse', 'edit'), async (req, res, next) 
         unit: item.unit || '',
         category: item.category || '',
         quantity: normalizeNumber(item.quantity),
-        unitPrice: normalizeNumber(item.unitPrice),
+        unitPrice: normalizeUnitCost(item.unitPrice),
         totalPrice: normalizeNumber(item.quantity) * normalizeNumber(item.unitPrice),
         batchNumber: item.batchNumber || '',
         receivedQuantity: item.receivedQuantity || 0,
@@ -304,9 +306,9 @@ router.post('/:id/receive', checkPermission('warehouse', 'edit'), async (req, re
         }
 
         const qty = item.quantity;
-        let cost = normalizeNumber(item.unitPrice);
+        let cost = normalizeUnitCost(item.unitPrice);
         if (cost <= 0) {
-          cost = normalizeNumber(material.currentCost || material.lastPurchasePrice || 0);
+          cost = normalizeUnitCost(material.currentCost || material.lastPurchasePrice || 0);
         }
         if (cost <= 0) {
           const err = new Error(

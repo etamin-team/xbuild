@@ -8,6 +8,7 @@ const StockMovement = require('../models/StockMovement');
 const { success, created, paginated, notFound, error } = require('../utils/response');
 const { createMaterialPriceChangeNotifications } = require('../utils/materialNotifications');
 const { stripPricesForUser } = require('../utils/priceVisibility');
+const { roundUnitCost } = require('../utils/roundUnitCost');
 
 router.use(authenticate);
 
@@ -128,7 +129,7 @@ router.get('/:id/materials', checkPermission('materials', 'view'), async (req, r
     const supplier = await Supplier.findOne({ _id: req.params.id, tenantId: req.tenantId, isActive: true });
     if (!supplier) return notFound(res);
     const detailed = await populateSupplierMaterials(supplier);
-    return success(res, stripPricesForUser(req.user, detailed.materialsDetailed || [], 'supplier'));
+    return success(res, stripPricesForUser(req.user, detailed.materialsDetailed || [], 'supplierMaterial'));
   } catch (err) { next(err); }
 });
 
@@ -206,9 +207,9 @@ router.put(
         let minStock = prev?.minStock ?? 0;
 
         if (incoming && typeof incoming === 'object') {
-          const nextPrice = Number(incoming.unitPrice);
+          const nextPrice = roundUnitCost(incoming.unitPrice, NaN);
           const nextMin = Number(incoming.minStock);
-          if (!Number.isNaN(nextPrice) && nextPrice >= 0) unitPrice = nextPrice;
+          if (Number.isFinite(nextPrice) && nextPrice >= 0) unitPrice = nextPrice;
           if (incoming.currency === 'USD' || incoming.currency === 'UZS') currency = incoming.currency;
           if (!Number.isNaN(nextMin) && nextMin >= 0) minStock = nextMin;
 
@@ -273,10 +274,10 @@ router.put(
       const { materialId } = req.params;
       if (!isObjectId(materialId)) return error(res, 'Нотўғри materialId', 400);
 
-      const unitPrice = Number(req.body.unitPrice);
+      const unitPrice = roundUnitCost(req.body.unitPrice, NaN);
       const minStock = Number(req.body.minStock);
       const currency = req.body.currency === 'USD' ? 'USD' : 'UZS';
-      if (Number.isNaN(unitPrice) || unitPrice < 0) return error(res, 'Нарх нотўғри', 400);
+      if (!Number.isFinite(unitPrice) || unitPrice < 0) return error(res, 'Нарх нотўғри', 400);
       if (Number.isNaN(minStock) || minStock < 0) return error(res, 'Мин. қолдиқ нотўғри', 400);
 
       const supplier = await Supplier.findOne({ _id: req.params.id, tenantId: req.tenantId, isActive: true });
@@ -457,9 +458,9 @@ router.put(
       const { equipmentId } = req.params;
       if (!isObjectId(equipmentId)) return error(res, 'Нотўғри equipmentId', 400);
 
-      const unitPrice = Number(req.body.unitPrice);
+      const unitPrice = roundUnitCost(req.body.unitPrice, NaN);
       const currency = req.body.currency === 'USD' ? 'USD' : 'UZS';
-      if (Number.isNaN(unitPrice) || unitPrice < 0) return error(res, 'Нарх нотўғри', 400);
+      if (!Number.isFinite(unitPrice) || unitPrice < 0) return error(res, 'Нарх нотўғри', 400);
 
       const supplier = await Supplier.findOne({ _id: req.params.id, tenantId: req.tenantId, isActive: true });
       if (!supplier) return notFound(res);

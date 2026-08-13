@@ -1,6 +1,12 @@
 export const formatCurrency = (amount, currency = 'UZS') => {
   if (amount == null) return '—';
-  const n = new Intl.NumberFormat('uz-UZ').format(Math.round(amount));
+  const num = Number(amount);
+  if (!Number.isFinite(num)) return '—';
+  // Keep up to 3 fraction digits so material unit prices like 0.75 / 7.125 display correctly.
+  const n = new Intl.NumberFormat('uz-UZ', {
+    minimumFractionDigits: 0,
+    maximumFractionDigits: 3,
+  }).format(num);
   return currency === 'UZS' ? `${n} сўм` : `$${n}`;
 };
 

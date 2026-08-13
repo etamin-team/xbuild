@@ -48,7 +48,33 @@ function StatCard({ label, value, tone = 'slate' }) {
   return (
     <div className={`rounded-xl p-3 ${toneMap[tone] || toneMap.slate}`}>
       <p className="text-[11px] uppercase tracking-wide opacity-70">{label}</p>
-      <p className="mt-1 text-sm font-bold">{value}</p>
+      <div className="mt-1 text-sm font-bold">{value}</div>
+    </div>
+  );
+}
+
+/** Dual-currency stock books — never mix UZS and USD. */
+function stockBooks(item = {}) {
+  const costUZS = Number(item.currentCostUZS) || 0;
+  const costUSD = Number(item.currentCostUSD) || 0;
+  const valueUZS = Number(item.stockValueUZS) || 0;
+  const valueUSD = Number(item.stockValueUSD) || 0;
+  const qtyUZS = Number(item.qtyUZS) || 0;
+  const qtyUSD = Number(item.qtyUSD) || 0;
+  return { costUZS, costUSD, valueUZS, valueUSD, qtyUZS, qtyUSD };
+}
+
+function DualMoney({ uzs, usd, className = '' }) {
+  return (
+    <div className={`space-y-0.5 ${className}`}>
+      <div>
+        <span className="text-[10px] font-semibold text-slate-400 mr-1">UZS</span>
+        <span className="font-medium text-slate-900">{formatCurrency(uzs || 0)}</span>
+      </div>
+      <div>
+        <span className="text-[10px] font-semibold text-slate-400 mr-1">USD</span>
+        <span className="font-medium text-slate-900">{formatCurrency(usd || 0, 'USD')}</span>
+      </div>
     </div>
   );
 }
@@ -459,11 +485,13 @@ export default function Warehouse() {
 
   const stockSummary = useMemo(() => {
     const rows = stock || [];
-    const totalValue = rows.reduce((sum, item) => sum + (item.stockValue || 0), 0);
+    const totalValueUZS = rows.reduce((sum, item) => sum + (Number(item.stockValueUZS) || 0), 0);
+    const totalValueUSD = rows.reduce((sum, item) => sum + (Number(item.stockValueUSD) || 0), 0);
     const totalQty = rows.reduce((sum, item) => sum + (item.currentStock || 0), 0);
     const lowCount = rows.filter((item) => item.isLow).length;
     return {
-      totalValue,
+      totalValueUZS,
+      totalValueUSD,
       totalQty,
       lowCount,
       totalItems: rows.length,
@@ -600,7 +628,11 @@ export default function Warehouse() {
                       {canSeePrice ? (
                         <div className="min-w-0">
                           <p className="text-[10px] uppercase tracking-wide text-slate-400">Қиймат</p>
-                          <p className="text-sm font-bold text-blue-600 mt-0.5 truncate">{formatCurrency(item.stats?.totalValue || 0)}</p>
+                          <DualMoney
+                            className="mt-0.5"
+                            uzs={item.stats?.totalValueUZS}
+                            usd={item.stats?.totalValueUSD}
+                          />
                         </div>
                       ) : (
                         <div className="min-w-0">
@@ -648,7 +680,11 @@ export default function Warehouse() {
                     <StatCard label="Позициялар" value={formatNumber(stockSummary.totalItems)} />
                     <StatCard label="Миқдор" value={formatNumber(stockSummary.totalQty)} tone="blue" />
                     {canSeePrice && (
-                      <StatCard label="Қиймат" value={formatCurrency(stockSummary.totalValue)} tone="emerald" />
+                      <StatCard
+                        label="Қиймат"
+                        tone="emerald"
+                        value={<DualMoney uzs={stockSummary.totalValueUZS} usd={stockSummary.totalValueUSD} />}
+                      />
                     )}
                     <StatCard label="Кам қолдиқ" value={formatNumber(stockSummary.lowCount)} tone="amber" />
                   </div>
@@ -693,7 +729,9 @@ export default function Warehouse() {
                               </tr>
                             </thead>
                             <tbody>
-                              {(stock || []).map((item) => (
+                              {(stock || []).map((item) => {
+                                const books = stockBooks(item);
+                                return (
                                 <tr key={item._id}>
                                   <td>
                                     <div className="flex items-start gap-2">
@@ -709,13 +747,25 @@ export default function Warehouse() {
                                     {[item.manufacturer, item.brand].filter(Boolean).join(' · ') || '—'}
                                     {item.location ? <span className="block text-slate-400 mt-0.5">{item.location}</span> : null}
                                   </td>
-                                  <td className={`font-semibold ${item.isLow ? 'text-red-600' : 'text-slate-900'}`}>{formatNumber(item.currentStock)}</td>
+                                  <td className={`font-semibold ${item.isLow ? 'text-red-600' : 'text-slate-900'}`}>
+                                    <div>{formatNumber(item.currentStock)}</div>
+                                    {(books.qtyUZS > 0 || books.qtyUSD > 0) && (books.qtyUZS > 0 && books.qtyUSD > 0) && (
+                                      <div className="text-[10px] font-medium text-slate-400 mt-0.5 space-y-0.5">
+                                        <div>UZS: {formatNumber(books.qtyUZS)}</div>
+                                        <div>USD: {formatNumber(books.qtyUSD)}</div>
+                                      </div>
+                                    )}
+                                  </td>
                                   <td className="text-xs text-slate-400">{formatNumber(item.minStock)}</td>
                                   {canSeePrice && (
-                                    <td className="text-xs font-medium">{formatCurrency(item.unitCost || item.currentCost || 0, item.currency || 'UZS')}</td>
+                                    <td className="text-xs">
+                                      <DualMoney uzs={books.costUZS} usd={books.costUSD} />
+                                    </td>
                                   )}
                                   {canSeePrice && (
-                                    <td className="text-xs font-medium">{formatCurrency(item.stockValue || 0, item.currency || 'UZS')}</td>
+                                    <td className="text-xs">
+                                      <DualMoney uzs={books.valueUZS} usd={books.valueUSD} />
+                                    </td>
                                   )}
                                   <td>
                                     {canEdit ? (
@@ -727,7 +777,8 @@ export default function Warehouse() {
                                     ) : '—'}
                                   </td>
                                 </tr>
-                              ))}
+                                );
+                              })}
                               {!stock?.length && (
                                 <tr>
                                   <td colSpan={8} className="py-10 text-center text-slate-400">Бу омборда ҳали материал йўқ</td>
@@ -1025,8 +1076,11 @@ export default function Warehouse() {
                 if ((depletingOps || operationType === 'adjust') && item.currentStock != null) {
                   return `қолдиқ: ${formatNumber(item.currentStock)}${item.unit ? ` ${item.unit}` : ''}`;
                 }
-                return item.manufacturer || item.brand || '';
+                return [item.manufacturer, item.brand].filter(Boolean).join(' · ') || '';
               }}
+              optionSearchText={(item) => [item.name, item.sku, item.brand, item.manufacturer, item.category]
+                .filter(Boolean)
+                .join(' ')}
               placeholder={
                 (operationType === 'receipt' || operationType === 'supplier_return')
                   ? (selectedSupplierId
@@ -1034,7 +1088,7 @@ export default function Warehouse() {
                     : 'Аввал етказиб берувчини танланг')
                   : 'Материални танланг'
               }
-              searchPlaceholder="Номи ёки SKU бўйича қидириш..."
+              searchPlaceholder="Номи, SKU, марка ёки ишлаб чиқарувчи..."
               emptyMessage="Материал топилмади"
               disabled={(operationType === 'receipt' || operationType === 'supplier_return') && (!selectedSupplierId || supplierMaterialsLoading)}
               error={operationErrors.materialId?.message}
@@ -1081,7 +1135,7 @@ export default function Warehouse() {
                 onChange={(raw) => operationForm.setValue('unitCost', raw === '' ? '' : raw)}
                 placeholder="0"
                 className="input"
-              />
+               decimals={3} />
             </div>
           )}
 
@@ -1098,7 +1152,7 @@ export default function Warehouse() {
                   }}
                   placeholder="Нархни киритинг"
                   className={`input ${receiptPriceHighlight ? 'border-amber-400 ring-2 ring-amber-200' : ''}`}
-                />
+                 decimals={3} />
                 {receiptPriceHighlight && (
                   <p className="form-error mt-1">
                     Таъминотчида нарх йўқ — қўлда киритинг ёки{' '}

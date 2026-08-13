@@ -16,13 +16,19 @@ const SUPPLIER_PRICING_ROLES = new Set(['admin', 'super_admin', 'supplier_head',
 const MATERIAL_PRICE_KEYS = [
   'currentCost',
   'lastPurchasePrice',
+  'currentCostUZS',
   'currentCostUSD',
+  'lastPurchasePriceUZS',
   'lastPurchasePriceUSD',
   'priceHistory',
   'unitPrice',
   'previousPrice',
   'stockValue',
+  'stockValueUZS',
+  'stockValueUSD',
   'totalValue',
+  'totalValueUZS',
+  'totalValueUSD',
   'inventoryAvgCost',
   'inventoryAvgCostUSD',
   'inventoryValue',
@@ -249,6 +255,8 @@ function stripPricesForUser(user, payload, kind = 'material') {
         return stripEquipmentPrices(row);
       case 'supplier':
         return stripSupplierPrices(row);
+      case 'supplierMaterial':
+        return stripSupplierMaterialRow(row);
       case 'analytics':
         return stripAnalyticsDashboard(row);
       case 'priceHistory':

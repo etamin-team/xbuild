@@ -24,6 +24,7 @@ const costing = require('../services/costing');
 const { checkFloorLimitByStage } = require('../utils/floorLimit');
 const { syncMaterialAggregate, activeStockFilter } = require('../utils/materialStock');
 const { optionalObjectId, sanitizeObjectIds } = require('../utils/objectIds');
+const { roundUnitCost } = require('../utils/roundUnitCost');
 
 router.use(authenticate);
 
@@ -45,6 +46,11 @@ function isObjectId(value) {
 function normalizeNumber(value, fallback = 0) {
   const num = Number(value);
   return Number.isFinite(num) ? num : fallback;
+}
+
+/** Unit costs / prices — keep 3 decimal places (0.75, 7.125). */
+function normalizeUnitCost(value, fallback = 0) {
+  return roundUnitCost(value, fallback);
 }
 
 async function getAccessibleWarehouseFilter(req) {
@@ -73,6 +79,15 @@ async function getOrCreateWarehouseStock({ tenantId, warehouseId, material, payl
     return stock;
   }
 
+  const unitCost = normalizeUnitCost(payload.unitCost, 0);
+  const currency = payload.currency === 'USD' ? 'USD' : 'UZS';
+  const uzsCost = currency === 'UZS'
+    ? (unitCost || normalizeUnitCost(material.currentCost, 0))
+    : 0;
+  const usdCost = currency === 'USD'
+    ? unitCost
+    : normalizeUnitCost(material.currentCostUSD, 0);
+
   stock = await WarehouseStock.create({
     tenantId,
     warehouseId,
@@ -87,8 +102,12 @@ async function getOrCreateWarehouseStock({ tenantId, warehouseId, material, payl
     location: payload.location || material.location,
     minStock: normalizeNumber(payload.minStock, material.minStock || 0),
     currentStock: 0,
-    currentCost: normalizeNumber(payload.unitCost, material.currentCost || 0),
-    lastPurchasePrice: normalizeNumber(payload.unitCost, material.lastPurchasePrice || 0),
+    currentCost: uzsCost,
+    lastPurchasePrice: uzsCost,
+    currentCostUZS: uzsCost,
+    currentCostUSD: usdCost,
+    lastPurchasePriceUZS: currency === 'UZS' ? uzsCost : 0,
+    lastPurchasePriceUSD: currency === 'USD' ? usdCost : 0,
     isActive: true,
     createdBy: userId,
     updatedBy: userId,
@@ -160,7 +179,9 @@ router.get('/', checkPermission('warehouse', 'view'), async (req, res, next) => 
           _id: '$warehouseId',
           totalItems: { $sum: 1 },
           totalQuantity: { $sum: '$currentStock' },
-          totalValue: { $sum: { $multiply: ['$currentStock', '$currentCost'] } },
+          // Dual-currency books — never blend UZS + USD into one number.
+          totalValueUZS: { $sum: { $ifNull: ['$stockValueUZS', 0] } },
+          totalValueUSD: { $sum: { $ifNull: ['$stockValueUSD', 0] } },
           lowStockCount: {
             $sum: {
               $cond: [
@@ -185,11 +206,12 @@ router.get('/', checkPermission('warehouse', 'view'), async (req, res, next) => 
       const stats = statsMap.get(warehouse._id.toString()) || {
         totalItems: 0,
         totalQuantity: 0,
-        totalValue: 0,
+        totalValueUZS: 0,
+        totalValueUSD: 0,
         lowStockCount: 0,
       };
       if (hidePrices) {
-        const { totalValue, ...rest } = stats;
+        const { totalValueUZS, totalValueUSD, totalValue, ...rest } = stats;
         return { ...warehouse.toObject(), stats: rest };
       }
       return { ...warehouse.toObject(), stats };
@@ -280,17 +302,47 @@ router.get('/:id/stock', checkPermission('warehouse', 'view'), async (req, res, 
     }
 
     const items = await WarehouseStock.find(filter).sort({ name: 1 });
+
+    // Legacy rows may have qty but empty dual-currency books — rebuild from FIFO layers.
+    const stale = items.filter((row) => {
+      const qty = Number(row.currentStock) || 0;
+      if (qty <= 0) return false;
+      const hasBooks = (Number(row.qtyUZS) || 0) > 0
+        || (Number(row.qtyUSD) || 0) > 0
+        || (Number(row.stockValueUZS) || 0) > 0
+        || (Number(row.stockValueUSD) || 0) > 0;
+      return !hasBooks;
+    });
+    if (stale.length) {
+      await Promise.all(stale.map((row) => costing.recalcStockCost({
+        tenantId: req.tenantId,
+        warehouseId: warehouse._id,
+        materialId: row.materialId,
+      })));
+      const refreshed = await WarehouseStock.find({ _id: { $in: stale.map((s) => s._id) } });
+      const byId = new Map(refreshed.map((r) => [String(r._id), r]));
+      for (let i = 0; i < items.length; i += 1) {
+        const next = byId.get(String(items[i]._id));
+        if (next) items[i] = next;
+      }
+    }
+
     const hidePrices = !canViewProductPrices(req.user);
     const data = items.map((item) => {
       const row = item.toObject();
       const min = Number(row.minStock) || 0;
+      const stockValueUZS = Number(row.stockValueUZS) || 0;
+      const stockValueUSD = Number(row.stockValueUSD) || 0;
       const mapped = {
         ...row,
         // Always expose string materialId for frontend maps / Combobox keys.
         materialId: row.materialId ? String(row.materialId) : row.materialId,
         // Require positive minStock so empty rows with min=0 are not all "low".
         isLow: min > 0 && row.currentStock <= min,
-        stockValue: row.currentStock * row.currentCost,
+        stockValueUZS,
+        stockValueUSD,
+        // Legacy blended field kept for older clients — prefer dual books above.
+        stockValue: stockValueUZS + stockValueUSD,
       };
       return hidePrices ? stripPricesForUser(req.user, mapped, 'material') : mapped;
     });
@@ -428,16 +480,16 @@ router.post('/:id/receipt', checkPermission('warehouse', 'edit'), async (req, re
     // Prefer supplier link price for this currency; admin may override via body unitCost.
     const catalogCurrency = costing.normalizeCurrency(catalogRow.currency || 'UZS');
     const catalogCost = catalogCurrency === currency
-      ? normalizeNumber(catalogRow.unitPrice || 0)
+      ? normalizeUnitCost(catalogRow.unitPrice || 0)
       : 0;
 
     const honorBodyCost = canSetUnitCostFromReq(req);
     const costFromBody = honorBodyCost && unitCost !== '' && unitCost != null
-      ? normalizeNumber(unitCost)
+      ? normalizeUnitCost(unitCost)
       : null;
     const materialCost = currency === 'USD'
-      ? normalizeNumber(material.currentCostUSD || material.lastPurchasePriceUSD || 0)
-      : normalizeNumber(material.currentCost || material.lastPurchasePrice || 0);
+      ? normalizeUnitCost(material.currentCostUSD || material.lastPurchasePriceUSD || 0)
+      : normalizeUnitCost(material.currentCost || material.lastPurchasePrice || 0);
     // Order: supplier link → admin body override → legacy material catalog mirror.
     const cost = catalogCost > 0
       ? (costFromBody != null && costFromBody > 0 ? costFromBody : catalogCost)
@@ -484,19 +536,21 @@ router.post('/:id/receipt', checkPermission('warehouse', 'edit'), async (req, re
     const totalCost = qty * cost;
 
     // Migrate any pre-existing on-hand stock into an opening cost layer BEFORE
-    // adding the new lot, so old stock keeps its old price.
+    // adding the new lot, so old stock keeps its old price (and currency book).
+    const openingIsUsd = (Number(stock.qtyUSD) || 0) > 0 && !(Number(stock.qtyUZS) > 0);
     await costing.ensureOpeningLayer({
       tenantId: req.tenantId,
       warehouseId: warehouse._id,
       materialId,
       openingQty: stockBefore,
-      openingCost: stock.currentCost,
-      currency: 'UZS',
+      openingCost: openingIsUsd
+        ? (Number(stock.currentCostUSD) || Number(stock.currentCost) || 0)
+        : (Number(stock.currentCostUZS) || Number(stock.currentCost) || 0),
+      currency: openingIsUsd ? 'USD' : 'UZS',
       userId: req.user._id,
     });
 
     stock.currentStock = stockAfter;
-    stock.lastPurchasePrice = cost;
     if (currency === 'USD') {
       stock.lastPurchasePriceUSD = cost;
     } else {
@@ -1328,7 +1382,7 @@ router.post('/:id/adjust', checkPermission('warehouse', 'edit'), async (req, res
     const stockAfter = targetQuantity;
     const delta = stockAfter - stockBefore;
     const layerUnitCost = honorBodyCost && unitCost != null
-      ? normalizeNumber(unitCost, stock.currentCost)
+      ? normalizeUnitCost(unitCost, stock.currentCost)
       : stock.currentCost;
 
     // Migrate pre-existing stock into layers, then apply the delta to layers.

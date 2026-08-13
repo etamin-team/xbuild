@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, useDeferredValue } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useForm } from 'react-hook-form';
 import {
@@ -40,6 +40,9 @@ export default function Suppliers() {
   const [search, setSearch] = useState('');
   const [expandedId, setExpandedId] = useState(null);
   const [pickMaterialId, setPickMaterialId] = useState('');
+  const [pickedMaterial, setPickedMaterial] = useState(null);
+  const [assignMaterialQuery, setAssignMaterialQuery] = useState('');
+  const deferredAssignMaterialQuery = useDeferredValue(assignMaterialQuery);
   const [addUnitPrice, setAddUnitPrice] = useState('');
   const [addCurrency, setAddCurrency] = useState('UZS');
   const [addMinStock, setAddMinStock] = useState('');
@@ -63,10 +66,11 @@ export default function Suppliers() {
   });
 
   const { data: allMaterials = [] } = useQuery({
-    queryKey: ['materials-for-supplier-assign'],
-    queryFn: () => api.get('/materials?limit=500'),
+    queryKey: ['materials-for-supplier-assign', deferredAssignMaterialQuery],
+    queryFn: () => api.get(`/materials?search=${encodeURIComponent(deferredAssignMaterialQuery)}&limit=100`),
     select: (r) => r?.data || [],
     enabled: canAssignMaterials,
+    placeholderData: (prev) => prev,
   });
 
   const { data: allEquipment = [] } = useQuery({
@@ -115,8 +119,18 @@ export default function Suppliers() {
 
   const availableMaterials = useMemo(() => {
     const taken = new Set(assignedMaterials.map((m) => String(m.materialId)));
-    return allMaterials.filter((m) => !taken.has(String(m._id)));
-  }, [allMaterials, assignedMaterials]);
+    const list = allMaterials.filter((m) => !taken.has(String(m._id)));
+    if (
+      pickMaterialId
+      && pickedMaterial
+      && String(pickedMaterial._id) === String(pickMaterialId)
+      && !taken.has(String(pickMaterialId))
+      && !list.some((m) => String(m._id) === String(pickMaterialId))
+    ) {
+      return [pickedMaterial, ...list];
+    }
+    return list;
+  }, [allMaterials, assignedMaterials, pickMaterialId, pickedMaterial]);
 
   const availableEquipment = useMemo(() => {
     const taken = new Set(assignedEquipment.map((e) => String(e.equipmentId)));
@@ -177,6 +191,8 @@ export default function Suppliers() {
       qc.invalidateQueries({ queryKey: ['materials'] });
       notify.success('Материаллар янгиланди');
       setPickMaterialId('');
+      setPickedMaterial(null);
+      setAssignMaterialQuery('');
       setAddUnitPrice('');
       setAddCurrency('UZS');
       setAddMinStock('');
@@ -234,6 +250,8 @@ export default function Suppliers() {
   const toggleExpand = (id) => {
     setExpandedId((prev) => (prev === id ? null : id));
     setPickMaterialId('');
+    setPickedMaterial(null);
+    setAssignMaterialQuery('');
     setAddUnitPrice('');
     setAddCurrency('UZS');
     setAddMinStock('');
@@ -458,14 +476,27 @@ export default function Suppliers() {
                                 <label className="label text-[11px] mb-1">Материал</label>
                                 <Combobox
                                   value={pickMaterialId}
-                                  onChange={setPickMaterialId}
+                                  onChange={(id) => {
+                                    setPickMaterialId(id || '');
+                                    if (!id) {
+                                      setPickedMaterial(null);
+                                      return;
+                                    }
+                                    const found = availableMaterials.find((m) => String(m._id) === String(id));
+                                    setPickedMaterial(found || null);
+                                  }}
                                   options={availableMaterials}
+                                  optionId={(m) => String(m._id)}
                                   optionLabel={(m) => m.name}
-                                  optionSubLabel={(m) => [m.sku, m.brand].filter(Boolean).join(' · ')}
-                                  placeholder={availableMaterials.length ? 'Материал танланг...' : 'Барча материаллар бириктирилган'}
-                                  searchPlaceholder="Қидириш..."
+                                  optionSubLabel={(m) => [m.sku, m.manufacturer, m.brand].filter(Boolean).join(' · ')}
+                                  optionSearchText={(m) => [m.name, m.sku, m.brand, m.manufacturer, m.category]
+                                    .filter(Boolean)
+                                    .join(' ')}
+                                  onQueryChange={setAssignMaterialQuery}
+                                  filterLocal={false}
+                                  placeholder={availableMaterials.length || pickMaterialId ? 'Материал танланг...' : 'Материал топилмади — қидиринг'}
+                                  searchPlaceholder="Номи, SKU, марка, ишлаб чиқарувчи..."
                                   emptyMessage="Материал топилмади"
-                                  disabled={!availableMaterials.length}
                                 />
                               </div>
                               {canSetPricing && (
@@ -490,7 +521,7 @@ export default function Suppliers() {
                                       onChange={(raw) => setAddUnitPrice(raw === '' ? '' : raw)}
                                       placeholder="Мажбурий"
                                       className={`input text-xs py-1.5 ${pickMaterialId && !(Number(addUnitPrice) > 0) ? 'border-amber-400' : ''}`}
-                                    />
+                                     decimals={3} />
                                   </div>
                                   <div className="sm:w-28">
                                     <label className="label text-[11px] mb-1">Мин. қолдиқ</label>
@@ -591,7 +622,7 @@ export default function Suppliers() {
                                               }))}
                                               placeholder="Нарх киритинг"
                                               className={`input text-xs py-1.5 ${priceMissing ? 'border-amber-400' : ''}`}
-                                            />
+                                             decimals={3} />
                                             {m.priceChanged && m.previousPrice != null && (
                                               <p className="text-[10px] text-amber-700 mt-1 font-medium">
                                                 Ўзгарди: {formatCurrency(m.previousPrice, m.currency || 'UZS')} → {formatCurrency(m.unitPrice || 0, m.currency || 'UZS')}
@@ -713,7 +744,7 @@ export default function Suppliers() {
                                       onChange={(raw) => setAddEqUnitPrice(raw === '' ? '' : raw)}
                                       placeholder="0"
                                       className="input text-xs py-1.5"
-                                    />
+                                     decimals={3} />
                                   </div>
                                 </>
                               )}
@@ -785,7 +816,7 @@ export default function Suppliers() {
                                               }))}
                                               placeholder="0"
                                               className="input text-xs py-1.5"
-                                            />
+                                             decimals={3} />
                                           </td>
                                         </>
                                       ) : (

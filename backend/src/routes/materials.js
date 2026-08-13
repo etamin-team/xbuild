@@ -90,10 +90,20 @@ router.get('/', checkPermission('materials', 'view'), async (req, res, next) => 
       })).distinct('materialId');
       filter._id = { $in: stockMatIds };
     }
-    if (search) filter.$or = [
-      { name: { $regex: search, $options: 'i' } },
-      { sku: { $regex: search, $options: 'i' } }
-    ];
+    if (search) {
+      const q = String(search).trim();
+      if (q) {
+        const escaped = q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        filter.$or = [
+          { name: { $regex: escaped, $options: 'i' } },
+          { sku: { $regex: escaped, $options: 'i' } },
+          { brand: { $regex: escaped, $options: 'i' } },
+          { manufacturer: { $regex: escaped, $options: 'i' } },
+          { barcode: { $regex: escaped, $options: 'i' } },
+          { category: { $regex: escaped, $options: 'i' } },
+        ];
+      }
+    }
     const [materials, total] = await Promise.all([
       Material.find(filter).sort({ name: 1 }).skip((page - 1) * limit).limit(parseInt(limit)),
       Material.countDocuments(filter)

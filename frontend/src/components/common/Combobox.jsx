@@ -14,6 +14,9 @@ const CLOSE_MS = 120; // matches --duration-dropdown-close
  *   optionId          — (item) => string id  (default: item._id)
  *   optionLabel       — (item) => string     (required)
  *   optionSubLabel    — (item) => string     (optional, shown as secondary line)
+ *   optionSearchText  — (item) => string     (optional, extra text used only for filtering)
+ *   onQueryChange     — (query) => void      (optional, for server-side search)
+ *   filterLocal       — if false, skip client filter (server already filtered)
  *   placeholder       — shown when nothing is selected
  *   searchPlaceholder — shown in the dropdown search input
  *   emptyMessage      — shown when no options match
@@ -28,6 +31,9 @@ export function Combobox({
   optionId = (o) => o._id,
   optionLabel = (o) => o?.name ?? String(o ?? ''),
   optionSubLabel,
+  optionSearchText,
+  onQueryChange,
+  filterLocal = true,
   placeholder = '— Танланг —',
   searchPlaceholder = 'Қидириш...',
   emptyMessage = 'Ҳеч нарса топилмади',
@@ -47,25 +53,32 @@ export function Combobox({
   const reactId = useId();
   const listboxId = `combobox-${reactId}`;
 
-  // Filter options by query (label + sublabel, case-insensitive)
+  // Filter options by query (label + sublabel + optional search text)
   const filtered = useMemo(() => {
+    if (!filterLocal) return options;
     const q = query.trim().toLowerCase();
     if (!q) return options;
     return options.filter((opt) => {
       const label = (optionLabel(opt) || '').toLowerCase();
       const sub = optionSubLabel ? (optionSubLabel(opt) || '').toLowerCase() : '';
-      return label.includes(q) || sub.includes(q);
+      const extra = optionSearchText ? (optionSearchText(opt) || '').toLowerCase() : '';
+      return label.includes(q) || sub.includes(q) || extra.includes(q);
     });
-  }, [options, query, optionLabel, optionSubLabel]);
+  }, [options, query, optionLabel, optionSubLabel, optionSearchText, filterLocal]);
 
-  const selected = options.find((opt) => optionId(opt) === value);
+  const selected = options.find((opt) => String(optionId(opt)) === String(value));
   const displayValue = selected ? optionLabel(selected) : '';
+
+  const setQueryAndNotify = (next) => {
+    setQuery(next);
+    onQueryChange?.(next);
+  };
 
   const openDropdown = () => {
     if (disabled) return;
     setOpen(true);
     setClosing(false);
-    setQuery('');
+    setQueryAndNotify('');
     setHighlighted(0);
   };
 
@@ -79,7 +92,7 @@ export function Combobox({
   };
 
   const selectOption = (opt) => {
-    onChange?.(optionId(opt));
+    onChange?.(String(optionId(opt)));
     closeDropdown();
     // Return focus to the trigger for keyboard users.
     requestAnimationFrame(() => triggerRef.current?.focus());
@@ -227,7 +240,7 @@ export function Combobox({
                 ref={searchRef}
                 type="text"
                 value={query}
-                onChange={(e) => setQuery(e.target.value)}
+                onChange={(e) => setQueryAndNotify(e.target.value)}
                 onKeyDown={onSearchKey}
                 placeholder={searchPlaceholder}
                 className="w-full pl-8 pr-3 py-1.5 text-sm rounded-lg border border-slate-200 bg-slate-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent placeholder:text-slate-400"
