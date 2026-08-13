@@ -7,7 +7,12 @@ const Project     = require('../models/Project');
 const StageExpense = require('../models/StageExpense');
 const Stage       = require('../models/Stage');
 const { success, created, error, notFound } = require('../utils/response');
-const { floorLabel, floorLabelFor, computeUndergroundCount } = require('../utils/floors');
+const { floorLabel, floorLabelFor, computeUndergroundCount, floorKind, isUndergroundFloor } = require('../utils/floors');
+const {
+  templateForKind,
+  templateTotal,
+  looksResidentialTemplate,
+} = require('../utils/floorSmetaTemplates');
 const {
   computeAllowance,
   spendZone,
@@ -31,24 +36,6 @@ function populateFloorSmeta(query) {
 
 router.use(authenticate);
 
-const FLOOR_TEMPLATE = () => [
-  { category:'materials', description:'Монолит плита (перекрытие)',       unit:'м²',   qty:320,  unitPrice:1_500_000 },
-  { category:'materials', description:'Арматура перекрытие D12-16',       unit:'тн',   qty:3,    unitPrice:9_800_000 },
-  { category:'materials', description:'Газосиликат блок (ташки деворлар)', unit:'м²',  qty:200,  unitPrice:  350_000 },
-  { category:'materials', description:'Гипс блок (ички перегородкалар)',  unit:'м²',   qty:150,  unitPrice:  180_000 },
-  { category:'materials', description:'Дераза ПВХ',                       unit:'м²',   qty:40,   unitPrice:1_200_000 },
-  { category:'materials', description:'Ички эшиклар (ламинация)',         unit:'дона', qty:8,    unitPrice:3_200_000 },
-  { category:'materials', description:'Штукатурка (деворлар)',            unit:'м²',   qty:700,  unitPrice:   28_000 },
-  { category:'materials', description:'Стяжка (пол)',                     unit:'м²',   qty:320,  unitPrice:   35_000 },
-  { category:'materials', description:'Ламинат/плитка (пол)',             unit:'м²',   qty:300,  unitPrice:  155_000 },
-  { category:'labor',     description:'Монолит ишлари меҳнати',           unit:'н/с',  qty:120,  unitPrice:   30_000 },
-  { category:'labor',     description:'Ғиштчи ва уста меҳнати',          unit:'н/с',  qty:100,  unitPrice:   28_000 },
-  { category:'labor',     description:'Отделочник меҳнати',               unit:'н/с',  qty:200,  unitPrice:   30_000 },
-  { category:'labor',     description:'Электромонтаж',                    unit:'н/с',  qty:80,   unitPrice:   32_000 },
-  { category:'labor',     description:'Сантехник ишлари',                 unit:'н/с',  qty:60,   unitPrice:   32_000 },
-  { category:'equipment', description:'Кран (материал кўтариш)',          unit:'смена', qty:3,   unitPrice:1_800_000 },
-].map(it => ({ ...it, amount: it.qty * it.unitPrice }));
-
 async function ensureFloors(tenantId, projectId) {
   const project = await Project.findOne({ _id: projectId, tenantId }).select('floors basementFloors podvalFloors parkingFloors');
   if (!project) return [];
@@ -66,14 +53,17 @@ async function ensureFloors(tenantId, projectId) {
   const existing = await FloorSmeta.find({ tenantId, projectId }).select('floorNumber');
   const existingNums = new Set(existing.map(f => f.floorNumber));
 
-  const toCreate = floorNums.filter(n => !existingNums.has(n)).map(n => ({
-    tenantId, projectId,
-    floorNumber: n,
-    label: floorLabelFor(project, n),
-    items: FLOOR_TEMPLATE(),
-    totalAmount: FLOOR_TEMPLATE().reduce((s, i) => s + i.amount, 0),
-    status: 'draft',
-  }));
+  const toCreate = floorNums.filter(n => !existingNums.has(n)).map(n => {
+    const items = templateForKind(floorKind(project, n));
+    return {
+      tenantId, projectId,
+      floorNumber: n,
+      label: floorLabelFor(project, n),
+      items,
+      totalAmount: templateTotal(items),
+      status: 'draft',
+    };
+  });
 
   if (toCreate.length) {
     await FloorSmeta.insertMany(toCreate, { ordered: false }).catch(() => {});
@@ -260,9 +250,16 @@ router.post('/:id/apply-template', authorize('admin','super_admin','foreman'), a
   try {
     const floor = await FloorSmeta.findOne({ _id: req.params.id, tenantId: req.tenantId });
     if (!floor) return notFound(res);
-    const tpl = FLOOR_TEMPLATE();
+    const project = await Project.findOne({ _id: floor.projectId, tenantId: req.tenantId })
+      .select('floors basementFloors podvalFloors parkingFloors').lean();
+    const kind = floorKind(project, floor.floorNumber);
+    const forceResidential = req.body?.template === 'residential';
+    if (isUndergroundFloor(project, floor.floorNumber) && forceResidential && !req.body?.confirmResidential) {
+      return error(res, 'Подвал/паркингга хонадон безак шаблони юклаш хавфли. Тасдиқланг (confirmResidential).', 400);
+    }
+    const tpl = forceResidential ? templateForKind('residential') : templateForKind(kind);
     floor.items       = tpl;
-    floor.totalAmount = tpl.reduce((s, i) => s + i.amount, 0);
+    floor.totalAmount = templateTotal(tpl);
     floor.status      = 'draft';
     await floor.save();
     return success(res, floor);
@@ -276,6 +273,15 @@ router.post('/:id/copy-from/:sourceId', authorize('admin','super_admin','foreman
       FloorSmeta.findOne({ _id: req.params.sourceId, tenantId: req.tenantId }),
     ]);
     if (!target || !source) return notFound(res);
+    const project = await Project.findOne({ _id: target.projectId, tenantId: req.tenantId })
+      .select('floors basementFloors podvalFloors parkingFloors').lean();
+    if (
+      isUndergroundFloor(project, target.floorNumber)
+      && looksResidentialTemplate(source.items)
+      && !req.body?.confirmResidential
+    ) {
+      return error(res, 'Подвал/паркингга хонадон сметасини нусхалаш хавфли (дераза, ламинат, отделка). Тасдиқланг (confirmResidential).', 400);
+    }
     target.items       = source.items.map(it => ({ ...it.toObject(), _id: new mongoose.Types.ObjectId() }));
     target.totalAmount = target.items.reduce((s, i) => s + i.amount, 0);
     target.status      = 'draft';

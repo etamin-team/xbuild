@@ -175,6 +175,22 @@ export function listProjectFloorNumbers(project) {
   return nums;
 }
 
+export function floorKind(project, n) {
+  const num = Number(n);
+  if (!Number.isFinite(num)) return 'residential';
+  if (num === 0) return 'technical';
+  if (num > 0) return 'residential';
+  const { podval } = undergroundConfig(project || {});
+  const k = Math.abs(num);
+  if (k <= podval) return 'podval';
+  return 'parking';
+}
+
+export function isUndergroundFloor(project, n) {
+  const kind = floorKind(project, n);
+  return kind === 'podval' || kind === 'parking' || kind === 'technical';
+}
+
 // Print an HTML document via a hidden iframe instead of window.open, so the
 // browser's popup blocker never silences it and no stray tab is left open.
 // Returns true if the print was dispatched.

@@ -16,9 +16,10 @@ import api from '../../api';
 import { formatCurrency } from '../../utils/format';
 import { useAuthStore } from '../../store/authStore';
 import { useNotify } from '../../hooks/useNotify';
+import { useConfirm } from '../../hooks/useConfirm';
 import { PageWrapper } from '../../components/layout/PageWrapper';
 import { SumInput } from '../../components/common/SumInput';
-import { floorLabel } from '../../components/common/qrLabel';
+import { floorLabel, isUndergroundFloor } from '../../components/common/qrLabel';
 import { SmetaMaterialPicker, useSmetaMaterialCatalog } from './SmetaMaterialPicker';
 import {
   materialFromSmetaItem,
@@ -114,6 +115,7 @@ function zoneOf(row) {
 
 function PlanForm({ floor, onSaved }) {
   const notify  = useNotify();
+  const confirm = useConfirm();
   const user    = useAuthStore(s => s.user);
   const canApprove = ['admin','super_admin'].includes(user?.role);
   const qc = useQueryClient();
@@ -218,8 +220,23 @@ function PlanForm({ floor, onSaved }) {
   };
 
   const handleTemplate = async () => {
-    if (rows.some(r => r.description?.trim())) {
-      if (!window.confirm('Мавжуд маълумотлар ўчириб шаблон юкланади. Давом этасизми?')) return;
+    const underground = isUndergroundFloor(null, floor?.floorNumber);
+    if (underground) {
+      const ok = await confirm({
+        title: 'Техник шаблон',
+        message: `${floor?.label || 'Бу қават'} — подвал/паркинг. Хонадон безаги (дераза, ламинат, ички эшик, отделочник) қўшилмайди.\nГидроизоляция, бетон пол ва MEP шаблони юкланади.`,
+        confirmText: 'Техник шаблон',
+        variant: 'warning',
+      });
+      if (!ok) return;
+    } else if (rows.some(r => r.description?.trim())) {
+      const ok = await confirm({
+        title: 'Шаблон юклаш',
+        message: 'Мавжуд маълумотлар ўчириб хонадон шаблони юкланади. Давом этасизми?',
+        confirmText: 'Юклаш',
+        variant: 'warning',
+      });
+      if (!ok) return;
     }
     setApplyingTpl(true);
     try {
@@ -227,7 +244,7 @@ function PlanForm({ floor, onSaved }) {
       const items = res.data?.items || [];
       setRows(items.length ? items.map(mapFloorItem) : [makeRow()]);
       qc.invalidateQueries({ queryKey: ['floor-smeta'] });
-      notify.success('Шаблон юкланди!');
+      notify.success(underground ? 'Техник шаблон юкланди' : 'Шаблон юкланди!');
     } catch(e) { notify.error(e.message||'Хато'); }
     finally { setApplyingTpl(false); }
   };
@@ -1251,6 +1268,7 @@ export default function FloorSmeta() {
   const canEdit = ['admin','super_admin','foreman'].includes(user?.role);
   const canApprove = ['admin','super_admin'].includes(user?.role);
   const notify  = useNotify();
+  const confirm = useConfirm();
   const qc      = useQueryClient();
 
   const [selectedProjectId, setSelectedProjectId] = useState(null);
@@ -1302,7 +1320,8 @@ export default function FloorSmeta() {
   const selectedFloor = floors?.find(f => f._id === selectedFloorId);
 
   const copyMut = useMutation({
-    mutationFn: ({ targetId, sourceId }) => api.post(`/floor-smeta/${targetId}/copy-from/${sourceId}`),
+    mutationFn: ({ targetId, sourceId, confirmResidential }) =>
+      api.post(`/floor-smeta/${targetId}/copy-from/${sourceId}`, confirmResidential ? { confirmResidential: true } : {}),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['floor-smeta'] });
       notify.success('Смета нусхаланди!');
@@ -1524,7 +1543,24 @@ export default function FloorSmeta() {
                           <p className="px-3 py-1.5 text-[10px] font-bold text-slate-400 uppercase">Қайси қаватдан нусхаланади?</p>
                           {(floors||[]).filter(f=>f._id!==selectedFloorId).map(f=>(
                             <button key={f._id}
-                              onClick={()=>copyMut.mutate({targetId:selectedFloorId,sourceId:f._id})}
+                              onClick={async () => {
+                                const underground = isUndergroundFloor(selectedProject, selectedFloor.floorNumber);
+                                const residential = (f.items || []).some((it) =>
+                                  /Дераза ПВХ|Ички эшиклар|Ламинат|Отделочник/.test(it.description || ''));
+                                if (underground && residential) {
+                                  const ok = await confirm({
+                                    title: 'Хонадон сметасини нусхалаш',
+                                    message: `«${f.label}» да дераза / ламинат / отделка бор. ${selectedFloor.label} подвал/паркинг.\nДавом этсангиз хонадон безаги юкланади.`,
+                                    confirmText: 'Барибир нусхалаш',
+                                    variant: 'warning',
+                                  });
+                                  if (!ok) return;
+                                  copyMut.mutate({ targetId: selectedFloorId, sourceId: f._id, confirmResidential: true });
+                                } else {
+                                  copyMut.mutate({ targetId: selectedFloorId, sourceId: f._id });
+                                }
+                                setCopyingFrom(null);
+                              }}
                               className="w-full text-left px-3 py-2 text-xs text-slate-700 hover:bg-indigo-50 hover:text-indigo-700">
                               {f.label} — {fmtM(f.totalAmount||0)}
                             </button>
