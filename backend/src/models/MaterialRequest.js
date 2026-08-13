@@ -12,7 +12,7 @@ const materialRequestSchema = new mongoose.Schema({
   }],
   blockId: { type: mongoose.Schema.Types.ObjectId, ref: 'Project', required: true },
   stageId: { type: mongoose.Schema.Types.ObjectId, ref: 'Stage', default: null },
-  floor: { type: Number, required: true },
+  floor: { type: Number, default: null },
   floorLabel: { type: String, default: null },
   requestedFor: { type: Date, default: null },
   notes: { type: String, default: '' },

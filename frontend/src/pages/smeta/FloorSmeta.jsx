@@ -574,7 +574,6 @@ function AnalysisTab({ floor, summary }) {
   const planned   = floor.totalAmount || 0;
   const actual    = floorRow?.actual || 0;
   const directAct = floorRow?.directActual || 0;
-  const commonAct = floorRow?.commonActual || 0;
   const variance  = actual - planned;
   const isOver    = variance > 0;
   const pct       = planned > 0 ? Math.round((actual / planned) * 100) : 0;
@@ -721,13 +720,12 @@ function AnalysisTab({ floor, summary }) {
 function SummaryTab({ projectId, floors, summary, onExport }) {
   if (!summary) return <div className="flex items-center justify-center h-48 text-slate-400 text-sm">Маълумот юкланмоқда...</div>;
 
-  const { floors: rows, summary: totals } = summary;
+  const { floors: rows, summary: totals, umumiy } = summary;
   const chartData = rows.map(r => ({
     name:    r.label,
     planned: r.planned,
     actual:  r.actual,
     direct:  r.directActual,
-    common:  r.commonActual,
   }));
 
   return (
@@ -740,13 +738,11 @@ function SummaryTab({ projectId, floors, summary, onExport }) {
         </div>
         <div className="bg-white rounded-2xl p-4 border border-slate-200 shadow-sm">
           <p className="text-xs text-slate-400 mb-1">Жами харажат</p>
-          <p className="text-xl font-bold text-slate-900">{formatCurrency(totals.totalActual)}</p>
+          <p className="text-xl font-bold text-slate-900">{formatCurrency(totals.assignedActual || totals.totalActual)}</p>
           <div className="mt-1 space-y-0.5">
-            {totals.assignedActual > 0 && (
-              <p className="text-[10px] text-emerald-600">↳ боғланган: {fmtM(totals.assignedActual)}</p>
-            )}
-            {totals.commonActual > 0 && (
-              <p className="text-[10px] text-slate-400">↳ умумий: {fmtM(totals.commonActual)}</p>
+            <p className="text-[10px] text-emerald-600">↳ қаватлар: {fmtM(totals.assignedActual)}</p>
+            {(umumiy?.actual > 0 || totals.commonActual > 0) && (
+              <p className="text-[10px] text-slate-500">↳ умумий (алоҳида): {fmtM(umumiy?.actual || totals.commonActual)}</p>
             )}
           </div>
         </div>
@@ -815,8 +811,6 @@ function SummaryTab({ projectId, floors, summary, onExport }) {
                       </td>
                       <td className="px-3 py-2 text-right text-indigo-700 font-semibold">{fmtM(r.planned)}</td>
                       <td className="px-3 py-2 text-right text-emerald-600 font-semibold">{fmtM(r.directActual)}</td>
-                      <td className="px-3 py-2 text-right text-slate-400">{r.commonActual > 0 ? `+${fmtM(r.commonActual)}` : '—'}</td>
-                      <td className="px-3 py-2 text-right font-bold text-slate-800">{fmtM(r.actual)}</td>
                       <td className={`px-3 py-2 text-right font-bold ${over?'text-red-600':'text-emerald-600'}`}>
                         {over?'+':''}{fmtM(r.variance)}
                       </td>
@@ -839,11 +833,9 @@ function SummaryTab({ projectId, floors, summary, onExport }) {
               </tbody>
               <tfoot className="border-t-2 border-slate-200 bg-indigo-50">
                 <tr>
-                  <td className="px-3 py-2.5 font-bold text-slate-900 text-xs">ЖАМИ:</td>
+                  <td className="px-3 py-2.5 font-bold text-slate-900 text-xs">ЖАМИ (қаватлар):</td>
                   <td className="px-3 py-2.5 text-right font-bold text-indigo-700">{fmtM(totals.totalPlanned)}</td>
                   <td className="px-3 py-2.5 text-right font-bold text-emerald-600">{fmtM(totals.assignedActual)}</td>
-                  <td className="px-3 py-2.5 text-right text-slate-500">{totals.commonActual > 0 ? `+${fmtM(totals.commonActual)}` : '—'}</td>
-                  <td className="px-3 py-2.5 text-right font-bold text-slate-800">{fmtM(totals.totalActual)}</td>
                   <td className={`px-3 py-2.5 text-right font-bold ${totals.totalVariance>0?'text-red-600':'text-emerald-600'}`}>
                     {totals.totalVariance>0?'+':''}{fmtM(totals.totalVariance)}
                   </td>
@@ -1386,8 +1378,18 @@ export default function FloorSmeta() {
     const summaryData = [
       ['Қават', 'Режа (сўм)', 'Факт (сўм)', 'Фарқ', '%', 'Ҳолат'],
       ...summary.floors.map(r => [r.label, r.planned, r.actual, r.variance, r.pct+'%', r.status==='approved'?'Тасдиқланган':'Лойиҳа']),
-      ['ЖАМИ', summary.summary.totalPlanned, summary.summary.totalActual, summary.summary.totalVariance, summary.summary.pct+'%', ''],
+      ['ЖАМИ (қаватлар)', summary.summary.totalPlanned, summary.summary.assignedActual, summary.summary.totalVariance, summary.summary.pct+'%', ''],
     ];
+    if (summary.umumiy) {
+      summaryData.push([
+        summary.umumiy.label || 'Умумий / қаватга боғланмаган',
+        summary.umumiy.planned || 0,
+        summary.umumiy.actual || 0,
+        summary.umumiy.variance || 0,
+        (summary.umumiy.pct || 0)+'%',
+        'Блок',
+      ]);
+    }
     XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(summaryData), 'Хулоса');
 
     floors.forEach(f => {
@@ -1516,13 +1518,25 @@ export default function FloorSmeta() {
                   })}
 
                   {(floors||[]).length > 0 && (
-                    <button onClick={()=>setTab('summary')}
-                      className={`w-full text-left px-3 py-2 border-l-2 transition-colors mt-1 ${tab==='summary'?'border-emerald-500 bg-emerald-50':'border-transparent hover:bg-slate-50'}`}>
-                      <div className="flex items-center gap-1.5">
-                        <BarChart3 size={10} className={tab==='summary'?'text-emerald-500':'text-slate-400'}/>
-                        <span className={`text-xs font-semibold ${tab==='summary'?'text-emerald-700':'text-slate-600'}`}>Сводный отчёт</span>
-                      </div>
-                    </button>
+                    <>
+                      <button onClick={()=>setTab('summary')}
+                        className={`w-full text-left px-3 py-2 border-l-2 transition-colors mt-1 ${tab==='summary'?'border-slate-500 bg-slate-50':'border-transparent hover:bg-slate-50'}`}>
+                        <div className="flex items-center gap-1.5">
+                          <Layers size={10} className="text-slate-400"/>
+                          <span className="text-xs font-medium text-slate-600">Умумий / қаватга боғланмаган</span>
+                          {(summary?.umumiy?.actual > 0) && (
+                            <span className="ml-auto text-[9px] font-bold text-slate-500">{fmtM(summary.umumiy.actual)}</span>
+                          )}
+                        </div>
+                      </button>
+                      <button onClick={()=>setTab('summary')}
+                        className={`w-full text-left px-3 py-2 border-l-2 transition-colors mt-1 ${tab==='summary'?'border-emerald-500 bg-emerald-50':'border-transparent hover:bg-slate-50'}`}>
+                        <div className="flex items-center gap-1.5">
+                          <BarChart3 size={10} className={tab==='summary'?'text-emerald-500':'text-slate-400'}/>
+                          <span className={`text-xs font-semibold ${tab==='summary'?'text-emerald-700':'text-slate-600'}`}>Сводный отчёт</span>
+                        </div>
+                      </button>
+                    </>
                   )}
                 </div>
               )}
