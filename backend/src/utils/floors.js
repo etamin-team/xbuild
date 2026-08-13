@@ -64,4 +64,23 @@ async function computeUndergroundCount({ tenantId, projectId, basementFloors, po
   return Math.max(manual, salesDeep);
 }
 
-module.exports = { floorLabel, floorLabelFor, undergroundConfig, computeUndergroundCount };
+/**
+ * Real floor numbers for a project: underground (-U … -1) then 1…N.
+ * Used for stage linking so the picker matches floor-smeta (podval/parking included).
+ */
+function listProjectFloorNumbers(project) {
+  const above = Math.max(0, Math.floor(Number(project && project.floors) || 0));
+  const { total: under } = undergroundConfig(project);
+  const nums = [];
+  for (let i = under; i >= 1; i -= 1) nums.push(-i);
+  for (let i = 1; i <= above; i += 1) nums.push(i);
+  return nums;
+}
+
+module.exports = {
+  floorLabel,
+  floorLabelFor,
+  undergroundConfig,
+  computeUndergroundCount,
+  listProjectFloorNumbers,
+};

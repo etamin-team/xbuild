@@ -165,6 +165,16 @@ export function floorLabelFor(project, n) {
   return parkIdx === 1 ? 'Паркинг' : `Паркинг-${parkIdx}`;
 }
 
+/** Real floor numbers for a project: underground (-U … -1) then 1…N. */
+export function listProjectFloorNumbers(project) {
+  const above = Math.max(0, Math.floor(Number(project?.floors) || 0));
+  const { total: under } = undergroundConfig(project);
+  const nums = [];
+  for (let i = under; i >= 1; i -= 1) nums.push(-i);
+  for (let i = 1; i <= above; i += 1) nums.push(i);
+  return nums;
+}
+
 // Print an HTML document via a hidden iframe instead of window.open, so the
 // browser's popup blocker never silences it and no stray tab is left open.
 // Returns true if the print was dispatched.

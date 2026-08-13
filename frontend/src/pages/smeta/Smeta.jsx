@@ -17,6 +17,9 @@ import { useNotify } from '../../hooks/useNotify';
 import { useConfirm } from '../../hooks/useConfirm';
 import { SumInput } from '../../components/common/SumInput';
 import { canViewProductPrices } from '../../utils/priceVisibility';
+import { floorLabelFor } from '../../components/common/qrLabel';
+import { getStageFloorBinding } from '../../constants/stageFloorBinding';
+import { StageFloorAssign } from './StageFloorAssign';
 
 const CATS = [
   { value: 'materials', label: 'Материаллар', icon: Package, badge: 'bg-blue-100 text-blue-700', bar: 'bg-blue-500' },
@@ -1268,8 +1271,11 @@ function AnalysisView({ stage }) {
 
 export default function Smeta() {
   const navigate = useNavigate();
+  const notify = useNotify();
+  const confirm = useConfirm();
   const user = useAuthStore(s => s.user);
   const canEdit = ['admin', 'super_admin', 'foreman'].includes(user?.role);
+  const canAssignFloor = ['admin', 'super_admin'].includes(user?.role);
   const qc = useQueryClient();
 
   const [selectedStageId, setSelectedStageId] = useState(null);
@@ -1368,6 +1374,16 @@ export default function Smeta() {
 
   const [assigningFloor, setAssigningFloor] = useState(false);
   const handleFloorAssign = async (floorNumber) => {
+    const mode = getStageFloorBinding(selectedStage?.type);
+    if (mode === 'general' && selectedStage?.floorNumber != null && floorNumber === '') {
+      const ok = await confirm({
+        title: 'Қаватдан ажратиш',
+        message: 'Умумий босқич (майдонни тайёрлаш, пойдевор, топшириш) қаватга боғланмайди. Боғланиш ўчирилади — Умумий / қаватга боғланмаган.',
+        confirmText: 'Ҳа, ажратиш',
+        variant: 'warning',
+      });
+      if (!ok) return;
+    }
     const val = floorNumber === '' ? null : Number(floorNumber);
     setAssigningFloor(true);
     try {
@@ -1375,9 +1391,22 @@ export default function Smeta() {
       const updated = res.data || res;
       setSelectedStage(prev => ({ ...prev, floorNumber: updated.floorNumber ?? val }));
       qc.invalidateQueries({ queryKey: ['stages-smeta-all'] });
-    } catch {  }
-    finally { setAssigningFloor(false); }
+      notify.success(val == null ? 'Қаватдан ажратилди' : 'Қаватга боғланди');
+    } catch (e) {
+      notify.error(e.message || 'Қаватга боғлаб бўлмади');
+    } finally {
+      setAssigningFloor(false);
+    }
   };
+
+  const selectedProjectMeta = useMemo(() => {
+    const pid = typeof selectedStage?.projectId === 'string'
+      ? selectedStage.projectId
+      : selectedStage?.projectId?._id;
+    const fromList = (projects || []).find(p => String(p._id) === String(pid));
+    const embedded = typeof selectedStage?.projectId === 'object' ? selectedStage.projectId : null;
+    return { ...(fromList || {}), ...(embedded || {}) };
+  }, [selectedStage, projects]);
 
   const budgetPlanned = selectedStage?.budget?.planned || 0;
   const budgetDiff = grandTotal - budgetPlanned;
@@ -1475,13 +1504,26 @@ export default function Smeta() {
                           {(stage.smetaItems?.length > 0 && stage.smetaStatus !== 'approved') && (
                             <span className="text-[9px] font-semibold text-amber-600 bg-amber-100 px-1.5 py-0.5 rounded">Лойиҳа</span>
                           )}
-                          {stage.floorNumber != null ? (
-                            <span className="text-[9px] font-bold text-indigo-700 bg-indigo-100 px-1.5 py-0.5 rounded flex items-center gap-0.5">
-                              <Link2 size={7} />{stage.floorNumber}-қ
-                            </span>
-                          ) : (stage.projectId?.floors > 0) && (
-                            <span className="text-[9px] text-slate-400 px-1 py-0.5 rounded">қавт—</span>
-                          )}
+                          {(() => {
+                            const mode = getStageFloorBinding(stage.type);
+                            const project = typeof stage.projectId === 'object' ? stage.projectId : null;
+                            if (stage.floorNumber != null) {
+                              return (
+                                <span className={`text-[9px] font-bold px-1.5 py-0.5 rounded flex items-center gap-0.5 ${
+                                  mode === 'general' ? 'text-amber-700 bg-amber-100' : 'text-indigo-700 bg-indigo-100'
+                                }`}>
+                                  <Link2 size={7} />{floorLabelFor(project, stage.floorNumber)}
+                                </span>
+                              );
+                            }
+                            if (mode === 'general') {
+                              return <span className="text-[9px] text-slate-400 px-1 py-0.5 rounded">умумий</span>;
+                            }
+                            if (mode === 'floor_required') {
+                              return <span className="text-[9px] font-semibold text-amber-600 bg-amber-50 px-1 py-0.5 rounded">қават?</span>;
+                            }
+                            return null;
+                          })()}
                           {(stage.budget?.actual || 0) > 0 && (
                             <span className="text-[10px] text-slate-400">{formatCurrency(stage.budget.actual)}</span>
                           )}
@@ -1557,33 +1599,13 @@ export default function Smeta() {
                     )}
                   </div>
 
-                  {(selectedStage?.projectId?.floors > 0) && (
-                    <div className="flex items-center gap-2 mt-3 pt-3 border-t border-slate-100">
-                      <Link2 size={13} className="text-indigo-400 shrink-0" />
-                      <span className="text-xs text-slate-500 font-medium">Қаватга боғлаш:</span>
-                      <select
-                        value={selectedStage?.floorNumber ?? ''}
-                        onChange={e => handleFloorAssign(e.target.value)}
-                        disabled={assigningFloor}
-                        className="text-xs border border-slate-200 rounded-xl px-2.5 py-1.5 focus:outline-none focus:ring-2 focus:ring-indigo-300 bg-white font-semibold text-slate-700 disabled:opacity-60"
-                      >
-                        <option value="">— Умумий (барча қаватларга) —</option>
-                        {Array.from({ length: selectedStage.projectId.floors }, (_, i) => i + 1).map(n => (
-                          <option key={n} value={n}>{n}-қават</option>
-                        ))}
-                      </select>
-                      {assigningFloor && <Loader2 size={13} className="text-indigo-400 animate-spin" />}
-                      {selectedStage?.floorNumber != null ? (
-                        <span className="text-[11px] font-bold text-indigo-700 bg-indigo-100 px-2 py-0.5 rounded-lg flex items-center gap-1">
-                          <Link2 size={9} /> {selectedStage.floorNumber}-қаватга боғланган
-                        </span>
-                      ) : (
-                        <span className="text-[11px] text-slate-400 bg-slate-100 px-2 py-0.5 rounded-lg">
-                          Умумий харажат (пропорционал тақсимланади)
-                        </span>
-                      )}
-                    </div>
-                  )}
+                  <StageFloorAssign
+                    stage={selectedStage}
+                    project={selectedProjectMeta}
+                    canAssign={canAssignFloor}
+                    assigning={assigningFloor}
+                    onAssign={handleFloorAssign}
+                  />
                 </div>
 
                 <div className="flex gap-5 flex-wrap">

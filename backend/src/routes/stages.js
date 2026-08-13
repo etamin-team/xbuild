@@ -2,6 +2,7 @@ const express = require('express');
 const router = express.Router();
 const { authenticate, authorize } = require('../middleware/auth');
 const Stage = require('../models/Stage');
+const Project = require('../models/Project');
 const StageExpense = require('../models/StageExpense');
 const StockMovement = require('../models/StockMovement');
 const Worker = require('../models/Worker');
@@ -9,6 +10,14 @@ const { success, created, paginated, notFound, error } = require('../utils/respo
 const { syncProjectActualBudget } = require('../utils/projectBudget');
 const { getDefaultSmetaItems }    = require('../utils/smetaTemplates');
 const { sanitizeObjectIds } = require('../utils/objectIds');
+const { getStageFloorBinding, resolveStageFloorNumber } = require('../utils/stageFloorBinding');
+
+const PROJECT_FLOOR_SELECT = 'name floors basementFloors podvalFloors parkingFloors';
+
+async function loadProjectFloors(tenantId, projectId) {
+  if (!projectId) return null;
+  return Project.findOne({ _id: projectId, tenantId }).select(PROJECT_FLOOR_SELECT).lean();
+}
 
 router.use(authenticate);
 
@@ -21,7 +30,7 @@ router.get('/', async (req, res, next) => {
     if (projectId) filter.projectId = projectId;
     const [stages, total] = await Promise.all([
       Stage.find(filter)
-        .populate('projectId', 'name floors')
+        .populate('projectId', PROJECT_FLOOR_SELECT)
         .sort({ projectId: 1, order: 1, createdAt: 1 })
         .skip((page - 1) * limit)
         .limit(parseInt(limit)),
@@ -40,6 +49,15 @@ router.post('/', authorize('admin', 'super_admin'), async (req, res, next) => {
     const body = { ...req.body };
     sanitizeObjectIds(body, OPTIONAL_STAGE_OBJECT_ID_KEYS);
 
+    const project = await loadProjectFloors(req.tenantId, body.projectId);
+    const resolvedFloor = resolveStageFloorNumber({
+      type: stageType,
+      floorNumber: getStageFloorBinding(stageType) === 'general' ? null : body.floorNumber,
+      project,
+    });
+    if (!resolvedFloor.ok) return error(res, resolvedFloor.message, 400);
+    body.floorNumber = resolvedFloor.floorNumber;
+
     const stage = new Stage({
       ...body,
       tenantId:   req.tenantId,
@@ -53,14 +71,14 @@ router.post('/', authorize('admin', 'super_admin'), async (req, res, next) => {
     });
     await stage.save();
     await syncProjectActualBudget(stage.projectId, req.tenantId);
-    await stage.populate('projectId', 'name');
+    await stage.populate('projectId', PROJECT_FLOOR_SELECT);
     return created(res, stage);
   } catch (err) { next(err); }
 });
 
 router.get('/:id', async (req, res, next) => {
   try {
-    const stage = await Stage.findOne({ _id: req.params.id, tenantId: req.tenantId }).populate('projectId', 'name floors');
+    const stage = await Stage.findOne({ _id: req.params.id, tenantId: req.tenantId }).populate('projectId', PROJECT_FLOOR_SELECT);
     if (!stage) return notFound(res);
     return success(res, stage);
   } catch (err) { next(err); }
@@ -125,17 +143,31 @@ router.get('/:id/stats', async (req, res, next) => {
 
 router.put('/:id', authorize('admin', 'super_admin'), async (req, res, next) => {
   try {
-    const currentStage = await Stage.findOne({ _id: req.params.id, tenantId: req.tenantId }).select('projectId');
+    const currentStage = await Stage.findOne({ _id: req.params.id, tenantId: req.tenantId }).select('projectId type floorNumber');
     if (!currentStage) return notFound(res);
 
     const body = { ...req.body };
     sanitizeObjectIds(body, OPTIONAL_STAGE_OBJECT_ID_KEYS);
 
+    const nextType = body.type || currentStage.type;
+    const project = await loadProjectFloors(req.tenantId, body.projectId || currentStage.projectId);
+    if (Object.prototype.hasOwnProperty.call(body, 'floorNumber')) {
+      const resolvedFloor = resolveStageFloorNumber({
+        type: nextType,
+        floorNumber: body.floorNumber,
+        project,
+      });
+      if (!resolvedFloor.ok) return error(res, resolvedFloor.message, 400);
+      body.floorNumber = resolvedFloor.floorNumber;
+    } else if (Object.prototype.hasOwnProperty.call(body, 'type') && getStageFloorBinding(nextType) === 'general') {
+      body.floorNumber = null;
+    }
+
     const stage = await Stage.findOneAndUpdate(
       { _id: req.params.id, tenantId: req.tenantId },
       body,
       { new: true }
-    ).populate('projectId', 'name floors');
+    ).populate('projectId', PROJECT_FLOOR_SELECT);
     await syncProjectActualBudget(stage.projectId._id || stage.projectId, req.tenantId);
     if (String(currentStage.projectId) !== String(stage.projectId._id || stage.projectId)) {
       await syncProjectActualBudget(currentStage.projectId, req.tenantId);
@@ -210,6 +242,9 @@ router.post('/:id/smeta/approve', authorize('admin', 'super_admin'), async (req,
     if (!stage) return notFound(res);
     if (!stage.smetaItems || !stage.smetaItems.length)
       return error(res, 'Смета элементлари мавжуд эмас', 400);
+    if (getStageFloorBinding(stage.type) === 'floor_required' && (stage.floorNumber === null || stage.floorNumber === undefined)) {
+      return error(res, 'Қаватли босқич учун қават танланиши шарт', 400);
+    }
 
     stage.smetaStatus     = 'approved';
     stage.smetaApprovedBy = req.user._id;

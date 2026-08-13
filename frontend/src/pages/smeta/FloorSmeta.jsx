@@ -633,9 +633,9 @@ function SummaryTab({ projectId, floors, summary, onExport }) {
         <div className="flex items-start gap-3 px-4 py-3 bg-amber-50 border border-amber-200 rounded-2xl text-xs text-amber-800">
           <AlertTriangle size={14} className="text-amber-500 shrink-0 mt-0.5" />
           <span>
-            <strong>{formatCurrency(totals.commonActual)}</strong> — қаватга боғланмаган этаплар харажати.
-            Барча {totals.floorCount} та қаватга тенг тақсимланди (<strong>{fmtM(Math.round(totals.commonActual / totals.floorCount))}</strong> /қават).
-            Аниқ натижа учун /smeta саҳифасида ҳар бир этапни тегишли қаватга боғланг.
+            <strong>{formatCurrency(totals.commonActual)}</strong> — умумий / қаватга боғланмаган босқичлар харажати.
+            Қаватли босқичларнигина (каркас, деворлар, таъмир) қаватга боғланг.
+            Майдонни тайёрлаш, пойдевор, топшириш қаватга боғланмайди.
           </span>
         </div>
       )}
@@ -945,7 +945,7 @@ function ExpenseLogTab({ projectId, floor }) {
         <div className="flex flex-col items-center justify-center py-16 bg-white rounded-2xl border border-dashed border-slate-200">
           <Receipt size={36} className="text-slate-300 mb-3"/>
           <p className="text-sm font-semibold text-slate-500">Харажатлар топилмади</p>
-          <p className="text-xs text-slate-400 mt-1">/smeta саҳифасида этапни ушбу қаватга боғланг ва харажат киритинг</p>
+          <p className="text-xs text-slate-400 mt-1">Қаватли босқичлар учун /smeta да қаватни танланг. Умумий босқичлар қаватга боғланмайди.</p>
         </div>
       )}
 
