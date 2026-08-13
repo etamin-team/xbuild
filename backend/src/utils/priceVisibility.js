@@ -1,8 +1,9 @@
 /**
  * Product / material cost visibility.
  * Foreman (prorab) and usta must not see catalog or stock unit prices.
- * Material catalog prices are display mirrors only — set on Таъминотчилар.
- * Admin / accountant may override unitCost on warehouse кирим for corrections.
+ * Material catalog prices are display mirrors — source of truth is supplier+material.
+ * Warehouse кирим may set/update that supplier's price (and attach the material).
+ * Admin / accountant may still override unitCost on warehouse adjust.
  */
 
 const PRICE_HIDDEN_ROLES = new Set(['foreman', 'usta']);
