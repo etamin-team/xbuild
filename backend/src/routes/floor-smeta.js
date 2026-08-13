@@ -312,9 +312,21 @@ router.get('/project/:projectId/summary', async (req, res, next) => {
       }
     });
 
-    const commonPerFloor = floorCount > 0 ? Math.round(commonActual / floorCount) : 0;
     const stagePlanned   = stageAgg[0]?.totalPlanned || 0;
     const stageActual    = stageAgg[0]?.totalActual  || 0;
+
+    const unboundStages = await Stage.find({
+      tenantId: tid,
+      projectId: pid,
+      $or: [{ floorNumber: null }, { floorNumber: { $exists: false } }],
+    }).select('budget.planned budget.actual smetaItems').lean();
+    const umumiyPlanned = unboundStages.reduce((s, st) => {
+      const fromBudget = Number(st.budget?.planned) || 0;
+      if (fromBudget > 0) return s + fromBudget;
+      const fromItems = (st.smetaItems || []).reduce((x, it) => x + (Number(it.amount) || 0), 0);
+      return s + fromItems;
+    }, 0);
+    const umumiyPct = umumiyPlanned > 0 ? Math.round((commonActual / umumiyPlanned) * 100) : 0;
 
     const CATS_LIST = ['materials','labor','equipment','logistics','admin','other'];
 
@@ -324,13 +336,14 @@ router.get('/project/:projectId/summary', async (req, res, next) => {
       // StageExpense path already in expenseDirect; custodySpend is materials issued/transferred to floor.
       // getFloorDirectSpend also sums StageExpense — avoid double-count by using its custodySpend only.
       const directActual = expenseDirect + custodySpend;
-      const actual       = directActual + commonPerFloor;
+      // TZ §4.1b: do not inject an equal share of Умумий spend into each floor.
+      const actual       = directActual;
       const catActual    = floorCatMap[f.floorNumber] || {};
 
       const { planned, limitPct, approvedExtra, allowed } = computeAllowance(f);
       const variance    = actual - planned;
       const pct         = planned > 0 ? Math.round((actual / planned) * 100) : 0;
-      const directPct   = planned > 0 ? Math.round((directActual / planned) * 100) : 0;
+      const directPct   = pct;
       const zone        = spendZone(directActual, planned, allowed);
       const overLimit   = zone === 'over';
       const overBy      = overLimit ? directActual - allowed : 0;
@@ -344,7 +357,7 @@ router.get('/project/:projectId/summary', async (req, res, next) => {
         directActual,
         expenseActual: expenseDirect,
         custodyActual: custodySpend,
-        commonActual: commonPerFloor,
+        commonActual: 0,
         variance,
         pct,
         directPct,
@@ -368,19 +381,27 @@ router.get('/project/:projectId/summary', async (req, res, next) => {
     const assignedActual = floorRows.reduce((s, r) => s + r.directActual, 0);
     const projectActual  = assignedActual + commonActual;
     const totalPlanned  = floorRows.reduce((s, r) => s + r.planned, 0);
-    const totalVariance = projectActual - totalPlanned;
+    const totalVariance = assignedActual - totalPlanned;
 
     return success(res, {
       floors: floorRows,
+      umumiy: {
+        planned: umumiyPlanned,
+        actual: commonActual,
+        variance: commonActual - umumiyPlanned,
+        pct: umumiyPct,
+        label: 'Умумий / қаватга боғланмаган',
+      },
       summary: {
         totalPlanned,
         totalActual:     projectActual,
+        floorActual:     assignedActual,
         stagePlanned,
         stageActual,
         totalVariance,
         commonActual,
         assignedActual,
-        pct: totalPlanned > 0 ? Math.round((projectActual / totalPlanned) * 100) : 0,
+        pct: totalPlanned > 0 ? Math.round((assignedActual / totalPlanned) * 100) : 0,
         floorCount,
       },
     });

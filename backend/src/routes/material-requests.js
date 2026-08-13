@@ -10,6 +10,7 @@ const Warehouse = require('../models/Warehouse');
 const User = require('../models/User');
 const { success, created, notFound, error } = require('../utils/response');
 const { floorLabelFor, computeUndergroundCount } = require('../utils/floors');
+const { getStageFloorBinding } = require('../utils/stageFloorBinding');
 const {
   notifyMaterialRequestCreated,
   notifyMaterialRequestStatus,
@@ -36,7 +37,7 @@ function populateRequest(q) {
 
 /**
  * POST /api/v1/material-requests
- * Usta creates a material request (block + floor required).
+ * Usta creates a material request (block required; floor only for floor-scoped stages).
  */
 router.post('/', async (req, res, next) => {
   try {
@@ -50,8 +51,6 @@ router.post('/', async (req, res, next) => {
       return error(res, 'Босқични танланг', 400);
     }
     if (stageId && !isObjectId(stageId)) return error(res, 'Нотўғри босқич', 400);
-    const floorNum = Number(floor);
-    if (!Number.isInteger(floorNum)) return error(res, 'Қаватни танланг', 400);
     const requestedForDate = requestedFor ? new Date(requestedFor) : null;
     if (requestedFor && Number.isNaN(requestedForDate.getTime())) {
       return error(res, 'Керакли вақт нотўғри', 400);
@@ -76,9 +75,21 @@ router.post('/', async (req, res, next) => {
     }
 
     const stage = stageId
-      ? await Stage.findOne({ _id: stageId, tenantId: req.tenantId, projectId: block._id }).select('_id').lean()
+      ? await Stage.findOne({ _id: stageId, tenantId: req.tenantId, projectId: block._id }).select('_id type floorNumber').lean()
       : null;
     if (stageId && !stage) return error(res, 'Босқич ушбу блокка тегишли эмас', 400);
+
+    const binding = getStageFloorBinding(stage?.type);
+    let floorNum = null;
+    if (floor !== undefined && floor !== null && floor !== '') {
+      floorNum = Number(floor);
+      if (!Number.isInteger(floorNum)) return error(res, 'Нотўғри қават', 400);
+    }
+    if (binding === 'general') {
+      floorNum = null;
+    } else if (binding === 'floor_required' && floorNum === null) {
+      return error(res, 'Қаватли босқич учун қават танланиши шарт', 400);
+    }
 
     const underCount = await computeUndergroundCount({
       tenantId: req.tenantId,
@@ -88,7 +99,7 @@ router.post('/', async (req, res, next) => {
       parkingFloors: block.parkingFloors,
     });
     const maxFloor = Number(block.floors) || 0;
-    if (maxFloor > 0 && (floorNum > maxFloor || floorNum < -underCount)) {
+    if (floorNum !== null && maxFloor > 0 && (floorNum > maxFloor || floorNum < -underCount)) {
       return error(res, `Нотўғри қават: ${floorLabelFor(block, floorNum)}`, 400);
     }
 
@@ -117,7 +128,7 @@ router.post('/', async (req, res, next) => {
       blockId: block._id,
       stageId: stage?._id || null,
       floor: floorNum,
-      floorLabel: floorLabelFor(block, floorNum),
+      floorLabel: floorNum !== null ? floorLabelFor(block, floorNum) : 'Умумий / қаватга боғланмаган',
       requestedFor: requestedForDate,
       notes: notes || '',
       status: 'pending',

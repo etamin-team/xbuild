@@ -17,6 +17,7 @@ import { PageSkeleton } from '../../components/common/Skeleton';
 import { EmptyState } from '../../components/common/EmptyState';
 import { formatDateTime, formatNumber } from '../../utils/format';
 import { floorLabelFor, undergroundConfig } from '../../components/common/qrLabel';
+import { getStageFloorBinding, GENERAL_FLOOR_LABEL } from '../../constants/stageFloorBinding';
 import { useAuthStore } from '../../store/authStore';
 import { cn } from '../../utils/cn';
 
@@ -92,6 +93,10 @@ export default function UstaRequests() {
     enabled: Boolean(blockId),
   });
 
+  const selectedStage = stages.find((s) => String(s._id) === String(stageId));
+  const floorBinding = getStageFloorBinding(selectedStage?.type);
+  const needsFloor = floorBinding === 'floor_required';
+
   const createMut = useMutation({
     mutationFn: (payload) => api.post('/material-requests', payload),
     onSuccess: (res) => {
@@ -145,12 +150,14 @@ export default function UstaRequests() {
   const submit = () => {
     if (!blockId) return toast.error('Блокни танланг');
     if (!stageId) return toast.error('Босқични танланг');
-    if (floor === '' || floor == null) return toast.error('Қаватни танланг');
+    if (needsFloor && (floor === '' || floor == null)) return toast.error('Қаватни танланг');
     if (!lines.length) return toast.error('Материал қўшинг');
     createMut.mutate({
       blockId,
       stageId,
-      floor: Number(floor),
+      ...(needsFloor || (floorBinding === 'user_choice' && floor !== '' && floor != null)
+        ? { floor: Number(floor) }
+        : {}),
       requestedFor: requestedFor?.toISOString() || undefined,
       notes,
       items: lines.map((l) => ({ materialId: l.materialId, quantity: l.quantity })),
@@ -295,7 +302,7 @@ export default function UstaRequests() {
             <label className="label">Босқич *</label>
             <Combobox
               value={stageId}
-              onChange={setStageId}
+              onChange={(id) => { setStageId(id); setFloor(''); }}
               options={stages}
               optionLabel={(stage) => stage.name}
               optionSubLabel={(stage) => stage.type || ''}
@@ -303,8 +310,14 @@ export default function UstaRequests() {
               disabled={!blockId}
             />
           </div>
+          {floorBinding === 'general' ? (
+            <div className="rounded-xl bg-slate-50 border border-slate-200 px-3 py-2">
+              <p className="text-xs font-semibold text-slate-600">{GENERAL_FLOOR_LABEL}</p>
+              <p className="text-[11px] text-slate-400 mt-0.5">Бу босқич қаватга боғланмайди</p>
+            </div>
+          ) : (
           <div>
-            <label className="label">Қават *</label>
+            <label className="label">{needsFloor ? 'Қават *' : 'Қават'}</label>
             <Combobox
               value={floor === '' || floor == null ? '' : String(floor)}
               onChange={setFloor}
@@ -313,6 +326,7 @@ export default function UstaRequests() {
               disabled={!blockId || floorOptions.length === 0}
             />
           </div>
+          )}
 
           <div className="rounded-xl border border-slate-200 p-3 space-y-2">
             <p className="text-xs font-semibold text-slate-600 uppercase tracking-wide">Материаллар</p>
