@@ -4,6 +4,7 @@ const StageExpense = require('../models/StageExpense');
 const FloorSmeta = require('../models/FloorSmeta');
 const Custody = require('../models/Custody');
 const { floorLabel } = require('./floors');
+const { getStageFloorBinding } = require('./stageFloorBinding');
 
 // Shared floor-smeta overspend logic (used by floor-smeta + stage-expenses + custody).
 
@@ -337,13 +338,27 @@ async function checkFloorSpendLimit({
     + `Бу позиция учун лимит% ни админ ошириши ёки лимитни ошириш керак.`;
 }
 
-/** Convenience wrapper used by stage-expense routes (resolve floor via stage). */
+/** Convenience wrapper used by stage-expense / warehouse routes (resolve floor via stage). */
 async function checkFloorLimitByStage({
   tenantId, stageId, addAmount, user, excludeAmount = 0, materialId = null, materialName = null,
 }) {
   if (!stageId) return null;
-  const stage = await Stage.findOne({ _id: stageId, tenantId }).select('floorNumber projectId').lean();
-  if (!stage || stage.floorNumber === null || stage.floorNumber === undefined) return null;
+  const stage = await Stage.findOne({ _id: stageId, tenantId })
+    .select('floorNumber projectId type smetaStatus budget smetaItems name')
+    .lean();
+  if (!stage) return null;
+
+  const mode = getStageFloorBinding(stage.type);
+  const unbound = stage.floorNumber === null || stage.floorNumber === undefined;
+
+  if (mode === 'floor_required' && unbound) {
+    return 'Қаватли босқич қаватга боғланмаган. Омбор чиқими қават лимитисиз ўтиб кетади — аввал /smeta да қаватни танланг.';
+  }
+
+  if (unbound) {
+    return checkGeneralStageSpendLimit({ tenantId, stage, addAmount, user, excludeAmount });
+  }
+
   return checkFloorSpendLimit({
     tenantId,
     projectId: stage.projectId,
@@ -354,6 +369,30 @@ async function checkFloorLimitByStage({
     materialId,
     materialName,
   });
+}
+
+/** Block-level cap for Умумий stages: approved/planned smeta × 105%, not a floor share. */
+async function checkGeneralStageSpendLimit({ tenantId, stage, addAmount, user, excludeAmount = 0 }) {
+  if (user && ['admin', 'super_admin'].includes(user.role)) return null;
+  if (!(addAmount > 0)) return null;
+
+  const fromItems = (stage.smetaItems || []).reduce((s, it) => s + (Number(it.amount) || 0), 0);
+  const planned = Number(stage.budget?.planned) > 0 ? Number(stage.budget.planned) : fromItems;
+  if (!(planned > 0)) return null;
+  // TZ §4.1d: warehouse cap follows bosqich smeta approve (same switch as floor smeta).
+  if (stage.smetaStatus !== 'approved') return null;
+
+  const allowed = Math.round(planned * (DEFAULT_LIMIT_PCT / 100));
+  const expenses = await StageExpense.find({ tenantId, stageId: stage._id }).select('amount').lean();
+  const current = expenses.reduce((s, e) => s + (Number(e.amount) || 0), 0);
+  const baseline = Math.max(0, current - (Number(excludeAmount) || 0));
+  const projected = baseline + addAmount;
+  if (projected <= allowed) return null;
+
+  const label = stage.name || 'Умумий босқич';
+  return `${label} — умумий смета лимитидан ошди (режа: ${fmtSum(planned)}, рухсат ~${DEFAULT_LIMIT_PCT}%: ${fmtSum(allowed)}, `
+    + `жорий: ${fmtSum(baseline)}, қўшилмоқда: ${fmtSum(addAmount)}). `
+    + `Қаватга боғлаш буни тузатмайди — умумий харажат блок даражасида қолади.`;
 }
 
 module.exports = {
@@ -373,6 +412,7 @@ module.exports = {
   getMaterialFloorSpend,
   checkFloorSpendLimit,
   checkFloorLimitByStage,
+  checkGeneralStageSpendLimit,
   custodyRowCost,
   fmtSum,
 };

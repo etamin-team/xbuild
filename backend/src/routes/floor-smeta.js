@@ -14,6 +14,11 @@ const {
   looksResidentialTemplate,
 } = require('../utils/floorSmetaTemplates');
 const {
+  APPROVED_LOCKED_FLOOR,
+  wantsConfirmRevoke,
+  canRevokeApproval,
+} = require('../utils/smetaApprove');
+const {
   computeAllowance,
   spendZone,
   getFloorDirectSpend,
@@ -98,6 +103,9 @@ router.put('/:id', authorize('admin','super_admin','foreman'), async (req, res, 
     const { items, notes } = req.body;
     const floor = await FloorSmeta.findOne({ _id: req.params.id, tenantId: req.tenantId });
     if (!floor) return notFound(res);
+    if (floor.status === 'approved') {
+      return error(res, APPROVED_LOCKED_FLOOR, 400);
+    }
 
     const canSetLimit = ['admin', 'super_admin'].includes(req.user.role);
     const prevById = new Map((floor.items || []).map((it) => [String(it._id), it]));
@@ -150,7 +158,6 @@ router.put('/:id', authorize('admin','super_admin','foreman'), async (req, res, 
 
     floor.items       = cleaned;
     floor.totalAmount = cleaned.reduce((s, i) => s + i.amount, 0);
-    floor.status      = 'draft';
     if (notes !== undefined) floor.notes = notes;
     await floor.save();
     await floor.populate('items.materialId', MATERIAL_CARD_SELECT);
@@ -158,12 +165,19 @@ router.put('/:id', authorize('admin','super_admin','foreman'), async (req, res, 
   } catch (err) { next(err); }
 });
 
-/**
- * PATCH /floor-smeta/:id/item-limits
- * Admin-only: update per-line limitPct on an approved (or draft) smeta
- * without resetting status to draft.
- * Body: { items: [{ _id, limitPct }] }
- */
+router.post('/:id/revoke', authorize('admin','super_admin'), async (req, res, next) => {
+  try {
+    const floor = await FloorSmeta.findOne({ _id: req.params.id, tenantId: req.tenantId });
+    if (!floor) return notFound(res);
+    if (floor.status !== 'approved') {
+      return success(res, floor, 'Аллақачон лойиҳа');
+    }
+    floor.status = 'draft';
+    await floor.save();
+    return success(res, floor, 'Тасдиқ бекор қилинди — омбор қават лимити ўчиқ');
+  } catch (err) { next(err); }
+});
+
 router.patch('/:id/item-limits', authorize('admin', 'super_admin'), async (req, res, next) => {
   try {
     const floor = await FloorSmeta.findOne({ _id: req.params.id, tenantId: req.tenantId });
@@ -250,6 +264,11 @@ router.post('/:id/apply-template', authorize('admin','super_admin','foreman'), a
   try {
     const floor = await FloorSmeta.findOne({ _id: req.params.id, tenantId: req.tenantId });
     if (!floor) return notFound(res);
+    if (floor.status === 'approved') {
+      if (!canRevokeApproval(req.user) || !wantsConfirmRevoke(req.body)) {
+        return error(res, APPROVED_LOCKED_FLOOR, 400);
+      }
+    }
     const project = await Project.findOne({ _id: floor.projectId, tenantId: req.tenantId })
       .select('floors basementFloors podvalFloors parkingFloors').lean();
     const kind = floorKind(project, floor.floorNumber);
@@ -273,6 +292,11 @@ router.post('/:id/copy-from/:sourceId', authorize('admin','super_admin','foreman
       FloorSmeta.findOne({ _id: req.params.sourceId, tenantId: req.tenantId }),
     ]);
     if (!target || !source) return notFound(res);
+    if (target.status === 'approved') {
+      if (!canRevokeApproval(req.user) || !wantsConfirmRevoke(req.body)) {
+        return error(res, APPROVED_LOCKED_FLOOR, 400);
+      }
+    }
     const project = await Project.findOne({ _id: target.projectId, tenantId: req.tenantId })
       .select('floors basementFloors podvalFloors parkingFloors').lean();
     if (
