@@ -20,6 +20,7 @@ import { useConfirm } from '../../hooks/useConfirm';
 import { PageWrapper } from '../../components/layout/PageWrapper';
 import { SumInput } from '../../components/common/SumInput';
 import { floorLabel, isUndergroundFloor } from '../../components/common/qrLabel';
+import { FLOOR_OMBOR_HELP, OMBOR_REVOKE_MESSAGE } from '../../constants/smetaApprove';
 
 const CATS = [
   { value:'materials',  label:'Материаллар', color:'#6366F1', bg:'bg-indigo-100 text-indigo-700' },
@@ -93,6 +94,7 @@ function PlanForm({ floor, onSaved }) {
   const [saving, setSaving]     = useState(false);
   const [savingLimits, setSavingLimits] = useState(false);
   const [approving, setApproving] = useState(false);
+  const [revoking, setRevoking] = useState(false);
   const [applyingTpl, setApplyingTpl] = useState(false);
   const isApproved = floor?.status === 'approved';
 
@@ -164,10 +166,29 @@ function PlanForm({ floor, onSaved }) {
     try {
       await api.post(`/floor-smeta/${floor._id}/approve`);
       qc.invalidateQueries({ queryKey: ['floor-smeta'] });
-      notify.success('Тасдиқланди!');
+      notify.success('Тасдиқланди — омбор қават лимити ёқилди');
       onSaved?.();
     } catch(e) { notify.error(e.message||'Хато'); }
     finally { setApproving(false); }
+  };
+
+  const handleRevoke = async () => {
+    const ok = await confirm({
+      title: 'Тасдиқни бекор қилиш',
+      message: OMBOR_REVOKE_MESSAGE,
+      confirmText: 'Бекор қилиш',
+      variant: 'warning',
+    });
+    if (!ok) return;
+    setRevoking(true);
+    try {
+      await api.post(`/floor-smeta/${floor._id}/revoke`);
+      qc.invalidateQueries({ queryKey: ['floor-smeta'] });
+      qc.invalidateQueries({ queryKey: ['floor-smeta-summary'] });
+      notify.success('Тасдиқ бекор. Омбор қават лимити ўчиқ.');
+      onSaved?.();
+    } catch (e) { notify.error(e.message || 'Хато'); }
+    finally { setRevoking(false); }
   };
 
   const handleTemplate = async () => {
@@ -214,14 +235,24 @@ function PlanForm({ floor, onSaved }) {
 
   return (
     <div className="space-y-4">
-      {isApproved && (
-        <div className="flex items-center gap-3 px-5 py-3 bg-emerald-50 border border-emerald-200 rounded-2xl">
-          <ShieldCheck size={16} className="text-emerald-500 shrink-0" />
-          <div className="flex-1">
-            <p className="text-sm font-bold text-emerald-800">Смета тасдиқланган</p>
-            {floor.approvedAt && <p className="text-xs text-emerald-600">{new Date(floor.approvedAt).toLocaleDateString()}</p>}
+      {isApproved ? (
+        <div className="flex items-start gap-3 px-5 py-3 bg-emerald-50 border border-emerald-200 rounded-2xl">
+          <ShieldCheck size={16} className="text-emerald-500 shrink-0 mt-0.5" />
+          <div className="flex-1 min-w-0">
+            <p className="text-sm font-bold text-emerald-800">{FLOOR_OMBOR_HELP.title}</p>
+            <p className="text-xs text-emerald-700 mt-0.5">{FLOOR_OMBOR_HELP.body}</p>
+            {floor.approvedAt && <p className="text-xs text-emerald-600 mt-1">{new Date(floor.approvedAt).toLocaleDateString()}</p>}
           </div>
-          <span className="text-xs font-bold text-emerald-700 bg-emerald-100 px-2 py-1 rounded-lg">ТАСДИҚ</span>
+          <span className="text-xs font-bold text-emerald-700 bg-emerald-100 px-2 py-1 rounded-lg shrink-0">ТАСДИҚ</span>
+        </div>
+      ) : (
+        <div className="flex items-start gap-3 px-5 py-3 bg-amber-50 border border-amber-200 rounded-2xl">
+          <AlertTriangle size={16} className="text-amber-500 shrink-0 mt-0.5" />
+          <div className="flex-1 min-w-0">
+            <p className="text-sm font-bold text-amber-800">{FLOOR_OMBOR_HELP.title}</p>
+            <p className="text-xs text-amber-700 mt-0.5">{FLOOR_OMBOR_HELP.body}</p>
+          </div>
+          <span className="text-xs font-bold text-amber-700 bg-amber-100 px-2 py-1 rounded-lg shrink-0">ЛОЙИҲА</span>
         </div>
       )}
 
@@ -391,6 +422,13 @@ function PlanForm({ floor, onSaved }) {
                   className="flex items-center gap-1.5 text-xs font-bold bg-emerald-600 text-white px-4 py-2 rounded-xl hover:bg-emerald-700 disabled:opacity-50">
                   {approving ? <Loader2 size={12} className="animate-spin"/> : <ShieldCheck size={12}/>}
                   Тасдиқлаш
+                </button>
+              )}
+              {isApproved && canApprove && (
+                <button onClick={handleRevoke} disabled={revoking}
+                  className="flex items-center gap-1.5 text-xs font-bold bg-amber-500 text-white px-4 py-2 rounded-xl hover:bg-amber-600 disabled:opacity-50">
+                  {revoking ? <Loader2 size={12} className="animate-spin"/> : <AlertTriangle size={12}/>}
+                  Тасдиқни бекор қилиш
                 </button>
               )}
             </div>
@@ -1065,7 +1103,7 @@ function FloorLimitPanel({ floor, row, canApprove }) {
         <div className="flex items-center gap-2">
           <span className={`w-2.5 h-2.5 rounded-full ${z.dot}`} />
           <h4 className="text-sm font-bold text-slate-800">Смета лимити назорати</h4>
-          <span className={`text-[10px] font-bold px-2 py-0.5 rounded-lg ${z.chip}`}>{z.label} · {dpct}%</span>
+          <span className={`text-[10px] font-bold px-2 py-0.5 rounded-lg ${z.chip}`}>{z.label} · харажат {dpct}%</span>
         </div>
         {canApprove && (
           <button onClick={() => setShowAdd(s => !s)}
@@ -1075,6 +1113,14 @@ function FloorLimitPanel({ floor, row, canApprove }) {
         )}
       </div>
 
+      {floor?.status !== 'approved' && (
+        <div className="flex items-start gap-2 px-3 py-2.5 mb-3 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-800">
+          <AlertTriangle size={14} className="text-amber-500 shrink-0 mt-0.5" />
+          <span>
+            <strong>Лойиҳа</strong> — омбор қават лимити ўчиқ. Тасдиқлагандан сўнг 105% чеклов ёқилади.
+          </span>
+        </div>
+      )}
       {zk === 'over' && (
         <div className="flex items-start gap-2 px-3 py-2.5 mb-3 rounded-xl bg-red-100 border border-red-200 text-xs text-red-800">
           <AlertTriangle size={14} className="text-red-500 shrink-0 mt-0.5" />
@@ -1097,7 +1143,7 @@ function FloorLimitPanel({ floor, row, canApprove }) {
           <p className="text-sm font-bold text-indigo-700">{formatCurrency(planned)}</p>
         </div>
         <div>
-          <p className="text-[10px] text-slate-400 mb-0.5">Ишлатилган ({dpct}%)</p>
+          <p className="text-[10px] text-slate-400 mb-0.5">Бюджет / харажат ({dpct}%)</p>
           <p className={`text-sm font-bold ${z.text}`}>{formatCurrency(directActual)}</p>
         </div>
         <div>
@@ -1232,8 +1278,11 @@ export default function FloorSmeta() {
   const selectedFloor = floors?.find(f => f._id === selectedFloorId);
 
   const copyMut = useMutation({
-    mutationFn: ({ targetId, sourceId, confirmResidential }) =>
-      api.post(`/floor-smeta/${targetId}/copy-from/${sourceId}`, confirmResidential ? { confirmResidential: true } : {}),
+    mutationFn: ({ targetId, sourceId, confirmResidential, confirmRevoke }) =>
+      api.post(`/floor-smeta/${targetId}/copy-from/${sourceId}`, {
+        ...(confirmResidential ? { confirmResidential: true } : {}),
+        ...(confirmRevoke ? { confirmRevoke: true } : {}),
+      }),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['floor-smeta'] });
       notify.success('Смета нусхаланди!');
@@ -1481,6 +1530,15 @@ export default function FloorSmeta() {
                                 const underground = isUndergroundFloor(selectedProject, selectedFloor.floorNumber);
                                 const residential = (f.items || []).some((it) =>
                                   /Дераза ПВХ|Ички эшиклар|Ламинат|Отделочник/.test(it.description || ''));
+                                if (selectedFloor.status === 'approved') {
+                                  const okRevoke = await confirm({
+                                    title: 'Тасдиқ бекор бўлади',
+                                    message: OMBOR_REVOKE_MESSAGE,
+                                    confirmText: 'Нусхалаш',
+                                    variant: 'warning',
+                                  });
+                                  if (!okRevoke) return;
+                                }
                                 if (underground && residential) {
                                   const ok = await confirm({
                                     title: 'Хонадон сметасини нусхалаш',
@@ -1489,9 +1547,18 @@ export default function FloorSmeta() {
                                     variant: 'warning',
                                   });
                                   if (!ok) return;
-                                  copyMut.mutate({ targetId: selectedFloorId, sourceId: f._id, confirmResidential: true });
+                                  copyMut.mutate({
+                                    targetId: selectedFloorId,
+                                    sourceId: f._id,
+                                    confirmResidential: true,
+                                    confirmRevoke: selectedFloor.status === 'approved',
+                                  });
                                 } else {
-                                  copyMut.mutate({ targetId: selectedFloorId, sourceId: f._id });
+                                  copyMut.mutate({
+                                    targetId: selectedFloorId,
+                                    sourceId: f._id,
+                                    confirmRevoke: selectedFloor.status === 'approved',
+                                  });
                                 }
                                 setCopyingFrom(null);
                               }}

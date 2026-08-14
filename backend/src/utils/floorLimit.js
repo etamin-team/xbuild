@@ -308,6 +308,8 @@ async function checkGeneralStageSpendLimit({ tenantId, stage, addAmount, user, e
   const fromItems = (stage.smetaItems || []).reduce((s, it) => s + (Number(it.amount) || 0), 0);
   const planned = Number(stage.budget?.planned) > 0 ? Number(stage.budget.planned) : fromItems;
   if (!(planned > 0)) return null;
+  // TZ §4.1d: warehouse cap follows bosqich smeta approve (same switch as floor smeta).
+  if (stage.smetaStatus !== 'approved') return null;
 
   const allowed = Math.round(planned * (DEFAULT_LIMIT_PCT / 100));
   const expenses = await StageExpense.find({ tenantId, stageId: stage._id }).select('amount').lean();

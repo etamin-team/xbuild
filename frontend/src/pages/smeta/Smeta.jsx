@@ -20,6 +20,7 @@ import { canViewProductPrices } from '../../utils/priceVisibility';
 import { floorLabelFor } from '../../components/common/qrLabel';
 import { getStageFloorBinding } from '../../constants/stageFloorBinding';
 import { StageFloorAssign } from './StageFloorAssign';
+import { stageOmborHelp, OMBOR_REVOKE_MESSAGE } from '../../constants/smetaApprove';
 
 const CATS = [
   { value: 'materials', label: 'Материаллар', icon: Package, badge: 'bg-blue-100 text-blue-700', bar: 'bg-blue-500' },
@@ -799,6 +800,7 @@ function makePlanRow(cat = 'materials') {
 
 function SmetaPlanForm({ stage, onSaved }) {
   const notify  = useNotify();
+  const confirm = useConfirm();
   const user    = useAuthStore(s => s.user);
   const canApprove = ['admin', 'super_admin'].includes(user?.role);
   const qc = useQueryClient();
@@ -810,6 +812,7 @@ function SmetaPlanForm({ stage, onSaved }) {
   );
   const [saving, setSaving] = useState(false);
   const [approving, setApproving] = useState(false);
+  const [revoking, setRevoking] = useState(false);
 
   const upd = (key, changes) => setRows(prev => prev.map(r => {
     if (r._key !== key) return r;
@@ -861,6 +864,25 @@ function SmetaPlanForm({ stage, onSaved }) {
     finally { setApproving(false); }
   };
 
+  const handleRevoke = async () => {
+    const ok = await confirm({
+      title: 'Тасдиқни бекор қилиш',
+      message: OMBOR_REVOKE_MESSAGE,
+      confirmText: 'Бекор қилиш',
+      variant: 'warning',
+    });
+    if (!ok) return;
+    setRevoking(true);
+    try {
+      await api.post(`/stages/${stage._id}/smeta/revoke`);
+      qc.invalidateQueries({ queryKey: ['stages-smeta-all'] });
+      qc.invalidateQueries({ queryKey: ['smeta-report', stage._id] });
+      notify.success('Тасдиқ бекор. Омбор лимити ўчиқ.');
+      onSaved?.();
+    } catch (e) { notify.error(e.message || 'Хато'); }
+    finally { setRevoking(false); }
+  };
+
   const [applyingTpl, setApplyingTpl] = useState(false);
   const handleApplyTemplate = async () => {
     if (rows.some(r => r.description?.trim())) {
@@ -884,21 +906,28 @@ function SmetaPlanForm({ stage, onSaved }) {
     finally { setApplyingTpl(false); }
   };
 
+  const omborHelp = stageOmborHelp(stage);
+
   return (
     <div className="space-y-4">
-      {isApproved && stage.smetaApprovedBy && (
-        <div className="flex items-center gap-3 px-5 py-3.5 bg-emerald-50 border border-emerald-200 rounded-2xl">
-          <ShieldCheck size={18} className="text-emerald-500 shrink-0" />
-          <div className="flex-1">
-            <p className="text-sm font-bold text-emerald-800">Смета тасдиқланган</p>
-            <p className="text-xs text-emerald-600">
+      <div className={`flex items-start gap-3 px-5 py-3.5 border rounded-2xl ${
+        isApproved ? 'bg-emerald-50 border-emerald-200' : 'bg-amber-50 border-amber-200'
+      }`}>
+        <ShieldCheck size={18} className={`shrink-0 mt-0.5 ${isApproved ? 'text-emerald-500' : 'text-amber-500'}`} />
+        <div className="flex-1 min-w-0">
+          <p className={`text-sm font-bold ${isApproved ? 'text-emerald-800' : 'text-amber-800'}`}>{omborHelp.title}</p>
+          <p className={`text-xs mt-0.5 ${isApproved ? 'text-emerald-700' : 'text-amber-700'}`}>{omborHelp.body}</p>
+          {isApproved && stage.smetaApprovedBy && (
+            <p className="text-xs text-emerald-600 mt-1">
               {stage.smetaApprovedBy?.firstName} {stage.smetaApprovedBy?.lastName}
               {' · '}{stage.smetaApprovedAt ? formatDate(stage.smetaApprovedAt) : ''}
             </p>
-          </div>
-          <span className="text-xs font-semibold text-emerald-700 bg-emerald-100 px-2.5 py-1 rounded-lg">ТАСДИҚ</span>
+          )}
         </div>
-      )}
+        <span className={`text-xs font-semibold px-2.5 py-1 rounded-lg shrink-0 ${
+          isApproved ? 'text-emerald-700 bg-emerald-100' : 'text-amber-700 bg-amber-100'
+        }`}>{isApproved ? 'ТАСДИҚ' : 'ЛОЙИҲА'}</span>
+      </div>
 
       <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
         <div className="px-5 py-3.5 border-b border-slate-100 bg-slate-50 flex items-center justify-between gap-4 flex-wrap">
@@ -940,45 +969,52 @@ function SmetaPlanForm({ stage, onSaved }) {
                   <tr key={row._key} className="hover:bg-slate-50/40 transition-colors">
                     <td className="px-2 py-2">
                       <select value={row.category} onChange={e => upd(row._key, { category: e.target.value })}
-                        className="w-full text-xs border border-slate-200 rounded-lg px-2 py-1.5 focus:outline-none focus:ring-2 focus:ring-indigo-200 bg-white">
+                        disabled={isApproved}
+                        className="w-full text-xs border border-slate-200 rounded-lg px-2 py-1.5 focus:outline-none focus:ring-2 focus:ring-indigo-200 bg-white disabled:bg-slate-50">
                         {CATS.map(c => <option key={c.value} value={c.value}>{c.label}</option>)}
                       </select>
                     </td>
                     <td className="px-2 py-2">
                       <input type="text" value={row.description} onChange={e => upd(row._key, { description: e.target.value })}
                         placeholder={`${cat.label} тавсифи...`}
-                        className="w-full text-xs border border-slate-200 rounded-lg px-2 py-1.5 focus:outline-none focus:ring-2 focus:ring-indigo-200" />
+                        disabled={isApproved}
+                        className="w-full text-xs border border-slate-200 rounded-lg px-2 py-1.5 focus:outline-none focus:ring-2 focus:ring-indigo-200 disabled:bg-slate-50" />
                     </td>
                     <td className="px-2 py-2">
                       <input type="number" min="0" step="any" value={row.qty} onChange={e => upd(row._key, { qty: e.target.value })}
-                        placeholder="1" className="w-full text-xs border border-slate-200 rounded-lg px-2 py-1.5 focus:outline-none focus:ring-2 focus:ring-indigo-200 text-right" />
+                        placeholder="1" disabled={isApproved}
+                        className="w-full text-xs border border-slate-200 rounded-lg px-2 py-1.5 focus:outline-none focus:ring-2 focus:ring-indigo-200 text-right disabled:bg-slate-50" />
                     </td>
                     <td className="px-2 py-2">
                       <input type="text" value={row.unit} onChange={e => upd(row._key, { unit: e.target.value })}
-                        placeholder="м²" className="w-full text-xs border border-slate-200 rounded-lg px-2 py-1.5 focus:outline-none focus:ring-2 focus:ring-indigo-200" />
+                        placeholder="м²" disabled={isApproved}
+                        className="w-full text-xs border border-slate-200 rounded-lg px-2 py-1.5 focus:outline-none focus:ring-2 focus:ring-indigo-200 disabled:bg-slate-50" />
                     </td>
                     <td className="px-2 py-2">
                       <SumInput
-                        value={row.unitPrice}
-                        onChange={(raw) => upd(row._key, { unitPrice: raw === '' ? '' : String(raw) })}
-                        placeholder="0"
-                        className="w-full text-xs border border-slate-200 rounded-lg px-2 py-1.5 focus:outline-none focus:ring-2 focus:ring-indigo-200 text-right"
-                      />
+                          value={row.unitPrice}
+                          onChange={(raw) => upd(row._key, { unitPrice: raw === '' ? '' : String(raw) })}
+                          placeholder="0"
+                          disabled={isApproved}
+                          className="w-full text-xs border border-slate-200 rounded-lg px-2 py-1.5 focus:outline-none focus:ring-2 focus:ring-indigo-200 text-right"
+                        />
                     </td>
                     <td className="px-2 py-2">
                       <SumInput
-                        value={row.amount}
-                        onChange={(raw) => upd(row._key, { amount: raw === '' ? '' : String(raw) })}
-                        placeholder="0"
-                        className="w-full text-xs border border-slate-200 rounded-lg px-2 py-1.5 focus:outline-none focus:ring-2 focus:ring-indigo-200 text-right font-bold bg-slate-50"
-                      />
+                          value={row.amount}
+                          onChange={(raw) => upd(row._key, { amount: raw === '' ? '' : String(raw) })}
+                          placeholder="0"
+                          disabled={isApproved}
+                          className="w-full text-xs border border-slate-200 rounded-lg px-2 py-1.5 focus:outline-none focus:ring-2 focus:ring-indigo-200 text-right font-bold bg-slate-50"
+                        />
                     </td>
                     <td className="px-2 py-2">
                       <input type="text" value={row.notes || ''} onChange={e => upd(row._key, { notes: e.target.value })}
-                        placeholder="Изоҳ..." className="w-full text-xs border border-slate-100 rounded-lg px-2 py-1.5 focus:outline-none focus:ring-1 focus:ring-indigo-200 text-slate-500" />
+                        placeholder="Изоҳ..." disabled={isApproved}
+                        className="w-full text-xs border border-slate-100 rounded-lg px-2 py-1.5 focus:outline-none focus:ring-1 focus:ring-indigo-200 text-slate-500 disabled:bg-slate-50" />
                     </td>
                     <td className="px-1 py-2 text-center">
-                      {rows.length > 1 && (
+                      {!isApproved && rows.length > 1 && (
                         <button onClick={() => removeRow(row._key)}
                           className="p-1 rounded-lg text-slate-300 hover:text-red-500 hover:bg-red-50 transition-colors">
                           <X size={12} />
@@ -994,28 +1030,40 @@ function SmetaPlanForm({ stage, onSaved }) {
 
         <div className="px-5 py-3 border-t border-slate-100 bg-slate-50 flex items-center justify-between gap-4 flex-wrap">
           <div className="flex items-center gap-2 flex-wrap">
-            {CATS.slice(0, 4).map(c => (
+            {!isApproved && CATS.slice(0, 4).map(c => (
               <button key={c.value} onClick={() => addRow(c.value)}
                 className={`flex items-center gap-1 text-[11px] font-semibold px-2.5 py-1 rounded-lg border transition-colors ${c.badge} border-current/20 hover:opacity-80`}>
                 <Plus size={10} />{c.label}
               </button>
             ))}
+            {isApproved && (
+              <p className="text-[11px] text-emerald-800">Режа қулфланган. Ўзгартириш учун тасдиқни бекор қилинг.</p>
+            )}
           </div>
           <div className="flex items-center gap-3 ml-auto flex-wrap">
             <div className="text-right">
               <p className="text-[10px] text-slate-400">Жами режа</p>
               <p className="text-base font-bold text-indigo-700">{formatCurrency(grandTotal)}</p>
             </div>
-            <button onClick={handleSave} disabled={saving || !validRows.length}
-              className="flex items-center gap-2 text-xs font-semibold bg-indigo-600 text-white px-4 py-2 rounded-xl hover:bg-indigo-700 disabled:opacity-50 transition-colors">
-              {saving ? <Loader2 size={13} className="animate-spin" /> : <CircleCheck size={13} />}
-              Сақлаш
-            </button>
+            {!isApproved && (
+              <button onClick={handleSave} disabled={saving || !validRows.length}
+                className="flex items-center gap-2 text-xs font-semibold bg-indigo-600 text-white px-4 py-2 rounded-xl hover:bg-indigo-700 disabled:opacity-50 transition-colors">
+                {saving ? <Loader2 size={13} className="animate-spin" /> : <CircleCheck size={13} />}
+                Сақлаш
+              </button>
+            )}
             {canApprove && validRows.length > 0 && !isApproved && (
               <button onClick={handleApprove} disabled={approving}
                 className="flex items-center gap-2 text-xs font-semibold bg-emerald-600 text-white px-4 py-2 rounded-xl hover:bg-emerald-700 disabled:opacity-50 transition-colors">
                 {approving ? <Loader2 size={13} className="animate-spin" /> : <ShieldCheck size={13} />}
                 Тасдиқлаш
+              </button>
+            )}
+            {canApprove && isApproved && (
+              <button onClick={handleRevoke} disabled={revoking}
+                className="flex items-center gap-2 text-xs font-semibold bg-amber-500 text-white px-4 py-2 rounded-xl hover:bg-amber-600 disabled:opacity-50 transition-colors">
+                {revoking ? <Loader2 size={13} className="animate-spin" /> : <AlertTriangle size={13} />}
+                Тасдиқни бекор қилиш
               </button>
             )}
           </div>
@@ -1591,7 +1639,9 @@ export default function Smeta() {
                         </span>
                       );
                     })()}
-                    <span className="text-xs text-slate-400">{selectedStage?.progress || 0}% бажарилган</span>
+                    <span className="text-xs text-slate-400" title="Қўлда киритилган иш % (Material % / Меҳнат 0-50-100 кейинги босқич)">
+                      {selectedStage?.progress || 0}% қўлда иш
+                    </span>
                     {selectedStage?.smetaStatus === 'approved' && (
                       <span className="flex items-center gap-1 text-[11px] font-bold text-emerald-700 bg-emerald-100 px-2 py-0.5 rounded-lg">
                         <ShieldCheck size={10} /> Смета тасдиқ
@@ -1640,7 +1690,7 @@ export default function Smeta() {
               {budgetPlanned > 0 && (
                 <div className="mt-4">
                   <div className="flex items-center justify-between text-[11px] text-slate-400 mb-1">
-                    <span>Харажат бажарилиши</span>
+                    <span>Бюджет / харажат %</span>
                     <span className="font-semibold">{Math.round((grandTotal / budgetPlanned) * 100)}%</span>
                   </div>
                   <div className="h-2 rounded-full bg-slate-100 overflow-hidden">

@@ -1319,6 +1319,9 @@ export default function Warehouse() {
                   <option value="">Танланмаган</option>
                   {stageOptions.map((item) => <option key={item._id} value={item._id}>{item.name}</option>)}
                 </select>
+                <p className="text-[10px] text-slate-400 mt-1 leading-snug">
+                  Омбор 105% лимити: қаватли босқич — Қават сметаси тасдиғи; умумий босқич — /smeta тасдиғи. Лойиҳа ҳолатида чеклов ўчиқ.
+                </p>
               </div>
             </>
           )}

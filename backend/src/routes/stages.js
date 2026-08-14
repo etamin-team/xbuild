@@ -11,6 +11,11 @@ const { syncProjectActualBudget } = require('../utils/projectBudget');
 const { getDefaultSmetaItems }    = require('../utils/smetaTemplates');
 const { sanitizeObjectIds } = require('../utils/objectIds');
 const { getStageFloorBinding, resolveStageFloorNumber } = require('../utils/stageFloorBinding');
+const {
+  APPROVED_LOCKED_STAGE,
+  wantsConfirmRevoke,
+  canRevokeApproval,
+} = require('../utils/smetaApprove');
 
 const PROJECT_FLOOR_SELECT = 'name floors basementFloors podvalFloors parkingFloors';
 
@@ -189,6 +194,11 @@ router.post('/:id/smeta/apply-template', authorize('admin', 'super_admin', 'fore
   try {
     const stage = await Stage.findOne({ _id: req.params.id, tenantId: req.tenantId });
     if (!stage) return notFound(res);
+    if (stage.smetaStatus === 'approved') {
+      if (!canRevokeApproval(req.user) || !wantsConfirmRevoke(req.body)) {
+        return error(res, APPROVED_LOCKED_STAGE, 400);
+      }
+    }
 
     const items       = getDefaultSmetaItems(stage.type || 'custom');
     stage.smetaItems  = items;
@@ -208,6 +218,9 @@ router.put('/:id/smeta', authorize('admin', 'super_admin', 'foreman'), async (re
 
     const stage = await Stage.findOne({ _id: req.params.id, tenantId: req.tenantId });
     if (!stage) return notFound(res);
+    if (stage.smetaStatus === 'approved') {
+      return error(res, APPROVED_LOCKED_STAGE, 400);
+    }
 
     stage.smetaItems = items.map(it => ({
       category:  it.category  || 'other',
@@ -227,8 +240,6 @@ router.put('/:id/smeta', authorize('admin', 'super_admin', 'foreman'), async (re
       if (budgetCats[it.category] !== undefined) budgetCats[it.category] += it.amount;
     });
     stage.budget.planned = total;
-
-    if (stage.smetaStatus === 'approved') stage.smetaStatus = 'draft';
 
     await stage.save();
     await syncProjectActualBudget(stage.projectId, req.tenantId);
@@ -252,6 +263,20 @@ router.post('/:id/smeta/approve', authorize('admin', 'super_admin'), async (req,
     await stage.save();
     await stage.populate('smetaApprovedBy', 'firstName lastName role');
     return success(res, stage);
+  } catch (err) { next(err); }
+});
+
+router.post('/:id/smeta/revoke', authorize('admin', 'super_admin'), async (req, res, next) => {
+  try {
+    const stage = await Stage.findOne({ _id: req.params.id, tenantId: req.tenantId });
+    if (!stage) return notFound(res);
+    if (stage.smetaStatus !== 'approved') {
+      return success(res, stage, 'Аллақачон лойиҳа');
+    }
+    stage.smetaStatus = 'draft';
+    await stage.save();
+    await stage.populate('smetaApprovedBy', 'firstName lastName role');
+    return success(res, stage, 'Тасдиқ бекор қилинди — омбор лимити ўчиқ');
   } catch (err) { next(err); }
 });
 
