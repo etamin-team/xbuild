@@ -3,9 +3,12 @@
 
 **Mahsulot:** xBuild ERP  
 **Hujjat turi:** funksional TZ (smeta / mehnat / oylik zanjiri)  
-**Versiya:** 1.0  
+**Versiya:** 1.1  
 **Sana:** 17-avgust 2026  
-**Bog‘liq hujjat:** `TZ-Smeta-Mehnat-Brigada` v1.2 (13-avgust 2026)
+**Bog‘liq hujjat:** `TZ-Smeta-Mehnat-Brigada` v1.2 (13-avgust 2026)  
+**Asos:** mijoz uchrashuvi transkripti (to‘liq suhbat; ovoz matnida xatolar bor — ma’no tiklandi)
+
+**v1.1:** to‘liq suhbat qo‘shildi: ish jarayoni jadvali, mehnat smetaga naryaddan keyin yoziladi, qavat biriktirish, 2-etap brigada shartnomasi, bosqich UI.
 
 **Bu TZ nima qiladi:** oldingi TZ dagi «Brigadir = nazoratchi, Prorab tasdiqlaydi, keyin buxgalteriya» qoidasini **bekor qiladi** va o‘rniga haqiqiy uchta maydon rolini qo‘yadi.
 
@@ -27,11 +30,13 @@ Sifat nazoratchisi TASDIQLAYDI
 Naryadchik O‘LCHAYDI
   (smetada 100 m² deyilgan — maydon 96 m² chiqishi mumkin)
         ↓
-Buxgalteriya
-  oylikni naryadchik bergan SONGA qarab hisoblaydi
+IKKI TOMONGA yoziladi
+  1) Smeta → Xarajatlar → Mehnat  (qotadi, endi o‘ynamaydi)
+  2) Buxgalteriya → oylik shu SONGA qarab
 ```
 
-**Pul smetadagi taxminiy 100 m² ga emas, naryadchik o‘lchagan songa ketadi.**
+**Pul smetadagi taxminiy 100 m² ga emas, naryadchik o‘lchagan songa ketadi.**  
+**Smeta Mehnat qatoriga naryadchikdan OLDIN haqiqiy kvadrat yozilmaydi** — 3–4 m² xato katta obyektda katta pul.
 
 ---
 
@@ -133,7 +138,9 @@ Material % (ombordan chiqim) avvalgidek smeta qatoriga bog‘lanadi. Bu TZ **meh
 1. Tasdiqlangan ishni ochadi: qayerda, qanday smeta qatori, reja miqdori (masalan 100 m²), kim tasdiqlagan.
 2. Joyida **o‘lchaydi**.
 3. Tizimga **haqiqiy miqdorni** yozadi: 95, 96, 100, 102 — qancha chiqsa.
-4. «Buxgalteriyaga yuborish» — shu songa.
+4. «Yuborish» — **ikki joyga bir vaqtda:**
+   - **Smeta → Xarajatlar → Mehnat** (haqiqiy m² / summa; shundan keyin qotadi)
+   - **Buxgalteriya** (oylik asosi)
 
 **Misol (mijoz so‘zi)**  
 Usta xona ~**100 m²** deb smeta/shartnoma qilgan. Ish 100% bitgan. Nazoratchi «bitgan» deb tasdiqlagan. Naryadchik kelib o‘lchasa **96 m²**. Buxgalteriya **96 m²** bo‘yicha pul chiqaradi — 100 emas.
@@ -151,10 +158,20 @@ Usta xona ~**100 m²** deb smeta/shartnoma qilgan. Ish 100% bitgan. Nazoratchi �
 
 ---
 
-## 8. Buxgalteriya
+## 8. Smeta Mehnat + Buxgalteriya (naryaddan keyin, ikki tomon)
 
 **Tartib majburiy:**  
-kunlik belgilash → 100% → **nazoratchi tasdig‘i** → **naryadchik o‘lchovi** → **keyin** buxgalteriya.
+kunlik belgilash → 100% → **nazoratchi tasdig‘i** → **naryadchik o‘lchovi** → **keyin** smeta Mehnat **va** buxgalteriya.
+
+### 8.1 Nima uchun smetaga erta yozilmaydi
+
+Mijoz: «yuz foiz yakunlamasdan turib bila olmaymiz»; «3–4 kvadrat o‘ynasa ham katta obyomda adashuv».
+
+- `/smeta` → **Xarajatlar → Mehnat** ga fakt **naryadchik yubormaguncha kiritilmaydi** (usta/nazoratchi kunlik foizi bu yerga tushmaydi).
+- Naryadchik yuborganidan keyin Mehnat qatori **qotadi** (oddiy tahrir yo‘q; admin fallback).
+- Shu bilan birga buxgalteriya oylik draft ochiladi.
+
+### 8.2 Buxgalteriya
 
 Buxgalter ko‘radi:
 - blok / bosqich / qavat / ish qatori;
@@ -188,6 +205,9 @@ Avtomatik to‘lov yo‘q.
 | Oylik draft | Yo‘q | Yo‘q | Yo‘q | Yo‘q | **Ha** | Ha |
 
 \*Nazoratchining asosiy ishi — belgilash + 100% tasdiq. Ombor chiqimi starshiy ustada qoladi (hozirgi usta oqimi).
+
+**Nima uchun nazoratchi, naryadchik baribir o‘lchasa?** (suhbatdagi savol)  
+Ustalar ko‘p, ba’zilari ishni to‘g‘ri yozolmaydi. Nazoratchi kunlik ishni **kirgizib / nazorat qilib** boradi va oxirida «haqiqatan bitgan» deb yopadi. Naryadchik esa **sonni** (m²) buxgalteriya va smeta mehnatiga bog‘laydi. Ikkalasi bitta rol emas.
 
 ---
 
@@ -225,7 +245,7 @@ Mavjud usta bo‘limi + smeta qatorlari:
 ### 11.3 Naryadchik
 - Faqat **tasdiqlangan 100%** paketlar
 - Reja miqdori vs o‘lchov maydoni
-- **Buxgalteriyaga yuborish**
+- **Buxgalteriyaga yuborish** (va smeta Mehnatga yozish)
 - Tarix: 100 → 96 kabi farqlar
 
 ### 11.4 Buxgalteriya
@@ -240,18 +260,85 @@ Smeta / qavat smetasi / ombor — o‘zgarishsiz.
 
 ---
 
-## 12. Bu TZ ga kirmaydi
+## 12. Ish jarayoni jadvali (yangi bo‘lim)
 
-- Kvartira topshirilgandan keyingi inspeksiya
-- Ish sifati balli (1–5)
-- BTM / o‘quv moduli
-- Naryadchik o‘rniga drone / laser avtomatik o‘lchov
-- Prorabni tizimdan o‘chirish (u smetada qoladi)
-- Kunlik ishni har kuni buxgalteriyaga yuborish
+Suhbat: bosqichlar tepada, pastda qavatlar, **yacheyka**larda necha % bitgani ko‘rinadi. Bu «balli sistema» deyilgan narsa — **sifat bahosi (1–5) emas**, qilingan ish **foizi**.
+
+**Nima**
+- Jadval: qator = qavat (yoki umumiy), ustun = bosqich (yoki teskarisi).
+- Yacheykada: usta + nazoratchi belgilagan **0 / 50 / 100** (va keyin nazoratchi tasdig‘i / naryad holati).
+- 100% + nazoratchi tasdig‘idan keyin yacheyka «smeta / naryad» tomonga o‘tganini ko‘rsatadi.
+
+**Kim ko‘radi:** nazoratchi, usta (o‘z qavatlari), prorab/admin (hammasi).  
+Naryadchik bu jadvalda o‘lchov qilmaydi — o‘z navbatida ishlaydi.
+
+Mavjud `/stages` dagi qo‘lda «% bajarilgan» maydoni shu jadvalga **almashtiriladi** (smeta TZ §4.9).
 
 ---
 
-## 13. Smeta TZ (v1.2) bilan qanday yashaydi
+## 13. Usta / nazoratchini qavatga biriktirish
+
+Hozir xBuild da usta faqat **blok**ga birikadi (`assignedBlocks`). Qavat yo‘q.
+
+Mijoz misoli: 10 qavatli bino. Men (usta) 1–3 qavat oldim, boshqasi 4–6, **7–10 bo‘sh** — shu bo‘sh ish o‘rinlari ko‘rinsin.
+
+**Qoida**
+- Starshiy usta va Sifat nazoratchisi: **blok + qavat(lar)** (yoki «umumiy» bosqichlar).
+- Bir qavatga bitta mas’ul usta (bir xil ish turi uchun).
+- Bo‘sh qavatlar alohida ro‘yxat: «biriktirilmagan».
+- Usta/nazoratchi faqat o‘z qavatlaridagi kunlik belgilashni ko‘radi.
+
+---
+
+## 14. Brigada bilan 2-etap shartnoma
+
+Sotuvdagi shartnoma shablonlari kabi, lekin **brigada / usta** uchun. Buxgalteriya yonida.
+
+| Etap | Qachon | Nima |
+|------|--------|------|
+| 1. Dastlabki | ish oldidan | taxminiy kvadrat (smeta 100 m²) |
+| 2. Yakuniy | **naryadchik o‘lchagandan keyin** | fakt (96 m²). Pul shu shartnomadan |
+
+Yakuniy shartnomasiz oylik chiqarilmaydi (naryad soni = shartnoma asosi).
+
+---
+
+## 15. Bosqichlar UI (mavjud `/stages` + smeta)
+
+Suhbatda aytilgan, xBuild da qisman bor:
+
+1. Bosqich yaratishda **byudjet maydonini olib tashlash** — byudjet smeta oxirida shakllanadi.  
+2. Bosqich **turi** (maydon tayyorlash, qavat, ichki, tashqi…) shu ekrandan ham qo‘shilsin; har safar Settings ga kirmasin. Default turlar qoladi.  
+3. `/stages` ro‘yxatida **qavat** ko‘rinsin (hozir loyiha bor, etaj yo‘q). 30+ bosqich bo‘lsa qavat bo‘yicha guruhlash.  
+4. Filtr: **tashqi / ichki / boshqa** ish.  
+5. Bosqich % = mehnat + material (smeta TZ §4.2) — qo‘lda % emas.
+
+---
+
+## 16. Smeta qatori = ombor mahsuloti (nom)
+
+Adashmaslik: smetada «beton 200», omborda «beton 1200» deb yozilmasin.
+
+- Smeta material qatori **katalogdagi nom** bilan bir xil (masalan «Бетон М450»).
+- Ishlab chiqaruvchi **alohida**: Toshsement / Namangansement / Yasinsement.
+- Xarajat shu qatorga bog‘lanadi (smeta TZ §4.8). Nom mos kelmasa — «Smetasiz xarajat», jim tushmaydi.
+
+---
+
+## 17. Bu TZ ga kirmaydi
+
+- Kvartira topshirilgandan keyingi inspeksiya
+- Ish sifati **balli 1–5** (jadvaldagi % — kiradi, baho — yo‘q)
+- BTM / o‘quv
+- Prorabni tizimdan o‘chirish
+- Kunlik ishni har kuni buxgalteriyaga yuborish
+- Face ID / HRM davomat
+- Ombor qidiruv bug‘i (eski/yangi ta’minotchi materiallari) — alohida tuzatish
+- Omborchi dollar kursini o‘ynashi — alohida (kurs buxgalteriyada)
+
+---
+
+## 18. Smeta TZ (v1.2) bilan qanday yashaydi
 
 Qoladi (o‘zgarmaydi):
 - Smeta bosqich × qavat; umumiy vs qavatli; podval/parking shablon; 105% ombor; yashash m² narx; material % = ombor chiqim.
@@ -264,23 +351,28 @@ Tartib: avval smeta P1–P2 (qavat bog‘lash, umumiy xarajat, shablon, tasdiq m
 
 ---
 
-## 14. Qabul qilish (mijoz tekshiradi)
+## 19. Qabul qilish (mijoz tekshiradi)
 
 - [ ] Starshiy usta 100% belgilay oladi, lekin **tasdiqlay olmaydi**
-- [ ] Kunlik 0/50 yozuv **naryadchik va buxgalteriyaga tushmaydi**
+- [ ] Kunlik 0/50 yozuv **naryadchik, smeta Mehnat va buxgalteriyaga tushmaydi**
 - [ ] Faqat Sifat nazoratchisi 100% ishni tasdiqlaydi
 - [ ] Tasdiqlanmagan ish naryadchik ro‘yxatida yo‘q
-- [ ] Naryadchik 100 m² o‘rniga 96 yozsa, buxgalteriya **96** ni ko‘radi
+- [ ] Naryadchik 100 m² o‘rniga 96 yozsa, **smeta Mehnat va buxgalteriya 96** ni ko‘radi
 - [ ] 102 m² ham yoziladi (ogohlantirish); 100 dan ancha oshsa izoh so‘raladi
 - [ ] Prorab smetada qoladi, ish tasdig‘ida yo‘q
 - [ ] Buxgalter naryadsiz paketdan oylik chiqara olmaydi
+- [ ] Ish jarayoni jadvalida qavat × bosqich % ko‘rinadi
+- [ ] Usta 1–3 qavat, boshqasi 4–6, 7–10 bo‘sh — ko‘rinadi
+- [ ] Brigada: dastlabki shartnoma → naryaddan keyin yakuniy
 
 ---
 
-## 15. Yetkazib berish (paket)
+## 20. Yetkazib berish (paket)
 
-1. **Maydon:** kunlik 0/50/100 (usta + nazoratchi); 100% da faqat nazoratchi tasdig‘i  
-2. **Naryad:** o‘lchov ekrani + buxgalteriyaga yuborish  
-3. **Buxgalteriya:** naryad sonidan oylik draft  
+1. **Maydon:** kunlik 0/50/100 (usta + nazoratchi); 100% da faqat nazoratchi tasdig‘i; qavat biriktirish  
+2. **Ish jarayoni jadvali:** bosqich × qavat foizlari  
+3. **Naryad:** o‘lchov → smeta Mehnat **va** buxgalteriya  
+4. **2-etap brigada shartnomasi**  
+5. **Bosqich UI:** qavat, filtr tashqi/ichki, byudjetsiz yaratish  
 
-Natija: usta ishlaydi, nazoratchi «bitgan» deydi, naryadchik necha m² ekanini aytadi, buxgalter shu songa qarab hisob-kitob qiladi.
+Natija: usta ishlaydi, nazoratchi «bitgan» deydi, naryadchik necha m² ekanini aytadi; shu son smeta mehnatiga qotadi va buxgalter oylik chiqaradi.
