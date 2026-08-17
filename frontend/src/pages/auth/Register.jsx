@@ -12,7 +12,7 @@ import {
   Phone,
   User,
 } from 'lucide-react';
-import api from '../../api';
+import api, { unwrapApiData } from '../../api';
 import { useAuthStore } from '../../store/authStore';
 import { connectSocket } from '../../socket';
 import { XBuildLogo } from '../../components/brand/XBuildLogo';
@@ -48,11 +48,15 @@ export default function Register() {
   const onSubmit = async (data) => {
     setServerErr('');
     try {
-      const res = await api.post('/auth/register', data);
-      const { accessToken, refreshToken } = res.data;
+      const res = unwrapApiData(await api.post('/auth/register', data));
+      const { accessToken, refreshToken, user, tenant } = res || {};
       setSession(accessToken, refreshToken);
-      const me = await api.get('/users/me');
-      setProfile(me.data.user, me.data.tenant);
+      if (user) {
+        setProfile(user, tenant);
+      } else {
+        const me = unwrapApiData(await api.get('/users/me'));
+        setProfile(me.user, me.tenant);
+      }
       connectSocket();
       navigate(useAuthStore.getState().getDefaultHomePath());
     } catch (e) { setServerErr(e.message || 'Xatolik'); }

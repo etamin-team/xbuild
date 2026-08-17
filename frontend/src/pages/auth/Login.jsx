@@ -13,7 +13,7 @@ import {
   Eye,
   EyeOff,
 } from 'lucide-react';
-import api, { getAuthErrorMessage } from '../../api';
+import api, { getAuthErrorMessage, unwrapApiData } from '../../api';
 import { useAuthStore } from '../../store/authStore';
 import { connectSocket } from '../../socket';
 import FloatingVideoWidget from '../../components/FloatingVideoWidget';
@@ -96,7 +96,7 @@ function PasswordStep({ onSuccess }) {
         email: values.email.trim(),
         password: values.password,
       });
-      await onSuccess(response.data);
+      await onSuccess(unwrapApiData(response));
     } catch (error) {
       const message = getAuthErrorMessage(error);
       setErr(message);
@@ -450,7 +450,7 @@ function OtpStep({ phone, otpDigits, onOtpDigitsChange, onBack, onSuccess }) {
 
     try {
       const response = await api.post('/auth/verify-sms', { phone, code });
-      await onSuccess(response.data);
+      await onSuccess(unwrapApiData(response));
     } catch (error) {
       if (error.status === 429) setBlocked(true);
       setErr(getAuthErrorMessage(error, "Noto'g'ri kod"));
@@ -612,10 +612,14 @@ export default function Login() {
   };
 
   const handleSuccess = async (payload) => {
-    const { accessToken, refreshToken } = payload;
+    const { accessToken, refreshToken, user, tenant } = payload || {};
     setSession(accessToken, refreshToken);
-    const me = await api.get('/users/me');
-    setProfile(me.data.user, me.data.tenant);
+    if (user) {
+      setProfile(user, tenant);
+    } else {
+      const me = unwrapApiData(await api.get('/users/me'));
+      setProfile(me.user, me.tenant);
+    }
     connectSocket();
     // Honour the ?redirect=... set by Private when a deep link bounced
     // through the auth wall (e.g. a phone camera scan landing here).

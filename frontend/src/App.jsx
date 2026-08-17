@@ -1,10 +1,10 @@
-import { lazy, useEffect, useRef, useState, Component } from 'react';
+import { lazy, useEffect, useRef, useState, Component, Suspense } from 'react';
 import { Routes, Route, Navigate, useLocation } from 'react-router-dom';
 import { useAuthStore } from './store/authStore';
 import { Layout } from './components/layout/Layout';
 import { PageLoader } from './components/common/Spinner';
 import { ErrorState } from './components/common/ErrorState';
-import api from './api';
+import api, { unwrapApiData } from './api';
 import { useQueryClient } from '@tanstack/react-query';
 
 import Login from './pages/auth/Login';
@@ -216,25 +216,34 @@ export default function App() {
     }
 
     let cancelled = false;
+    const timeout = window.setTimeout(() => {
+      if (!cancelled) logout();
+    }, 10000);
 
     (async () => {
       try {
         const res = await api.get('/users/me');
         if (cancelled) return;
-        setProfile(res.data.user, res.data.tenant);
+        const payload = unwrapApiData(res);
+        if (payload?.user) setProfile(payload.user, payload.tenant);
+        else finishAuthCheck();
       } catch {
         if (cancelled) return;
         logout();
+      } finally {
+        window.clearTimeout(timeout);
       }
     })();
 
     return () => {
       cancelled = true;
+      window.clearTimeout(timeout);
     };
   }, [accessToken, finishAuthCheck, hasHydrated, isAuthLoading, location.pathname, logout, setProfile, user]);
 
   return (
     <ChunkErrorBoundary>
+    <Suspense fallback={<PageLoader />}>
     <Routes>
       <Route path="/" element={<Public><LandingPage /></Public>} />
       <Route path="/pricing" element={<Public><PricingPage /></Public>} />
@@ -312,6 +321,7 @@ export default function App() {
 
       <Route path="*" element={<HomeRedirect />} />
     </Routes>
+    </Suspense>
     </ChunkErrorBoundary>
   );
 }

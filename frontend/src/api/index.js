@@ -26,6 +26,14 @@ const AUTH_ERROR_UZ = {
 let getStore = () => null;
 export const setStoreGetter = (fn) => { getStore = fn; };
 
+/** Axios interceptor already returns `response.data`; login/me bodies are `{ success, data }`. */
+export function unwrapApiData(payload) {
+  if (!payload || typeof payload !== 'object') return payload;
+  if (payload.user || payload.accessToken || payload.tenant) return payload;
+  if (payload.data && typeof payload.data === 'object') return payload.data;
+  return payload;
+}
+
 export function getApiErrorMessage(error, fallback = 'Хато юз берди') {
   if (!error) return fallback;
   if (typeof error === 'string') return error;

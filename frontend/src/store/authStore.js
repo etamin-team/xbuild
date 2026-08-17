@@ -31,8 +31,6 @@ export const useAuthStore = create(
         set({
           accessToken,
           refreshToken,
-          isAuthenticated: Boolean(accessToken),
-          isAuthLoading: Boolean(accessToken),
         }),
 
       setProfile: (user, tenant) =>
@@ -156,23 +154,34 @@ export const useAuthStore = create(
         accessToken: persistedState?.accessToken || null,
         refreshToken: persistedState?.refreshToken || null,
       }),
-      onRehydrateStorage: () => (state) => {
+      onRehydrateStorage: () => (state, error) => {
         setStoreGetter(() => useAuthStore);
 
-        if (!state) {
+        try {
+          const store = useAuthStore.getState();
+          if (error || !state) {
+            store.finishAuthCheck();
+            return;
+          }
+          if (store.accessToken) {
+            store.startAuthCheck();
+            return;
+          }
+          store.finishAuthCheck();
+        } catch {
           useAuthStore.setState({ hasHydrated: true, isAuthLoading: false });
-          return;
         }
-
-        if (state.accessToken) {
-          state.startAuthCheck();
-          return;
-        }
-
-        state.finishAuthCheck();
       },
     }
   )
 );
 
 setStoreGetter(() => useAuthStore);
+
+if (typeof window !== 'undefined') {
+  window.setTimeout(() => {
+    if (!useAuthStore.getState().hasHydrated) {
+      useAuthStore.getState().finishAuthCheck();
+    }
+  }, 1500);
+}
