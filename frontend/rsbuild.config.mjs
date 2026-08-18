@@ -7,7 +7,8 @@ export default defineConfig({
     template: './index.html',
   },
   server: {
-    host: '0.0.0.0',
+    // Dual-stack: Cursor port-forward probes ::1. IPv4-only 0.0.0.0 leaves Mac 3000 refused.
+    host: '::',
     port: 3000,
     proxy: {
       '/api': { target: 'http://localhost:5090', changeOrigin: true },
