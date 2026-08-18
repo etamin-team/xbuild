@@ -160,22 +160,3 @@ USD receipts return at the **purchase FX** (e.g. 11), not today’s ticker. Show
 On `/inventory` (`Inventory.jsx`), add material **search** (name / brand) inside the open count.
 
 **Done when:** a 200-row inventory filters by name.
-
----
-
-# LLM map
-
-| # | Today | Change |
-|---|---|---|
-| 1 | `User.role`, `/usta/*` | + `quality_inspector`, `naryadchik`; `/naryad` |
-| 2 | none | `/work-journal` + Excel primer |
-| 3 | labor expense, `/payroll` | only after naryad qty |
-| 4 | `Material` | `materialId` on smeta lines |
-| 5 | `assignedBlocks` | empty/busy floors |
-| 6 | sale templates | two brigade contracts |
-| 7 | supplier materials GET | old SKUs in search |
-| 8 | `/stages` | show `floorNumber` |
-| 9 | warehouse USD | freeze receipt FX + total |
-| 10 | `/inventory` | in-document search |
-
-Excel `Битган` = 100%. One TZ item = one PR.

@@ -160,22 +160,3 @@ USD kirim qaytarish **xarid kursi** bilan (masalan 11), bugungi kurs emas. Ro‘
 `/inventory` ichida (`Inventory.jsx`) material **Қидириш** (nom / marka).
 
 **Tayyor:** 200 qatorni nom bilan filtrlash mumkin.
-
----
-
-# LLM xarita
-
-| # | Hozir | O‘zgarish |
-|---|---|---|
-| 1 | `User.role`, `/usta/*` | + `quality_inspector`, `naryadchik`; `/naryad` |
-| 2 | yo‘q | `/work-journal` + Excel primer |
-| 3 | `StageExpense` labor, `/payroll` | faqat naryad qty |
-| 4 | `Material` | smetada `materialId` |
-| 5 | `assignedBlocks` | bo‘sh/band qavatlar |
-| 6 | sotuv shablon | ikki brigada shartnomasi |
-| 7 | `GET /suppliers/:id/materials` | eski SKU qidiruv |
-| 8 | `/stages` | `floorNumber` |
-| 9 | ombor USD | kirim FX + jami |
-| 10 | `/inventory` | ichki qidiruv |
-
-Excel: `Битган` = 100%. Bitta punkt — bitta PR.
