@@ -68,7 +68,7 @@ router.get('/blocks', authorize(...VIEW_ROLES, 'naryadchik'), async (req, res, n
     const filter = {
       tenantId: req.tenantId,
       isActive: true,
-      parentId: { $ne: null },
+      isComplex: { $ne: true },
       ...scopedProjectFilter(req.user),
     };
     const blocks = await Project.find(filter).select('name blockName parentId floors').sort({ name: 1 }).lean();
