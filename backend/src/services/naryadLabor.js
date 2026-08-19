@@ -84,12 +84,35 @@ async function syncStageBudgetFromExpenses(stageId, tenantId) {
   );
 }
 
+async function stampCellFromExpense(tenantId, cellId, expense, userId) {
+  return WorkJournalCell.findOneAndUpdate(
+    { _id: cellId, tenantId },
+    {
+      $set: {
+        naryadQty: expense.qty,
+        naryadUnit: expense.unit || 'м²',
+        naryadAt: expense.date || new Date(),
+        naryadBy: expense.createdBy || userId,
+      },
+    },
+    { new: true }
+  );
+}
+
 async function writeNaryadLabor({ tenantId, user, cell, qty, apartment, workType, project }) {
-  const existing = await StageExpense.findOne({ tenantId, naryadCellId: cell._id }).lean();
+  const existing = await StageExpense.findOne({ tenantId, naryadCellId: cell._id });
   if (existing) {
-    const err = new Error('Бу иш аллақачон ўлчанган');
-    err.status = 409;
-    throw err;
+    const stamped = await stampCellFromExpense(tenantId, cell._id, existing, user._id);
+    const payroll = await BuxgalteriyaPayroll.findOne({ tenantId, naryadCellId: cell._id }).lean();
+    return {
+      cell: stamped || cell,
+      expense: existing,
+      payroll,
+      stageId: existing.stageId,
+      unitPrice: existing.unitPrice,
+      amount: existing.amount,
+      alreadyMeasured: true,
+    };
   }
 
   const floorNumber = apartment?.floor ?? cell.floorNumber;
@@ -213,12 +236,15 @@ async function writeNaryadLabor({ tenantId, user, cell, qty, apartment, workType
 
     await syncStageBudgetFromExpenses(stage._id, tenantId);
   } catch (err) {
-    await WorkJournalCell.updateOne(
-      { _id: claimed._id, tenantId },
-      { $set: { naryadQty: null, naryadAt: null, naryadBy: null } }
-    );
-    if (expense?._id) await StageExpense.deleteOne({ _id: expense._id });
-    if (payroll?._id) await BuxgalteriyaPayroll.deleteOne({ _id: payroll._id });
+    if (expense?._id) {
+      await stampCellFromExpense(tenantId, claimed._id, expense, user._id);
+    } else {
+      await WorkJournalCell.updateOne(
+        { _id: claimed._id, tenantId },
+        { $set: { naryadQty: null, naryadAt: null, naryadBy: null } }
+      );
+    }
+    if (!expense?._id && payroll?._id) await BuxgalteriyaPayroll.deleteOne({ _id: payroll._id });
     throw err;
   }
 

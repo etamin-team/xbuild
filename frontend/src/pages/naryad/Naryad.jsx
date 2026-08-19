@@ -23,8 +23,8 @@ function NaryadRow({ row }) {
   const notify = useNotify();
   const qc = useQueryClient();
   const unit = workUnit(row);
-  const suggested = unit === 'м²' && row.apartment?.area > 0 ? String(row.apartment.area) : '';
-  const [qty, setQty] = useState(suggested);
+  const areaHint = unit === 'м²' && row.apartment?.area > 0 ? row.apartment.area : null;
+  const [qty, setQty] = useState('');
 
   const saveMut = useMutation({
     mutationFn: () => api.post(`/work-journal/naryad/${row._id}`, { qty: Number(qty) }),
@@ -32,7 +32,10 @@ function NaryadRow({ row }) {
       qc.invalidateQueries({ queryKey: ['naryad-queue'] });
       notify.success(res?.message || 'Ўлчов сақланди');
     },
-    onError: (e) => notify.error(e.message || 'Ўлчов сақланмади'),
+    onError: (e) => {
+      qc.invalidateQueries({ queryKey: ['naryad-queue'] });
+      notify.error(e.message || 'Ўлчов сақланмади');
+    },
   });
 
   const qtyNum = Number(qty);
@@ -65,6 +68,9 @@ function NaryadRow({ row }) {
             className="w-24 rounded-lg border border-slate-200 px-2.5 py-1.5 text-sm text-right focus:border-blue-400 focus:outline-none focus:ring-2 focus:ring-blue-100"
           />
           <span className="text-[11px] font-medium text-slate-500">{unit}</span>
+          {areaHint != null && (
+            <span className="text-[10px] text-slate-400">хонадон {areaHint} м²</span>
+          )}
           <Button
             size="sm"
             disabled={!canSave}

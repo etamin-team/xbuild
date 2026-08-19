@@ -11,6 +11,7 @@ const User = require('../models/User');
 const { DEFAULT_WORK_TYPES } = require('../utils/workJournalDefaults');
 const { assignedBlockIds, canAccessBlock, isBlockScopedRole } = require('../utils/blockScope');
 const { writeNaryadLabor } = require('../services/naryadLabor');
+const StageExpense = require('../models/StageExpense');
 const { success, created, error, forbidden, notFound } = require('../utils/response');
 
 router.use(authenticate);
@@ -332,6 +333,12 @@ router.get('/naryad', authorize(...NARYAD_ROLES), async (req, res, next) => {
       filter.projectId = { $in: ids.length ? ids : ['000000000000000000000000'] };
     }
 
+    const measuredIds = await StageExpense.distinct('naryadCellId', {
+      tenantId: req.tenantId,
+      naryadCellId: { $ne: null },
+    });
+    if (measuredIds.length) filter._id = { ...(filter._id || {}), $nin: measuredIds };
+
     const items = await WorkJournalCell.find(filter)
       .populate('projectId', 'name blockName')
       .populate('apartmentId', 'number floor area')
@@ -394,7 +401,9 @@ router.post('/naryad/:cellId', authorize(...NARYAD_ROLES), async (req, res, next
       expenseId: result.expense?._id,
       payrollId: result.payroll?._id || null,
       payrollSkipped: !result.payroll,
-    }, result.payroll
+    }, result.alreadyMeasured
+      ? 'Бу иш аввал ўлчанган — навбатдан олинди'
+      : result.payroll
       ? 'Ўлчов сақланди — меҳнат ва маош ёзилди'
       : 'Ўлчов сақланди — сметада нарх йўқ, маош ёзилмади');
   } catch (err) {
