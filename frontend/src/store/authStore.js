@@ -89,7 +89,7 @@ export const useAuthStore = create(
 
       getDefaultHomePath: () => {
         const role = get().user?.role;
-        if (role === 'usta') return '/usta/materials';
+        if (role === 'usta') return '/work-journal';
         if (role === 'quality_inspector') return '/work-journal';
         if (role === 'naryadchik') return '/naryad';
 
