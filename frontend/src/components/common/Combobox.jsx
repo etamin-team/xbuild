@@ -77,6 +77,7 @@ export function Combobox({
 
   const openDropdown = () => {
     if (disabled) return;
+    placeMenu();
     setOpen(true);
     setQueryAndNotify('');
     setHighlighted(0);
@@ -102,7 +103,7 @@ export function Combobox({
     const el = triggerRef.current;
     if (!el) return;
     const r = el.getBoundingClientRect();
-    const width = Math.min(Math.max(r.width, 280), window.innerWidth - 16);
+    const width = Math.min(Math.max(r.width, 320), window.innerWidth - 16);
     const left = Math.max(8, Math.min(r.left, window.innerWidth - width - 8));
     const gap = 6;
     const spaceBelow = window.innerHeight - r.bottom - 8;
@@ -185,7 +186,7 @@ export function Combobox({
     }
   };
 
-  const dropdown = open ? (
+  const dropdown = open && menuPos.width > 0 ? (
     <div
       ref={dropdownRef}
       id={listboxId}
@@ -196,7 +197,10 @@ export function Combobox({
         left: menuPos.left,
         width: menuPos.width,
         transform: menuPos.openUp ? 'translateY(-100%)' : undefined,
-        zIndex: 80,
+        zIndex: 9999,
+        backgroundColor: '#ffffff',
+        opacity: 1,
+        isolation: 'isolate',
       }}
       className="rounded-xl border border-slate-200 bg-white shadow-xl overflow-hidden"
     >
