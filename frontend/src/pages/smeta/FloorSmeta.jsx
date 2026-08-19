@@ -19,6 +19,13 @@ import { useNotify } from '../../hooks/useNotify';
 import { PageWrapper } from '../../components/layout/PageWrapper';
 import { SumInput } from '../../components/common/SumInput';
 import { floorLabel } from '../../components/common/qrLabel';
+import { SmetaMaterialPicker, useSmetaMaterialCatalog } from './SmetaMaterialPicker';
+import {
+  materialFromSmetaItem,
+  materialIdFromSmetaItem,
+  smetaItemDisplayName,
+  hasUnlinkedSmetaMaterials,
+} from '../../utils/materialCard';
 
 const CATS = [
   { value:'materials',  label:'Материаллар', color:'#6366F1', bg:'bg-indigo-100 text-indigo-700' },
@@ -43,12 +50,27 @@ function makeRow() {
     _key: Date.now() + Math.random(),
     category: 'materials',
     description: '',
+    materialId: '',
+    materialCard: null,
     unit: '',
     qty: '',
     unitPrice: '',
     amount: '',
     notes: '',
     limitPct: '105',
+  };
+}
+
+function mapFloorItem(it) {
+  return {
+    ...it,
+    _key: it._id || (Date.now() + Math.random()),
+    qty: String(it.qty ?? ''),
+    unitPrice: String(it.unitPrice ?? ''),
+    amount: String(it.amount ?? ''),
+    limitPct: String(it.limitPct ?? 105),
+    materialId: materialIdFromSmetaItem(it),
+    materialCard: materialFromSmetaItem(it),
   };
 }
 
@@ -81,12 +103,9 @@ function PlanForm({ floor, onSaved }) {
   const canApprove = ['admin','super_admin'].includes(user?.role);
   const qc = useQueryClient();
 
+  const { data: catalog = [], isLoading: catalogLoading } = useSmetaMaterialCatalog();
   const [rows, setRows] = useState(() =>
-    (floor?.items?.length ? floor.items : [makeRow()]).map(it => ({
-      ...it, _key: it._id || (Date.now()+Math.random()),
-      qty: String(it.qty ?? ''), unitPrice: String(it.unitPrice ?? ''), amount: String(it.amount ?? ''),
-      limitPct: String(it.limitPct ?? 105),
-    }))
+    (floor?.items?.length ? floor.items : [makeRow()]).map(mapFloorItem)
   );
   const [saving, setSaving]     = useState(false);
   const [savingLimits, setSavingLimits] = useState(false);
@@ -95,11 +114,7 @@ function PlanForm({ floor, onSaved }) {
   const isApproved = floor?.status === 'approved';
 
   useEffect(() => {
-    setRows((floor?.items?.length ? floor.items : [makeRow()]).map(it => ({
-      ...it, _key: it._id || (Date.now()+Math.random()),
-      qty: String(it.qty ?? ''), unitPrice: String(it.unitPrice ?? ''), amount: String(it.amount ?? ''),
-      limitPct: String(it.limitPct ?? 105),
-    })));
+    setRows((floor?.items?.length ? floor.items : [makeRow()]).map(mapFloorItem));
   }, [floor?._id, floor?.updatedAt]);
 
   const upd = (key, ch) => setRows(prev => prev.map(r => {
@@ -119,17 +134,32 @@ function PlanForm({ floor, onSaved }) {
     const pct = normalizeLimitPctInput(r.limitPct);
     return s + Math.round(amt * (pct / 100));
   }, 0);
-  const validRows  = rows.filter(r => r.description?.trim() && parseFloat(r.amount) > 0);
+  const saveRows = rows.filter((r) => {
+    if (!(parseFloat(r.amount) > 0)) return false;
+    if (r.category === 'materials') return Boolean(r.materialId);
+    return Boolean(r.description?.trim());
+  });
+  const unlinkedStarted = rows.filter((r) => (
+    r.category === 'materials'
+    && !r.materialId
+    && (r.description?.trim() || parseFloat(r.qty) > 0 || parseFloat(r.unitPrice) > 0 || parseFloat(r.amount) > 0)
+  ));
+  const validRows = rows.filter(r => r.description?.trim() && parseFloat(r.amount) > 0);
 
   const handleSave = async () => {
-    if (!validRows.length) { notify.error('Камида битта қатор тўлдирилсин'); return; }
+    if (unlinkedStarted.length) {
+      notify.error('Материал қатори омбор карточкасисиз сақланмайди');
+      return;
+    }
+    if (!saveRows.length) { notify.error('Камида битта қатор тўлдирилсин'); return; }
     setSaving(true);
     try {
-      await api.put(`/floor-smeta/${floor._id}`, { items: validRows.map(r => ({
+      await api.put(`/floor-smeta/${floor._id}`, { items: saveRows.map(r => ({
         ...(r._id ? { _id: r._id } : {}),
         category: r.category, description: r.description.trim(),
         unit: r.unit, qty: parseFloat(r.qty)||1, unitPrice: parseFloat(r.unitPrice)||0, amount: parseFloat(r.amount),
         notes: r.notes||'',
+        ...(r.category === 'materials' && r.materialId ? { materialId: r.materialId } : {}),
         ...(canApprove ? { limitPct: normalizeLimitPctInput(r.limitPct) } : {}),
       })) });
       qc.invalidateQueries({ queryKey: ['floor-smeta'] });
@@ -158,6 +188,10 @@ function PlanForm({ floor, onSaved }) {
   };
 
   const handleApprove = async () => {
+    if (hasUnlinkedSmetaMaterials(floor?.items)) {
+      notify.error('Аввал материал қаторларини омбор карточкасига боғлаб сақланг');
+      return;
+    }
     setApproving(true);
     try {
       await api.post(`/floor-smeta/${floor._id}/approve`);
@@ -176,14 +210,7 @@ function PlanForm({ floor, onSaved }) {
     try {
       const res = await api.post(`/floor-smeta/${floor._id}/apply-template`);
       const items = res.data?.items || [];
-      setRows(items.map(it => ({
-        ...it,
-        _key: it._id || (Date.now() + Math.random()),
-        qty: String(it.qty),
-        unitPrice: String(it.unitPrice),
-        amount: String(it.amount),
-        limitPct: String(it.limitPct ?? 105),
-      })));
+      setRows(items.length ? items.map(mapFloorItem) : [makeRow()]);
       qc.invalidateQueries({ queryKey: ['floor-smeta'] });
       notify.success('Шаблон юкланди!');
     } catch(e) { notify.error(e.message||'Хато'); }
@@ -209,12 +236,17 @@ function PlanForm({ floor, onSaved }) {
       )}
 
       <div className="grid grid-cols-1 lg:grid-cols-4 gap-4">
-        <div className="lg:col-span-3 bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+        <div className="lg:col-span-3 bg-white rounded-2xl border border-slate-200 shadow-sm overflow-visible">
           <div className="px-5 py-3 border-b border-slate-100 bg-slate-50 flex items-center justify-between gap-3 flex-wrap">
-            <h3 className="text-sm font-bold text-slate-800 flex items-center gap-2">
-              <ClipboardEdit size={14} className="text-indigo-500" />
-              Режавий смета — {floor?.label}
-            </h3>
+            <div>
+              <h3 className="text-sm font-bold text-slate-800 flex items-center gap-2">
+                <ClipboardEdit size={14} className="text-indigo-500" />
+                Режавий смета — {floor?.label}
+              </h3>
+              <p className="text-[11px] text-slate-500 mt-0.5">
+                Материал — омбор карточкасидан (номи · марка · ишлаб чиқарувчи). Матн билан ёзилмайди.
+              </p>
+            </div>
             <div className="flex items-center gap-2">
               <button onClick={handleTemplate} disabled={applyingTpl||isApproved}
                 className="flex items-center gap-1.5 text-[11px] font-semibold px-3 py-1.5 rounded-xl border border-violet-200 bg-violet-50 text-violet-700 hover:bg-violet-100 disabled:opacity-50 transition-colors">
@@ -227,12 +259,12 @@ function PlanForm({ floor, onSaved }) {
             </div>
           </div>
 
-          <div className="overflow-x-auto">
-            <table className="w-full text-xs min-w-[760px]">
+          <div className="overflow-visible">
+            <table className="w-full text-xs min-w-[860px]">
               <thead>
                 <tr className="border-b border-slate-100 bg-slate-50/60">
                   <th className="text-left px-3 py-2 text-[10px] font-bold text-slate-400 uppercase w-[120px]">Тоифа</th>
-                  <th className="text-left px-3 py-2 text-[10px] font-bold text-slate-400 uppercase">Тавсиф</th>
+                  <th className="text-left px-3 py-2 text-[10px] font-bold text-slate-400 uppercase">Материал / тавсиф</th>
                   <th className="text-right px-3 py-2 text-[10px] font-bold text-slate-400 uppercase w-[70px]">Миқдор</th>
                   <th className="text-left px-3 py-2 text-[10px] font-bold text-slate-400 uppercase w-[55px]">Ўлчов</th>
                   <th className="text-right px-3 py-2 text-[10px] font-bold text-slate-400 uppercase w-[110px]">Бирлик нарх</th>
@@ -252,17 +284,53 @@ function PlanForm({ floor, onSaved }) {
                   return (
                     <tr key={row._key} className="hover:bg-slate-50/40 transition-colors group">
                       <td className="px-2 py-1.5">
-                        <select value={row.category} onChange={e => upd(row._key,{category:e.target.value})}
+                        <select value={row.category} onChange={e => upd(row._key, {
+                          category: e.target.value,
+                          materialId: '',
+                          materialCard: null,
+                        })}
                           disabled={isApproved}
                           className="w-full text-xs border border-slate-200 rounded-lg px-1.5 py-1 focus:outline-none focus:ring-2 focus:ring-indigo-200 bg-white disabled:bg-slate-50">
                           {CATS.map(c => <option key={c.value} value={c.value}>{c.label}</option>)}
                         </select>
                       </td>
-                      <td className="px-2 py-1.5">
-                        <input type="text" value={row.description} onChange={e=>upd(row._key,{description:e.target.value})}
-                          placeholder={`${cat.label} тавсифи...`}
-                          disabled={isApproved}
-                          className="w-full text-xs border border-slate-200 rounded-lg px-2 py-1 focus:outline-none focus:ring-2 focus:ring-indigo-200 disabled:bg-slate-50" />
+                      <td className="px-2 py-1.5 relative z-10 min-w-[240px]">
+                        {row.category === 'materials' ? (
+                          <div className="space-y-1">
+                            {catalogLoading ? (
+                              <div className="flex items-center gap-2 px-2 py-1.5 text-[11px] text-slate-400">
+                                <Loader2 size={11} className="animate-spin" />Омбор карточкалари...
+                              </div>
+                            ) : (
+                              <SmetaMaterialPicker
+                                value={row.materialId}
+                                selectedMaterial={row.materialCard}
+                                materials={catalog}
+                                disabled={isApproved}
+                                onSelect={(mat) => {
+                                  if (!mat) {
+                                    upd(row._key, { materialId: '', materialCard: null });
+                                    return;
+                                  }
+                                  upd(row._key, {
+                                    materialId: String(mat._id),
+                                    materialCard: mat,
+                                    description: mat.name,
+                                    unit: row.unit || mat.unit || '',
+                                  });
+                                }}
+                              />
+                            )}
+                            {!row.materialId && row.description && (
+                              <p className="text-[10px] text-amber-700">Аввалги матн: {row.description} — карточка танланг</p>
+                            )}
+                          </div>
+                        ) : (
+                          <input type="text" value={row.description} onChange={e=>upd(row._key,{description:e.target.value})}
+                            placeholder={`${cat.label} тавсифи...`}
+                            disabled={isApproved}
+                            className="w-full text-xs border border-slate-200 rounded-lg px-2 py-1 focus:outline-none focus:ring-2 focus:ring-indigo-200 disabled:bg-slate-50" />
+                        )}
                       </td>
                       <td className="px-2 py-1.5">
                         <input type="number" min="0" step="any" value={row.qty} onChange={e=>upd(row._key,{qty:e.target.value})}
@@ -363,13 +431,13 @@ function PlanForm({ floor, onSaved }) {
                 </button>
               )}
               {!isApproved && (
-                <button onClick={handleSave} disabled={saving||!validRows.length}
+                <button onClick={handleSave} disabled={saving||!saveRows.length||unlinkedStarted.length>0}
                   className="flex items-center gap-1.5 text-xs font-bold bg-indigo-600 text-white px-4 py-2 rounded-xl hover:bg-indigo-700 disabled:opacity-50">
                   {saving ? <Loader2 size={12} className="animate-spin"/> : <CircleCheck size={12}/>}
                   Сақлаш
                 </button>
               )}
-              {!isApproved && canApprove && validRows.length > 0 && (
+              {!isApproved && canApprove && saveRows.length > 0 && !hasUnlinkedSmetaMaterials(floor?.items) && (
                 <button onClick={handleApprove} disabled={approving}
                   className="flex items-center gap-1.5 text-xs font-bold bg-emerald-600 text-white px-4 py-2 rounded-xl hover:bg-emerald-700 disabled:opacity-50">
                   {approving ? <Loader2 size={12} className="animate-spin"/> : <ShieldCheck size={12}/>}
@@ -548,7 +616,7 @@ function AnalysisTab({ floor, summary }) {
                 return (
                   <tr key={i} className="hover:bg-slate-50/40">
                     <td className="px-4 py-2"><span className={`text-[9px] font-bold px-1.5 py-0.5 rounded ${c.bg}`}>{c.label}</span></td>
-                    <td className="px-4 py-2 text-slate-700">{it.description}</td>
+                    <td className="px-4 py-2 text-slate-700">{smetaItemDisplayName(it)}</td>
                     <td className="px-4 py-2 text-right text-slate-600">{it.qty}</td>
                     <td className="px-4 py-2 text-slate-400">{it.unit}</td>
                     <td className="px-4 py-2 text-right text-slate-600">{formatCurrency(it.unitPrice)}</td>
@@ -1243,7 +1311,7 @@ export default function FloorSmeta() {
       const floorData = [
         [`${f.label} — Смета`],
         ['Тоифа', 'Тавсиф', 'Миқдор', 'Ўлчов', 'Бирлик нарх', 'Жами'],
-        ...(f.items||[]).map(it => [it.category, it.description, it.qty, it.unit, it.unitPrice, it.amount]),
+        ...(f.items||[]).map(it => [it.category, smetaItemDisplayName(it), it.qty, it.unit, it.unitPrice, it.amount]),
         ['', '', '', '', 'ЖАМИ:', f.totalAmount||0],
       ];
       const sheetName = f.label.slice(0,30);

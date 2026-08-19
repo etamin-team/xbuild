@@ -32,13 +32,20 @@ function normName(s) {
     .replace(/\s+/g, ' ');
 }
 
+function asItemMaterialId(value) {
+  if (!value) return '';
+  if (typeof value === 'object') return String(value._id || value.id || '');
+  return String(value);
+}
+
 /** Match smeta lines to a material (by materialId, else description ≈ name). */
 function matchSmetaItems(floor, { materialId, materialName } = {}) {
   const items = Array.isArray(floor?.items) ? floor.items : [];
   if (!items.length) return [];
 
   if (materialId) {
-    const byId = items.filter((it) => it.materialId && String(it.materialId) === String(materialId));
+    const want = String(materialId);
+    const byId = items.filter((it) => asItemMaterialId(it.materialId) === want);
     if (byId.length) return byId;
   }
 

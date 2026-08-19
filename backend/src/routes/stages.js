@@ -9,6 +9,13 @@ const { success, created, paginated, notFound, error } = require('../utils/respo
 const { syncProjectActualBudget } = require('../utils/projectBudget');
 const { getDefaultSmetaItems }    = require('../utils/smetaTemplates');
 const { sanitizeObjectIds } = require('../utils/objectIds');
+const {
+  MATERIAL_CARD_SELECT,
+  asMaterialId,
+  isFilledSmetaRow,
+  bindSmetaMaterialCards,
+  assertSmetaMaterialsLinked,
+} = require('../utils/smetaMaterialCard');
 
 router.use(authenticate);
 
@@ -22,6 +29,7 @@ router.get('/', async (req, res, next) => {
     const [stages, total] = await Promise.all([
       Stage.find(filter)
         .populate('projectId', 'name floors')
+        .populate('smetaItems.materialId', MATERIAL_CARD_SELECT)
         .sort({ projectId: 1, order: 1, createdAt: 1 })
         .skip((page - 1) * limit)
         .limit(parseInt(limit)),
@@ -60,7 +68,9 @@ router.post('/', authorize('admin', 'super_admin'), async (req, res, next) => {
 
 router.get('/:id', async (req, res, next) => {
   try {
-    const stage = await Stage.findOne({ _id: req.params.id, tenantId: req.tenantId }).populate('projectId', 'name floors');
+    const stage = await Stage.findOne({ _id: req.params.id, tenantId: req.tenantId })
+      .populate('projectId', 'name floors')
+      .populate('smetaItems.materialId', MATERIAL_CARD_SELECT);
     if (!stage) return notFound(res);
     return success(res, stage);
   } catch (err) { next(err); }
@@ -177,7 +187,23 @@ router.put('/:id/smeta', authorize('admin', 'super_admin', 'foreman'), async (re
     const stage = await Stage.findOne({ _id: req.params.id, tenantId: req.tenantId });
     if (!stage) return notFound(res);
 
-    stage.smetaItems = items.map(it => ({
+    const incoming = items.filter(isFilledSmetaRow);
+    try {
+      assertSmetaMaterialsLinked(incoming, { action: 'сақланмайди' });
+    } catch (e) {
+      if (e.status) return error(res, e.message, e.status);
+      throw e;
+    }
+
+    let bound;
+    try {
+      bound = await bindSmetaMaterialCards(req.tenantId, incoming);
+    } catch (e) {
+      if (e.status) return error(res, e.message, e.status);
+      throw e;
+    }
+
+    stage.smetaItems = bound.map(it => ({
       category:  it.category  || 'other',
       description: String(it.description || '').trim(),
       unit:      it.unit      || '',
@@ -185,6 +211,9 @@ router.put('/:id/smeta', authorize('admin', 'super_admin', 'foreman'), async (re
       unitPrice: Number(it.unitPrice) || 0,
       amount:    Number(it.amount)    || 0,
       notes:     it.notes    || '',
+      ...(asMaterialId(it.materialId) && (it.category || '') === 'materials'
+        ? { materialId: it.materialId }
+        : {}),
     })).filter(it => it.description && it.amount > 0);
 
     const CATS_ENUM = ['materials', 'labor', 'equipment', 'logistics', 'admin'];
@@ -200,6 +229,7 @@ router.put('/:id/smeta', authorize('admin', 'super_admin', 'foreman'), async (re
 
     await stage.save();
     await syncProjectActualBudget(stage.projectId, req.tenantId);
+    await stage.populate('smetaItems.materialId', MATERIAL_CARD_SELECT);
     return success(res, stage);
   } catch (err) { next(err); }
 });
@@ -210,6 +240,12 @@ router.post('/:id/smeta/approve', authorize('admin', 'super_admin'), async (req,
     if (!stage) return notFound(res);
     if (!stage.smetaItems || !stage.smetaItems.length)
       return error(res, 'Смета элементлари мавжуд эмас', 400);
+    try {
+      assertSmetaMaterialsLinked(stage.smetaItems, { action: 'тасдиқланмайди' });
+    } catch (e) {
+      if (e.status) return error(res, e.message, e.status);
+      throw e;
+    }
 
     stage.smetaStatus     = 'approved';
     stage.smetaApprovedBy = req.user._id;
@@ -223,7 +259,8 @@ router.post('/:id/smeta/approve', authorize('admin', 'super_admin'), async (req,
 router.get('/:id/smeta-report', async (req, res, next) => {
   try {
     const stage = await Stage.findOne({ _id: req.params.id, tenantId: req.tenantId })
-      .populate('smetaApprovedBy', 'firstName lastName role');
+      .populate('smetaApprovedBy', 'firstName lastName role')
+      .populate('smetaItems.materialId', MATERIAL_CARD_SELECT);
     if (!stage) return notFound(res);
 
     const expenses = await StageExpense.find({ stageId: req.params.id, tenantId: req.tenantId })

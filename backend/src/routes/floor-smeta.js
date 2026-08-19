@@ -15,6 +15,19 @@ const {
   normalizeLimitPct,
   DEFAULT_LIMIT_PCT,
 } = require('../utils/floorLimit');
+const {
+  MATERIAL_CARD_SELECT,
+  asMaterialId,
+  isFilledSmetaRow,
+  bindSmetaMaterialCards,
+  assertSmetaMaterialsLinked,
+} = require('../utils/smetaMaterialCard');
+
+function populateFloorSmeta(query) {
+  return query
+    .populate('increments.approvedBy', 'firstName lastName')
+    .populate('items.materialId', MATERIAL_CARD_SELECT);
+}
 
 router.use(authenticate);
 
@@ -65,9 +78,9 @@ async function ensureFloors(tenantId, projectId) {
   if (toCreate.length) {
     await FloorSmeta.insertMany(toCreate, { ordered: false }).catch(() => {});
   }
-  return FloorSmeta.find({ tenantId, projectId })
-    .populate('increments.approvedBy', 'firstName lastName')
-    .sort({ floorNumber: 1 });
+  return populateFloorSmeta(
+    FloorSmeta.find({ tenantId, projectId }).sort({ floorNumber: 1 }),
+  );
 }
 
 router.get('/', async (req, res, next) => {
@@ -81,9 +94,10 @@ router.get('/', async (req, res, next) => {
 
 router.get('/:id', async (req, res, next) => {
   try {
-    const floor = await FloorSmeta.findOne({ _id: req.params.id, tenantId: req.tenantId })
-      .populate('approvedBy', 'firstName lastName')
-      .populate('increments.approvedBy', 'firstName lastName');
+    const floor = await populateFloorSmeta(
+      FloorSmeta.findOne({ _id: req.params.id, tenantId: req.tenantId })
+        .populate('approvedBy', 'firstName lastName'),
+    );
     if (!floor) return notFound(res);
     return success(res, floor);
   } catch (err) { next(err); }
@@ -98,8 +112,24 @@ router.put('/:id', authorize('admin','super_admin','foreman'), async (req, res, 
     const canSetLimit = ['admin', 'super_admin'].includes(req.user.role);
     const prevById = new Map((floor.items || []).map((it) => [String(it._id), it]));
 
-    const cleaned = (items || [])
-      .filter(it => it.description?.trim() && (it.amount > 0 || it.qty > 0))
+    const incoming = (items || []).filter(isFilledSmetaRow);
+    try {
+      assertSmetaMaterialsLinked(incoming, { action: 'сақланмайди' });
+    } catch (e) {
+      if (e.status) return error(res, e.message, e.status);
+      throw e;
+    }
+
+    let bound;
+    try {
+      bound = await bindSmetaMaterialCards(req.tenantId, incoming);
+    } catch (e) {
+      if (e.status) return error(res, e.message, e.status);
+      throw e;
+    }
+
+    const cleaned = bound
+      .filter(it => String(it.description || '').trim() && (Number(it.amount) > 0 || Number(it.qty) > 0))
       .map(it => {
         const prev = it._id ? prevById.get(String(it._id)) : null;
         let limitPct = DEFAULT_LIMIT_PCT;
@@ -122,10 +152,8 @@ router.put('/:id', authorize('admin','super_admin','foreman'), async (req, res, 
         if (it._id && mongoose.Types.ObjectId.isValid(it._id)) {
           row._id = it._id;
         }
-        if (canSetLimit && it.materialId && mongoose.Types.ObjectId.isValid(it.materialId)) {
+        if ((row.category === 'materials') && asMaterialId(it.materialId)) {
           row.materialId = it.materialId;
-        } else if (prev?.materialId) {
-          row.materialId = prev.materialId;
         }
         return row;
       });
@@ -135,6 +163,7 @@ router.put('/:id', authorize('admin','super_admin','foreman'), async (req, res, 
     floor.status      = 'draft';
     if (notes !== undefined) floor.notes = notes;
     await floor.save();
+    await floor.populate('items.materialId', MATERIAL_CARD_SELECT);
     return success(res, floor);
   } catch (err) { next(err); }
 });
@@ -180,6 +209,12 @@ router.post('/:id/approve', authorize('admin','super_admin'), async (req, res, n
   try {
     const floor = await FloorSmeta.findOne({ _id: req.params.id, tenantId: req.tenantId });
     if (!floor) return notFound(res);
+    try {
+      assertSmetaMaterialsLinked(floor.items, { action: 'тасдиқланмайди' });
+    } catch (e) {
+      if (e.status) return error(res, e.message, e.status);
+      throw e;
+    }
     floor.status     = 'approved';
     floor.approvedBy = req.user._id;
     floor.approvedAt = new Date();

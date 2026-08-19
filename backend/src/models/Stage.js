@@ -8,6 +8,8 @@ const smetaItemSchema = new mongoose.Schema({
   unitPrice: { type: Number, default: 0, min: 0 },
   amount:    { type: Number, default: 0, min: 0 },
   notes:     { type: String },
+  // Warehouse catalog card — required for category=materials on save/approve.
+  materialId: { type: mongoose.Schema.Types.ObjectId, ref: 'Material', default: null },
 }, { _id: true });
 
 const stageSchema = new mongoose.Schema({

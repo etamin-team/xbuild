@@ -17,6 +17,13 @@ import { useNotify } from '../../hooks/useNotify';
 import { useConfirm } from '../../hooks/useConfirm';
 import { SumInput } from '../../components/common/SumInput';
 import { canViewProductPrices } from '../../utils/priceVisibility';
+import { SmetaMaterialPicker, useSmetaMaterialCatalog } from './SmetaMaterialPicker';
+import {
+  materialFromSmetaItem,
+  materialIdFromSmetaItem,
+  smetaItemDisplayName,
+  hasUnlinkedSmetaMaterials,
+} from '../../utils/materialCard';
 
 const CATS = [
   { value: 'materials', label: 'Материаллар', icon: Package, badge: 'bg-blue-100 text-blue-700', bar: 'bg-blue-500' },
@@ -758,7 +765,7 @@ function exportSmetaXLSX({ stage, report }) {
     ['#', 'Тоифа', 'Тавсиф', 'Ўлчов', 'Миқдор', 'Бирлик нарх', 'Жами (UZS)', 'Изоҳ'],
   ];
   (report.plannedItems || []).forEach((it, i) => {
-    planRows.push([i + 1, catLabel[it.category] || it.category, it.description, it.unit || '', fmt(it.qty), fmt(it.unitPrice), fmt(it.amount), it.notes || '']);
+    planRows.push([i + 1, catLabel[it.category] || it.category, smetaItemDisplayName(it), it.unit || '', fmt(it.qty), fmt(it.unitPrice), fmt(it.amount), it.notes || '']);
   });
   planRows.push([], ['', '', '', '', '', 'ЖАМИ:', fmt(report.totalPlanned), '']);
   const planSheet = XLSX.utils.aoa_to_sheet(planRows);
@@ -800,7 +807,19 @@ function exportSmetaXLSX({ stage, report }) {
 }
 
 function makePlanRow(cat = 'materials') {
-  return { _key: Date.now() + Math.random(), category: cat, description: '', unit: '', qty: '', unitPrice: '', amount: '', notes: '' };
+  return { _key: Date.now() + Math.random(), category: cat, description: '', materialId: '', materialCard: null, unit: '', qty: '', unitPrice: '', amount: '', notes: '' };
+}
+
+function mapStagePlanItem(it) {
+  return {
+    ...it,
+    _key: it._id || (Date.now() + Math.random()),
+    qty: String(it.qty),
+    unitPrice: String(it.unitPrice),
+    amount: String(it.amount),
+    materialId: materialIdFromSmetaItem(it),
+    materialCard: materialFromSmetaItem(it),
+  };
 }
 
 function SmetaPlanForm({ stage, onSaved }) {
@@ -808,10 +827,11 @@ function SmetaPlanForm({ stage, onSaved }) {
   const user    = useAuthStore(s => s.user);
   const canApprove = ['admin', 'super_admin'].includes(user?.role);
   const qc = useQueryClient();
+  const { data: catalog = [], isLoading: catalogLoading } = useSmetaMaterialCatalog();
 
   const existing = stage?.smetaItems || [];
   const [rows, setRows] = useState(() =>
-    existing.length ? existing.map(it => ({ ...it, _key: it._id || (Date.now() + Math.random()), qty: String(it.qty), unitPrice: String(it.unitPrice), amount: String(it.amount) }))
+    existing.length ? existing.map(mapStagePlanItem)
     : CATS.map(c => makePlanRow(c.value))
   );
   const [saving, setSaving] = useState(false);
@@ -831,20 +851,34 @@ function SmetaPlanForm({ stage, onSaved }) {
   const addRow = (cat) => setRows(prev => [...prev, makePlanRow(cat)]);
   const removeRow = (key) => setRows(prev => prev.filter(r => r._key !== key));
 
-  const validRows = rows.filter(r => r.description.trim() && parseFloat(r.amount) > 0);
+  const saveRows = rows.filter((r) => {
+    if (!(parseFloat(r.amount) > 0)) return false;
+    if (r.category === 'materials') return Boolean(r.materialId);
+    return Boolean(r.description?.trim());
+  });
+  const unlinkedStarted = rows.filter((r) => (
+    r.category === 'materials'
+    && !r.materialId
+    && (r.description?.trim() || parseFloat(r.qty) > 0 || parseFloat(r.unitPrice) > 0 || parseFloat(r.amount) > 0)
+  ));
   const grandTotal = rows.reduce((s, r) => s + (parseFloat(r.amount) || 0), 0);
   const isApproved = stage?.smetaStatus === 'approved';
 
   const handleSave = async () => {
-    if (!validRows.length) { notify.error('Камида битта қатор тўлдирилсин'); return; }
+    if (unlinkedStarted.length) {
+      notify.error('Материал қатори омбор карточкасисиз сақланмайди');
+      return;
+    }
+    if (!saveRows.length) { notify.error('Камида битта қатор тўлдирилсин'); return; }
     setSaving(true);
     try {
       await api.put(`/stages/${stage._id}/smeta`, {
-        items: validRows.map(r => ({
+        items: saveRows.map(r => ({
           category: r.category, description: r.description.trim(),
           unit: r.unit, qty: parseFloat(r.qty) || 1,
           unitPrice: parseFloat(r.unitPrice) || 0, amount: parseFloat(r.amount),
           notes: r.notes || '',
+          ...(r.category === 'materials' && r.materialId ? { materialId: r.materialId } : {}),
         })),
       });
       qc.invalidateQueries({ queryKey: ['stages-smeta-all'] });
@@ -856,6 +890,10 @@ function SmetaPlanForm({ stage, onSaved }) {
   };
 
   const handleApprove = async () => {
+    if (hasUnlinkedSmetaMaterials(stage?.smetaItems)) {
+      notify.error('Аввал материал қаторларини омбор карточкасига боғлаб сақланг');
+      return;
+    }
     setApproving(true);
     try {
       await api.post(`/stages/${stage._id}/smeta/approve`);
@@ -877,13 +915,7 @@ function SmetaPlanForm({ stage, onSaved }) {
     try {
       const res = await api.post(`/stages/${stage._id}/smeta/apply-template`);
       const items = res.data?.smetaItems || [];
-      setRows(items.map(it => ({
-        ...it,
-        _key: it._id || (Date.now() + Math.random()),
-        qty: String(it.qty),
-        unitPrice: String(it.unitPrice),
-        amount: String(it.amount),
-      })));
+      setRows(items.map(mapStagePlanItem));
       qc.invalidateQueries({ queryKey: ['stages-smeta-all'] });
       notify.success('Шаблон муваффақиятли юкланди!');
     } catch (e) { notify.error(e.message || 'Хато'); }
@@ -906,12 +938,15 @@ function SmetaPlanForm({ stage, onSaved }) {
         </div>
       )}
 
-      <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+      <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-visible">
         <div className="px-5 py-3.5 border-b border-slate-100 bg-slate-50 flex items-center justify-between gap-4 flex-wrap">
           <h3 className="text-sm font-semibold text-slate-800 flex items-center gap-2">
             <ClipboardEdit size={14} className="text-indigo-500" />
             Режавий Смета — позицияларни киритинг
           </h3>
+          <p className="text-[11px] text-slate-500 w-full order-last">
+            Материал — омбор карточкасидан (номи · марка · ишлаб чиқарувчи). Матн билан ёзилмайди.
+          </p>
           <div className="flex items-center gap-2">
             <button onClick={handleApplyTemplate} disabled={applyingTpl || isApproved}
               title="Этап тури бўйича стандарт шаблонни юклаш"
@@ -925,12 +960,12 @@ function SmetaPlanForm({ stage, onSaved }) {
           </div>
         </div>
 
-        <div className="overflow-x-auto">
-          <table className="w-full text-xs min-w-[700px]">
+        <div className="overflow-visible">
+          <table className="w-full text-xs min-w-[800px]">
             <thead>
               <tr className="border-b border-slate-100 bg-slate-50/60">
                 <th className="text-left px-3 py-2 text-[10px] font-bold text-slate-400 uppercase tracking-wide w-[130px]">Тоифа</th>
-                <th className="text-left px-3 py-2 text-[10px] font-bold text-slate-400 uppercase tracking-wide">Тавсиф / Иш тури</th>
+                <th className="text-left px-3 py-2 text-[10px] font-bold text-slate-400 uppercase tracking-wide">Материал / тавсиф</th>
                 <th className="text-right px-3 py-2 text-[10px] font-bold text-slate-400 uppercase tracking-wide w-[75px]">Миқдор</th>
                 <th className="text-left px-3 py-2 text-[10px] font-bold text-slate-400 uppercase tracking-wide w-[60px]">Ўлчов</th>
                 <th className="text-right px-3 py-2 text-[10px] font-bold text-slate-400 uppercase tracking-wide w-[115px]">Бирлик нарх</th>
@@ -945,15 +980,46 @@ function SmetaPlanForm({ stage, onSaved }) {
                 return (
                   <tr key={row._key} className="hover:bg-slate-50/40 transition-colors">
                     <td className="px-2 py-2">
-                      <select value={row.category} onChange={e => upd(row._key, { category: e.target.value })}
+                      <select value={row.category} onChange={e => upd(row._key, { category: e.target.value, materialId: '', materialCard: null })}
                         className="w-full text-xs border border-slate-200 rounded-lg px-2 py-1.5 focus:outline-none focus:ring-2 focus:ring-indigo-200 bg-white">
                         {CATS.map(c => <option key={c.value} value={c.value}>{c.label}</option>)}
                       </select>
                     </td>
-                    <td className="px-2 py-2">
-                      <input type="text" value={row.description} onChange={e => upd(row._key, { description: e.target.value })}
-                        placeholder={`${cat.label} тавсифи...`}
-                        className="w-full text-xs border border-slate-200 rounded-lg px-2 py-1.5 focus:outline-none focus:ring-2 focus:ring-indigo-200" />
+                    <td className="px-2 py-2 relative z-10 min-w-[240px]">
+                      {row.category === 'materials' ? (
+                        <div className="space-y-1">
+                          {catalogLoading ? (
+                            <div className="flex items-center gap-2 px-2 py-1.5 text-[11px] text-slate-400">
+                              <Loader2 size={11} className="animate-spin" />Омбор карточкалари...
+                            </div>
+                          ) : (
+                            <SmetaMaterialPicker
+                              value={row.materialId}
+                              selectedMaterial={row.materialCard}
+                              materials={catalog}
+                              onSelect={(mat) => {
+                                if (!mat) {
+                                  upd(row._key, { materialId: '', materialCard: null });
+                                  return;
+                                }
+                                upd(row._key, {
+                                  materialId: String(mat._id),
+                                  materialCard: mat,
+                                  description: mat.name,
+                                  unit: row.unit || mat.unit || '',
+                                });
+                              }}
+                            />
+                          )}
+                          {!row.materialId && row.description && (
+                            <p className="text-[10px] text-amber-700">Аввалги матн: {row.description} — карточка танланг</p>
+                          )}
+                        </div>
+                      ) : (
+                        <input type="text" value={row.description} onChange={e => upd(row._key, { description: e.target.value })}
+                          placeholder={`${cat.label} тавсифи...`}
+                          className="w-full text-xs border border-slate-200 rounded-lg px-2 py-1.5 focus:outline-none focus:ring-2 focus:ring-indigo-200" />
+                      )}
                     </td>
                     <td className="px-2 py-2">
                       <input type="number" min="0" step="any" value={row.qty} onChange={e => upd(row._key, { qty: e.target.value })}
@@ -1012,12 +1078,12 @@ function SmetaPlanForm({ stage, onSaved }) {
               <p className="text-[10px] text-slate-400">Жами режа</p>
               <p className="text-base font-bold text-indigo-700">{formatCurrency(grandTotal)}</p>
             </div>
-            <button onClick={handleSave} disabled={saving || !validRows.length}
+            <button onClick={handleSave} disabled={saving || !saveRows.length || unlinkedStarted.length > 0}
               className="flex items-center gap-2 text-xs font-semibold bg-indigo-600 text-white px-4 py-2 rounded-xl hover:bg-indigo-700 disabled:opacity-50 transition-colors">
               {saving ? <Loader2 size={13} className="animate-spin" /> : <CircleCheck size={13} />}
               Сақлаш
             </button>
-            {canApprove && validRows.length > 0 && !isApproved && (
+            {canApprove && saveRows.length > 0 && !isApproved && !hasUnlinkedSmetaMaterials(stage?.smetaItems) && (
               <button onClick={handleApprove} disabled={approving}
                 className="flex items-center gap-2 text-xs font-semibold bg-emerald-600 text-white px-4 py-2 rounded-xl hover:bg-emerald-700 disabled:opacity-50 transition-colors">
                 {approving ? <Loader2 size={13} className="animate-spin" /> : <ShieldCheck size={13} />}
