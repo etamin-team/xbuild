@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useForm } from 'react-hook-form';
-import { Plus, ClipboardCheck, CheckCircle, AlertTriangle, ChevronDown, ChevronUp } from 'lucide-react';
+import { Plus, ClipboardCheck, CheckCircle, AlertTriangle, ChevronDown, ChevronUp, Search } from 'lucide-react';
 import api from '../../api';
 import { PageWrapper } from '../../components/layout/PageWrapper';
 import { Button } from '../../components/common/Button';
@@ -31,6 +31,7 @@ export default function Inventory() {
   const [expandedId, setExpandedId] = useState(null);
   const [editingInventory, setEditingInventory] = useState(null);
   const [actualCounts, setActualCounts] = useState({});
+  const [itemSearch, setItemSearch] = useState('');
 
   const { data, isLoading } = useQuery({
     queryKey: ['inventory'],
@@ -111,6 +112,7 @@ export default function Inventory() {
   const toggleExpand = (id) => {
     setExpandedId(prev => prev === id ? null : id);
     setActualCounts({});
+    setItemSearch('');
   };
 
   const handleActualChange = (itemId, value) => {
@@ -138,6 +140,17 @@ export default function Inventory() {
   const filledItems = expandedDoc?.items?.filter(i => i.actualStock != null).length || 0;
   const differences = expandedDoc?.items?.filter(i => i.actualStock != null && i.difference !== 0) || [];
   const totalDiffValue = differences.reduce((sum, i) => sum + i.difference * i.unitCost, 0);
+
+  const itemQuery = itemSearch.trim().toLowerCase();
+  const visibleItems = !expandedDoc?.items
+    ? []
+    : (!itemQuery
+      ? expandedDoc.items
+      : expandedDoc.items.filter((item) => {
+        const name = String(item.name || item.materialId?.name || '').toLowerCase();
+        const brand = String(item.brand || item.materialId?.brand || '').toLowerCase();
+        return name.includes(itemQuery) || brand.includes(itemQuery);
+      }));
 
   return (
     <PageWrapper
@@ -226,6 +239,22 @@ export default function Inventory() {
                           </div>
                         </div>
 
+                        <div className="relative mb-3">
+                          <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
+                          <input
+                            type="search"
+                            value={itemSearch}
+                            onChange={(e) => setItemSearch(e.target.value)}
+                            placeholder="Қидириш — номи ёки марка"
+                            className="input pl-9 text-sm"
+                          />
+                        </div>
+                        {itemQuery && (
+                          <p className="text-[11px] text-slate-400 mb-2">
+                            {visibleItems.length} / {totalItems} позиция
+                          </p>
+                        )}
+
                         <div className="overflow-x-auto">
                           <table className="table text-xs">
                             <thead>
@@ -241,7 +270,7 @@ export default function Inventory() {
                               </tr>
                             </thead>
                             <tbody>
-                              {expandedDoc.items.map(item => {
+                              {visibleItems.map(item => {
                                 const actual = parseFloat(getActualValue(item));
                                 const diff = !isNaN(actual) ? actual - item.expectedStock : (item.actualStock != null ? item.difference : null);
                                 const hasDiff = diff !== null && diff !== 0;
@@ -249,6 +278,9 @@ export default function Inventory() {
                                   <tr key={item._id}>
                                     <td>
                                       <p className="font-medium text-slate-800">{item.name}</p>
+                                      {(item.brand || item.materialId?.brand) ? (
+                                        <p className="text-slate-400">{item.brand || item.materialId.brand}</p>
+                                      ) : null}
                                       <p className="text-slate-400">{item.category} • {item.unit}</p>
                                     </td>
                                     <td>{formatNumber(item.openingStock)}</td>
@@ -284,6 +316,11 @@ export default function Inventory() {
                                   </tr>
                                 );
                               })}
+                              {itemQuery && visibleItems.length === 0 && (
+                                <tr>
+                                  <td colSpan={8} className="py-8 text-center text-slate-400">Қидирув бўйича позиция топилмади</td>
+                                </tr>
+                              )}
                             </tbody>
                           </table>
                         </div>

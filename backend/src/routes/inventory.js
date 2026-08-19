@@ -220,6 +220,7 @@ router.post('/', checkPermission('warehouse', 'edit'), async (req, res, next) =>
         sku: stockItem.sku,
         unit: stockItem.unit,
         category: stockItem.category,
+        brand: stockItem.brand || '',
         openingStock: Math.max(0, openingStock),
         received,
         issued,
@@ -257,7 +258,8 @@ router.get('/:id', checkPermission('warehouse', 'view'), async (req, res, next) 
       .populate('warehouseId', 'name address')
       .populate('responsibleId', 'firstName lastName')
       .populate('createdBy', 'firstName lastName')
-      .populate('completedBy', 'firstName lastName');
+      .populate('completedBy', 'firstName lastName')
+      .populate('items.materialId', 'name brand');
     if (!doc) return notFound(res);
     return success(res, doc);
   } catch (err) { next(err); }

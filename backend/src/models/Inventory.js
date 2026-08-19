@@ -6,6 +6,7 @@ const inventoryItemSchema = new mongoose.Schema({
   sku: { type: String },
   unit: { type: String },
   category: { type: String },
+  brand: { type: String },
   openingStock: { type: Number, default: 0 },
   received: { type: Number, default: 0 },
   issued: { type: Number, default: 0 },
