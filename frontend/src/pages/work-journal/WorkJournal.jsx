@@ -85,7 +85,7 @@ export default function WorkJournal() {
   const [projectId, setProjectId] = useState('');
   const [openCell, setOpenCell] = useState(null);
   const [showTypeModal, setShowTypeModal] = useState(false);
-  const [typeForm, setTypeForm] = useState({ name: '', groupName: '1-Этап' });
+  const [typeForm, setTypeForm] = useState({ name: '', groupName: '1-Этап', unit: 'м²' });
   const popRef = useRef(null);
 
   const { data: blocks = [], isLoading: blocksLoading } = useQuery({
@@ -134,7 +134,7 @@ export default function WorkJournal() {
     onSuccess: () => {
       toast.success('Иш тури қўшилди');
       setShowTypeModal(false);
-      setTypeForm({ name: '', groupName: '1-Этап' });
+      setTypeForm({ name: '', groupName: '1-Этап', unit: 'м²' });
       invalidate();
     },
     onError: (e) => toast.error(e?.message || 'Қўшиб бўлмади'),
@@ -404,6 +404,16 @@ export default function WorkJournal() {
               onChange={(e) => setTypeForm((s) => ({ ...s, name: e.target.value }))}
               placeholder="Акфа ромлар"
             />
+          </div>
+          <div>
+            <label className="label">Ўлчов бирлиги</label>
+            <input
+              className="input"
+              value={typeForm.unit}
+              onChange={(e) => setTypeForm((s) => ({ ...s, unit: e.target.value }))}
+              placeholder="м², м, дона"
+            />
+            <p className="mt-1 text-[11px] text-slate-400">Нарядчик шу бирликда ҳажм ёзади. Материал (мешок) эмас.</p>
           </div>
         </div>
       </Modal>

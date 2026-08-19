@@ -15,10 +15,15 @@ function personName(p) {
   return `${p.firstName || ''} ${p.lastName || ''}`.trim() || '—';
 }
 
+function workUnit(row) {
+  return row.unit || row.workType?.unit || 'м²';
+}
+
 function NaryadRow({ row }) {
   const notify = useNotify();
   const qc = useQueryClient();
-  const suggested = row.apartment?.area > 0 ? String(row.apartment.area) : '';
+  const unit = workUnit(row);
+  const suggested = unit === 'м²' && row.apartment?.area > 0 ? String(row.apartment.area) : '';
   const [qty, setQty] = useState(suggested);
 
   const saveMut = useMutation({
@@ -56,10 +61,10 @@ function NaryadRow({ row }) {
             step="any"
             value={qty}
             onChange={(e) => setQty(e.target.value)}
-            placeholder="м²"
+            placeholder={unit}
             className="w-24 rounded-lg border border-slate-200 px-2.5 py-1.5 text-sm text-right focus:border-blue-400 focus:outline-none focus:ring-2 focus:ring-blue-100"
           />
-          <span className="text-[11px] text-slate-400">м²</span>
+          <span className="text-[11px] font-medium text-slate-500">{unit}</span>
           <Button
             size="sm"
             disabled={!canSave}
@@ -84,7 +89,7 @@ export default function Naryad() {
   return (
     <PageWrapper
       title="Наряд"
-      subtitle="Фақат сифат назоратчиси ёпган ишлар. Ўлчов (м²) шу ердан меҳнат ва бухгалтерия маошига ёзилади."
+      subtitle="Фақат ёпилган иш. Нарядчик иш ҳажмини ёзади (м², м, дона) — материални эмас. Шу сон меҳнат ва маошга тушади."
     >
       {isLoading ? (
         <PageSkeleton filters={false} />
@@ -105,7 +110,7 @@ export default function Naryad() {
                 <th className="px-4 py-3">Иш</th>
                 <th className="px-4 py-3">Ёпган</th>
                 <th className="px-4 py-3">Вақт</th>
-                <th className="px-4 py-3">Ўлчов (м²)</th>
+                <th className="px-4 py-3">Ўлчов</th>
               </tr>
             </thead>
             <tbody>

@@ -34,10 +34,18 @@ function personPayload(u) {
 
 async function ensureDefaultWorkTypes(tenantId, userId) {
   const count = await WorkType.countDocuments({ tenantId, isActive: true });
-  if (count > 0) return;
-  await WorkType.insertMany(
-    DEFAULT_WORK_TYPES.map((row) => ({ ...row, tenantId, createdBy: userId, isActive: true }))
-  );
+  if (count === 0) {
+    await WorkType.insertMany(
+      DEFAULT_WORK_TYPES.map((row) => ({ ...row, tenantId, createdBy: userId, isActive: true }))
+    );
+    return;
+  }
+  for (const row of DEFAULT_WORK_TYPES) {
+    await WorkType.updateOne(
+      { tenantId, name: row.name, groupName: row.groupName, $or: [{ unit: { $in: [null, ''] } }, { unit: { $exists: false } }] },
+      { $set: { unit: row.unit } }
+    );
+  }
 }
 
 function parsePercent(value) {
@@ -104,6 +112,7 @@ router.post('/types', authorize(...MANAGE_TYPE_ROLES), async (req, res, next) =>
       tenantId: req.tenantId,
       name,
       groupName,
+      unit: String(req.body.unit || 'м²').trim() || 'м²',
       sortOrder: Number(req.body.sortOrder) || ((max?.sortOrder || 0) + 10),
       createdBy: req.user._id,
     });
@@ -308,6 +317,7 @@ router.post('/cells/close', authorize(...CLOSE_ROLES), async (req, res, next) =>
 
 router.get('/naryad', authorize(...NARYAD_ROLES), async (req, res, next) => {
   try {
+    await ensureDefaultWorkTypes(req.tenantId, req.user._id);
     const filter = {
       tenantId: req.tenantId,
       closedAt: { $ne: null },
@@ -325,7 +335,7 @@ router.get('/naryad', authorize(...NARYAD_ROLES), async (req, res, next) => {
     const items = await WorkJournalCell.find(filter)
       .populate('projectId', 'name blockName')
       .populate('apartmentId', 'number floor area')
-      .populate('workTypeId', 'name groupName')
+      .populate('workTypeId', 'name groupName unit')
       .populate('closedBy', 'firstName lastName role')
       .sort({ closedAt: -1 })
       .lean();
@@ -336,6 +346,7 @@ router.get('/naryad', authorize(...NARYAD_ROLES), async (req, res, next) => {
       apartment: c.apartmentId,
       workType: c.workTypeId,
       floorNumber: c.floorNumber,
+      unit: c.workTypeId?.unit || 'м²',
       ustaPercent: c.ustaPercent,
       inspectorPercent: c.inspectorPercent,
       closedAt: c.closedAt,
@@ -385,7 +396,7 @@ router.post('/naryad/:cellId', authorize(...NARYAD_ROLES), async (req, res, next
       payrollSkipped: !result.payroll,
     }, result.payroll
       ? 'Ўлчов сақланди — меҳнат ва маош ёзилди'
-      : 'Ўлчов сақланди — сметада м² нарх йўқ, маош ёзилмади');
+      : 'Ўлчов сақланди — сметада нарх йўқ, маош ёзилмади');
   } catch (err) {
     if (err.status) return error(res, err.message, err.status);
     next(err);

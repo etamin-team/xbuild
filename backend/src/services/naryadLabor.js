@@ -15,35 +15,40 @@ function normalizeName(value) {
     .replace(/\s+/g, ' ');
 }
 
-function isSqmUnit(unit) {
-  const u = String(unit || '')
-    .trim()
-    .toLowerCase()
-    .replace(/\s+/g, '')
-    .replace(/м2/g, 'м²')
-    .replace(/m2/g, 'm²');
-  return u === 'м²' || u === 'm²' || u === 'кв.м' || u === 'квм' || u.includes('м²') || u.includes('m²');
-}
-
 function personName(user) {
   if (!user) return '';
   return `${user.firstName || ''} ${user.lastName || ''}`.trim();
 }
 
-function matchLaborItem(items, workTypeName) {
+function matchLaborItem(items, workTypeName, preferredUnit) {
   const list = (items || []).filter((item) => item?.category === 'labor' && Number(item.unitPrice) > 0);
   if (!list.length) return null;
 
   const name = normalizeName(workTypeName);
-  const named = list.find((item) => {
+  const named = list.filter((item) => {
     const desc = normalizeName(item.description);
     return desc && name && (desc === name || desc.includes(name) || name.includes(desc));
   });
-  if (named) return named;
+  if (named.length) {
+    const sameUnit = named.find((item) => normalizeName(item.unit) === normalizeName(preferredUnit));
+    return sameUnit || named[0];
+  }
 
-  const sqm = list.filter((item) => isSqmUnit(item.unit));
-  if (sqm.length === 1) return sqm[0];
+  if (preferredUnit) {
+    const sameUnit = list.filter((item) => normalizeName(item.unit) === normalizeName(preferredUnit));
+    if (sameUnit.length === 1) return sameUnit[0];
+  }
   return null;
+}
+
+function pickLaborRate({ floorItems, stageItems, otherItems, workTypeName, preferredUnit }) {
+  const fromFloor = matchLaborItem(floorItems, workTypeName, preferredUnit);
+  if (fromFloor) return { item: fromFloor, source: 'floor-smeta' };
+  const fromStage = matchLaborItem(stageItems, workTypeName, preferredUnit);
+  if (fromStage) return { item: fromStage, source: 'stage-smeta' };
+  const fromOther = matchLaborItem(otherItems, workTypeName, preferredUnit);
+  if (fromOther) return { item: fromOther, source: 'stage-smeta' };
+  return { item: null, source: null };
 }
 
 function pickStage(stages, floorNumber) {
@@ -56,16 +61,6 @@ function pickStage(stages, floorNumber) {
     || stages.find(finishing)
     || stages[0]
   );
-}
-
-function pickLaborRate({ floorItems, stageItems, otherItems, workTypeName }) {
-  const fromFloor = matchLaborItem(floorItems, workTypeName);
-  if (fromFloor) return { item: fromFloor, source: 'floor-smeta' };
-  const fromStage = matchLaborItem(stageItems, workTypeName);
-  if (fromStage) return { item: fromStage, source: 'stage-smeta' };
-  const fromOther = matchLaborItem(otherItems, workTypeName);
-  if (fromOther) return { item: fromOther, source: 'stage-smeta' };
-  return { item: null, source: null };
 }
 
 async function syncStageBudgetFromExpenses(stageId, tenantId) {
@@ -123,10 +118,11 @@ async function writeNaryadLabor({ tenantId, user, cell, qty, apartment, workType
     stageItems: stage.smetaItems,
     otherItems,
     workTypeName: workType?.name,
+    preferredUnit: workType?.unit,
   });
 
   const unitPrice = Number(rate.item?.unitPrice) || 0;
-  const unit = isSqmUnit(rate.item?.unit) ? (rate.item.unit || 'm²') : (cell.naryadUnit || 'm²');
+  const unit = String(workType?.unit || rate.item?.unit || cell.naryadUnit || 'м²').trim() || 'м²';
   const amount = unitPrice > 0 ? Math.round(qty * unitPrice) : 0;
 
   if (amount > 0) {
@@ -175,7 +171,7 @@ async function writeNaryadLabor({ tenantId, user, cell, qty, apartment, workType
   const sourceNote = `Наряд: ${qty} ${unit} · хонадон ${aptNo}${blockName ? ` · ${blockName}` : ''}`;
   const rateNote = amount > 0
     ? ''
-    : ' · сметада м² нарх топилмади — маош ёзилмади';
+    : ' · сметада нарх топилмади — маош ёзилмади';
 
   let expense;
   let payroll = null;

@@ -11,7 +11,7 @@ const workJournalCellSchema = new mongoose.Schema({
   closedAt:          { type: Date, default: null },
   closedBy:          { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
   naryadQty:         { type: Number, default: null },
-  naryadUnit:        { type: String, default: 'm²' },
+  naryadUnit:        { type: String, default: 'м²' },
   naryadAt:          { type: Date, default: null },
   naryadBy:          { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
 }, { timestamps: true });
