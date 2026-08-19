@@ -261,19 +261,26 @@ export default function Warehouse() {
   const receiptMaterials = useMemo(() => {
     if (operationType === 'supplier_return') return supplierMaterials;
     if (operationType === 'receipt') {
-      return materials.map((m) => {
-        const link = supplierMaterials.find((row) => String(row.materialId) === String(m._id));
+      const catalogById = new Map((materials || []).map((m) => [String(m._id), m]));
+      const fromSupplier = (supplierMaterials || []).map((row) => {
+        const catalog = catalogById.get(String(row.materialId)) || {};
         return {
-          ...m,
-          materialId: m._id,
-          unitPrice: link?.unitPrice,
-          currency: link?.currency,
-          minStock: link?.minStock ?? m.minStock,
-          linkedToSupplier: Boolean(link),
-          priceChanged: link?.priceChanged,
-          previousPrice: link?.previousPrice,
+          ...catalog,
+          ...row,
+          _id: row.materialId,
+          materialId: row.materialId,
+          linkedToSupplier: true,
         };
       });
+      const linkedIds = new Set(fromSupplier.map((row) => String(row.materialId)));
+      const unlinked = (materials || [])
+        .filter((m) => !linkedIds.has(String(m._id)))
+        .map((m) => ({
+          ...m,
+          materialId: m._id,
+          linkedToSupplier: false,
+        }));
+      return [...fromSupplier, ...unlinked];
     }
     if (depletingOps) {
       return (stock || []).map((row) => ({

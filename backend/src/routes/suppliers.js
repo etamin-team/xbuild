@@ -38,9 +38,39 @@ function isObjectId(id) {
   return mongoose.Types.ObjectId.isValid(id);
 }
 
+function uniqueIds(ids) {
+  const seen = new Set();
+  const out = [];
+  for (const id of ids) {
+    if (!id) continue;
+    const key = String(id);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(id);
+  }
+  return out;
+}
+
+/**
+ * All materials ever tied to this supplier: current catalog links PLUS
+ * anything received from them in the past. Old links must not disappear
+ * from кирим search just because the array was rewritten with recent items.
+ */
+async function historicalSupplierMaterialIds(tenantId, supplierId) {
+  if (!tenantId || !supplierId) return [];
+  return StockMovement.distinct('materialId', {
+    tenantId,
+    supplierId,
+    type: { $in: ['receipt', 'supplier_return'] },
+  });
+}
+
 async function populateSupplierMaterials(supplier) {
   const obj = supplier.toObject ? supplier.toObject() : { ...supplier };
-  const ids = (obj.materials || []).map((m) => m.materialId).filter(Boolean);
+  const linkedRows = obj.materials || [];
+  const linkedIds = linkedRows.map((m) => m.materialId).filter(Boolean);
+  const histIds = await historicalSupplierMaterialIds(obj.tenantId, obj._id);
+  const ids = uniqueIds([...linkedIds, ...histIds]);
   if (!ids.length) {
     obj.materialsDetailed = [];
     return obj;
@@ -48,15 +78,22 @@ async function populateSupplierMaterials(supplier) {
   const mats = await Material.find({
     _id: { $in: ids },
     tenantId: obj.tenantId,
-    isActive: true,
+    $or: [{ isActive: true }, { isActive: { $exists: false } }],
   })
     .select('name sku unit brand manufacturer minStock lastPurchasePrice currentCost currentCostUSD lastPurchasePriceUSD category priceHistory')
     .lean();
   const byId = new Map(mats.map((m) => [String(m._id), m]));
-  obj.materialsDetailed = (obj.materials || [])
-    .map((row) => {
-      const mat = byId.get(String(row.materialId));
+  const rowById = new Map(linkedRows.map((row) => [String(row.materialId), row]));
+  obj.materialsDetailed = ids
+    .map((id) => {
+      const mat = byId.get(String(id));
       if (!mat) return null;
+      const row = rowById.get(String(id)) || {
+        materialId: id,
+        unitPrice: mat.lastPurchasePrice ?? 0,
+        currency: 'UZS',
+        minStock: mat.minStock ?? 0,
+      };
       const history = Array.isArray(mat.priceHistory) ? mat.priceHistory : [];
       const prevEntry = history.length >= 2 ? history[history.length - 2] : null;
       const lastEntry = history.length >= 1 ? history[history.length - 1] : null;
