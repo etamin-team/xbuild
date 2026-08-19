@@ -16,6 +16,7 @@ import { Button }         from '../../components/common/Button';
 import { Modal }          from '../../components/common/Modal';
 import { EmptyState }     from '../../components/common/EmptyState';
 import { formatCurrency, formatDate, stageTypeLabels } from '../../utils/format';
+import { floorLabelFor } from '../../components/common/qrLabel';
 import { SumInput } from '../../components/common/SumInput';
 import { useAuthStore }   from '../../store/authStore';
 import { useNotify }      from '../../hooks/useNotify';
@@ -53,6 +54,11 @@ const EXPENSE_CATS = [
 ];
 const EXPENSE_FORM_CATS = EXPENSE_CATS.filter((c) => c.value !== 'labor');
 const CAT = Object.fromEntries(EXPENSE_CATS.map(c => [c.value, c]));
+
+function stageFloorLabel(stage) {
+  if (stage?.floorNumber == null || stage.floorNumber === '') return 'умумий';
+  return floorLabelFor(stage.projectId, stage.floorNumber);
+}
 
 const EMPTY_EXP_FORM = {
   date: new Date().toISOString().slice(0, 10),
@@ -1119,6 +1125,15 @@ export default function Stages() {
                               <span className="text-[11px] text-slate-400 bg-slate-100 px-1.5 py-0.5 rounded">
                                 {stageTypeLabels[stage.type] || stage.type}
                               </span>
+                              {stage.floorNumber != null ? (
+                                <span className="text-[11px] font-semibold text-indigo-700 bg-indigo-50 px-1.5 py-0.5 rounded">
+                                  {stageFloorLabel(stage)}
+                                </span>
+                              ) : (
+                                <span className="text-[11px] font-semibold text-slate-500 bg-slate-100 px-1.5 py-0.5 rounded">
+                                  умумий
+                                </span>
+                              )}
                             </div>
                             {stage.description && (
                               <p className="text-xs text-slate-400 mt-0.5 line-clamp-1">{stage.description}</p>

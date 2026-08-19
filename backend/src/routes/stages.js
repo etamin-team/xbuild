@@ -28,7 +28,7 @@ router.get('/', async (req, res, next) => {
     if (projectId) filter.projectId = projectId;
     const [stages, total] = await Promise.all([
       Stage.find(filter)
-        .populate('projectId', 'name floors')
+        .populate('projectId', 'name floors podvalFloors parkingFloors basementFloors')
         .populate('smetaItems.materialId', MATERIAL_CARD_SELECT)
         .sort({ projectId: 1, order: 1, createdAt: 1 })
         .skip((page - 1) * limit)
