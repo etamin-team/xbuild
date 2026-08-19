@@ -818,6 +818,16 @@ export default function Warehouse() {
                                   <td colSpan={8} className="py-10 text-center text-slate-400">Бу омборда ҳали материал йўқ</td>
                                 </tr>
                               )}
+                              {canSeePrice && (stock || []).length > 0 && (
+                                <tr className="bg-slate-50 font-semibold border-t border-slate-200">
+                                  <td colSpan={5} className="text-slate-700">Жами</td>
+                                  <td />
+                                  <td className="text-xs">
+                                    <DualMoney uzs={stockSummary.totalValueUZS} usd={stockSummary.totalValueUSD} />
+                                  </td>
+                                  <td />
+                                </tr>
+                              )}
                             </tbody>
                           </table>
                         </div>

@@ -55,6 +55,28 @@ function normalizeUnitCost(value, fallback = 0) {
   return roundUnitCost(value, fallback);
 }
 
+async function usdToUzsRate(tenantId) {
+  const rateDoc = await ExchangeRate.findOne({ tenantId }).sort({ date: -1 });
+  return rateDoc?.usdToUzs || 12700;
+}
+
+/** Weighted FX of consumed FIFO lots; lots without a stored rate use fallback. */
+function weightedReceiptRate(consumed, fallbackRate) {
+  const segs = Array.isArray(consumed) ? consumed : [];
+  let totalQty = 0;
+  let weighted = 0;
+  for (const c of segs) {
+    const q = Number(c.qty) || 0;
+    if (q <= 0) continue;
+    totalQty += q;
+    const stored = Number(c.exchangeRate);
+    const rate = Number.isFinite(stored) && stored > 0 ? stored : fallbackRate;
+    weighted += q * rate;
+  }
+  if (totalQty <= 0) return fallbackRate;
+  return weighted / totalQty;
+}
+
 async function getAccessibleWarehouseFilter(req) {
   const filter = { tenantId: req.tenantId, isActive: true };
   if (['storekeeper', 'foreman'].includes(req.user.role) && Array.isArray(req.user.assignedWarehouses) && req.user.assignedWarehouses.length) {
@@ -493,6 +515,8 @@ router.post('/:id/receipt', checkPermission('warehouse', 'edit'), async (req, re
       return error(res, 'Нархни киритинг (0 дан катта бўлиши керак)', 400);
     }
 
+    const documentRate = currency === 'USD' ? await usdToUzsRate(req.tenantId) : null;
+
     const honorBodyMinStock = honorBodyCost;
     const resolvedMinStock = !honorBodyMinStock || minStock == null || minStock === ''
       ? normalizeNumber(catalogRow?.minStock ?? material.minStock ?? 0)
@@ -572,6 +596,7 @@ router.post('/:id/receipt', checkPermission('warehouse', 'edit'), async (req, re
       unitCost: cost,
       totalCost,
       currency,
+      exchangeRate: documentRate,
       stockBefore,
       stockAfter,
       batchNumber,
@@ -601,6 +626,7 @@ router.post('/:id/receipt', checkPermission('warehouse', 'edit'), async (req, re
       supplierId: isObjectId(supplierId) ? supplierId : undefined,
       batchNumber,
       userId: req.user._id,
+      exchangeRate: documentRate,
     });
     // Display cost = weighted average of remaining layers (per currency).
     await costing.recalcStockCost({ tenantId: req.tenantId, warehouseId: warehouse._id, materialId });
@@ -1206,6 +1232,11 @@ router.post('/:id/supplier-return', checkPermission('warehouse', 'edit'), async 
 
     const returnedCurrency = consumption.currency || currencyFilter || 'UZS';
     const returnedValue = Number(consumption.totalCost) || 0;
+    let documentRate = 1;
+    if (returnedCurrency === 'USD') {
+      const todayRate = await usdToUzsRate(req.tenantId);
+      documentRate = weightedReceiptRate(consumption.consumed, todayRate);
+    }
     const regCurrencies = Array.isArray(cashRegister.currencies) && cashRegister.currencies.length
       ? cashRegister.currencies
       : ['UZS'];
@@ -1233,6 +1264,7 @@ router.post('/:id/supplier-return', checkPermission('warehouse', 'edit'), async 
         unitCost: consumption.avgUnitCost,
         totalCost: returnedValue,
         currency: returnedCurrency,
+        exchangeRate: returnedCurrency === 'USD' ? documentRate : null,
         stockBefore,
         stockAfter,
         supplierId,
@@ -1264,11 +1296,7 @@ router.post('/:id/supplier-return', checkPermission('warehouse', 'edit'), async 
 
     let cashTx = null;
     if (returnedValue > 0) {
-      let rate = 1;
-      if (returnedCurrency === 'USD') {
-        const rateDoc = await ExchangeRate.findOne({ tenantId: req.tenantId }).sort({ date: -1 });
-        rate = rateDoc?.usdToUzs || 12700;
-      }
+      const rate = returnedCurrency === 'USD' ? documentRate : 1;
       const amountUZS = returnedCurrency === 'USD' ? returnedValue * rate : returnedValue;
       const unitLabel = updated.unit || 'дона';
       const desc = `Таъминотчига қайтариш: ${updated.name} × ${qty} ${unitLabel} (${supplier.name})`;

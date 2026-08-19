@@ -14,6 +14,8 @@ const stockMovementSchema = new mongoose.Schema({
   totalCost: { type: Number, default: 0 },
   /** Cost currency for this movement (separate UZS / USD books). */
   currency: { type: String, enum: ['UZS', 'USD'], default: 'UZS' },
+  /** USD→UZS rate captured on a foreign-currency receipt. */
+  exchangeRate: { type: Number, default: null },
   stockBefore: { type: Number, default: 0 },
   stockAfter: { type: Number, default: 0 },
   targetStockBefore: { type: Number, default: 0 },

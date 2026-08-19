@@ -26,6 +26,7 @@ function normalizeCurrency(raw) {
 async function addLayer({
   tenantId, warehouseId, materialId, qty, unitCost, currency = 'UZS',
   movementId, supplierId, batchNumber, userId, receiptDate, isOpening = false,
+  exchangeRate = null,
 }) {
   return StockLayer.create({
     tenantId,
@@ -39,6 +40,9 @@ async function addLayer({
     sourceMovementId: movementId,
     supplierId,
     batchNumber,
+    exchangeRate: Number.isFinite(Number(exchangeRate)) && Number(exchangeRate) > 0
+      ? Number(exchangeRate)
+      : null,
     isOpening,
     createdBy: userId,
   });
@@ -164,6 +168,7 @@ async function consumeFIFO({
       unitCost: layer.unitCost,
       currency: layerCurrency,
       supplierId: layer.supplierId || null,
+      exchangeRate: layer.exchangeRate || null,
     });
     totalCost += take * layer.unitCost;
     need -= take;

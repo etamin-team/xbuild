@@ -28,6 +28,9 @@ const stockLayerSchema = new mongoose.Schema({
   supplierId:       { type: mongoose.Schema.Types.ObjectId, ref: 'Supplier' },
   batchNumber:      { type: String },
 
+  /** USD→UZS rate of the receipt document. Used on return of this lot. */
+  exchangeRate:     { type: Number, default: null },
+
   // Marks a layer synthesised from pre-existing stock during migration.
   isOpening:  { type: Boolean, default: false },
 
