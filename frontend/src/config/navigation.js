@@ -165,13 +165,18 @@ const ROUTE_ONLY = [
 
 const ALL_NAV_ITEMS = [...STANDALONE, ...GROUPS.flatMap((g) => g.children), ...ROUTE_ONLY];
 
-/** Longest-prefix match for route access rules. */
-export function findNavRule(pathname) {
+/** Longest-prefix match for route access rules. Prefer a rule that includes the current role. */
+export function findNavRule(pathname, role) {
   let best = null;
+  let bestForRole = null;
   for (const item of ALL_NAV_ITEMS) {
     if (pathname === item.to || pathname.startsWith(`${item.to}/`)) {
       if (!best || item.to.length > best.to.length) best = item;
+      const roleOk = !item.roles?.length || (role && item.roles.includes(role));
+      if (roleOk && (!bestForRole || item.to.length > bestForRole.to.length)) {
+        bestForRole = item;
+      }
     }
   }
-  return best;
+  return bestForRole || best;
 }

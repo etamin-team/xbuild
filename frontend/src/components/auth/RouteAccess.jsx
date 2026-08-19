@@ -14,7 +14,7 @@ export function RouteAccess({ children }) {
 
   if (!user || user.role === 'super_admin') return children;
 
-  const rule = findNavRule(pathname);
+  const rule = findNavRule(pathname, user.role);
   if (!rule) return children;
 
   if (rule.roles?.length && !hasRole(...rule.roles)) {
