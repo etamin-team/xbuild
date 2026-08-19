@@ -294,7 +294,7 @@ function PlanForm({ floor, onSaved }) {
                           {CATS.map(c => <option key={c.value} value={c.value}>{c.label}</option>)}
                         </select>
                       </td>
-                      <td className="px-2 py-1.5 relative z-10 min-w-[240px]">
+                      <td className="px-2 py-1.5 min-w-[240px]">
                         {row.category === 'materials' ? (
                           <div className="space-y-1">
                             {catalogLoading ? (
