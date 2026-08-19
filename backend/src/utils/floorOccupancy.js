@@ -22,9 +22,15 @@ function uniqueNames(names) {
 
 function sortFloorNumbers(nums) {
   return [...nums].sort((a, b) => {
-    const aAbove = a > 0 ? 0 : 1;
-    const bAbove = b > 0 ? 0 : 1;
-    if (aAbove !== bAbove) return aAbove - bAbove;
+    const rank = (n) => {
+      if (n > 0) return 0;
+      if (n === 0) return 1;
+      return 2;
+    };
+    const ra = rank(a);
+    const rb = rank(b);
+    if (ra !== rb) return ra - rb;
+    if (a < 0 && b < 0) return b - a;
     return a - b;
   });
 }
