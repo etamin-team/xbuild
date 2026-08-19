@@ -51,6 +51,7 @@ app.use('/api/v1/tenants', require('./routes/tenants'));
 app.use('/api/v1/projects', require('./routes/projects'));
 app.use('/api/v1/sales-department/projects', ...salesDept, require('./routes/sales-projects'));
 app.use('/api/v1/stages', require('./routes/stages'));
+app.use('/api/v1/work-journal', require('./routes/work-journal'));
 app.use('/api/v1/stage-expenses', require('./routes/stage-expenses'));
 app.use('/api/v1/materials', require('./routes/materials'));
 app.use('/api/v1/warehouses', require('./routes/warehouses'));

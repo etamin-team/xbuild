@@ -1,8 +1,9 @@
 import { NavLink } from 'react-router-dom';
-import { Package, Wrench, ClipboardList, QrCode } from 'lucide-react';
+import { Package, Wrench, ClipboardList, QrCode, Table2 } from 'lucide-react';
 import { cn } from '../../utils/cn';
 
 const TABS = [
+  { to: '/work-journal', label: 'Иш %', icon: Table2 },
   { to: '/usta/materials', label: 'Материаллар', icon: Package },
   { to: '/usta/equipment', label: 'Ускуналар', icon: Wrench },
   { to: '/usta/requests', label: 'Заявкалар', icon: ClipboardList },

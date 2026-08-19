@@ -54,6 +54,8 @@ const SalesPromoCodes = lazy(() => import('./pages/sales-promo-codes/SalesPromoC
 const SalesDashboard = lazy(() => import('./pages/sales-dashboard/SalesDashboard'));
 const Smeta = lazy(() => import('./pages/smeta/Smeta'));
 const FloorSmeta = lazy(() => import('./pages/smeta/FloorSmeta'));
+const WorkJournal = lazy(() => import('./pages/work-journal/WorkJournal'));
+const Naryad = lazy(() => import('./pages/naryad/Naryad'));
 const HRM = lazy(() => import('./pages/hrm/HRM'));
 const Cashier = lazy(() => import('./pages/cashier/Cashier'));
 const Debts = lazy(() => import('./pages/debts/Debts'));
@@ -251,6 +253,8 @@ export default function App() {
         <Route path="stages" element={<Stages />} />
         <Route path="smeta" element={<Smeta />} />
         <Route path="floor-smeta" element={<FloorSmeta />} />
+        <Route path="work-journal" element={<WorkJournal />} />
+        <Route path="naryad" element={<Naryad />} />
         <Route path="warehouse" element={<Warehouse />} />
         <Route path="materials" element={<Materials />} />
         <Route path="apartments" element={<Apartments />} />

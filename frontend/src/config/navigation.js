@@ -8,6 +8,7 @@ export const USTA_GROUP = {
   id: 'usta',
   label: 'Уста',
   children: [
+    { to: '/work-journal', label: 'Иш жараёни', roles: ['usta'] },
     { to: '/usta/materials', label: 'Материаллар', roles: ['usta'] },
     { to: '/usta/equipment', label: 'Ускуналар',   roles: ['usta'] },
     { to: '/usta/requests',  label: 'Заявкалар',     roles: ['usta'] },
@@ -22,7 +23,9 @@ export const GROUPS = [
     id: 'construction',
     label: 'Қурилиш',
     children: [
-      { to: '/projects', label: 'Объектлар', roles: ['admin', 'super_admin', 'supervisor', 'foreman', 'viewer'], module: 'construction' },
+      { to: '/projects', label: 'Объектлар', roles: ['admin', 'super_admin', 'supervisor', 'foreman', 'viewer', 'quality_inspector', 'naryadchik'], module: 'construction' },
+      { to: '/work-journal', label: 'Иш жараёни', roles: ['admin', 'super_admin', 'foreman', 'quality_inspector'], module: 'construction' },
+      { to: '/naryad', label: 'Наряд', roles: ['admin', 'super_admin', 'naryadchik', 'foreman'], module: 'construction' },
       { to: '/stages', label: 'Босқичлар', roles: ['admin', 'super_admin', 'supervisor', 'foreman', 'viewer'], module: 'construction' },
       { to: '/smeta', label: 'Смета', roles: ['admin', 'super_admin', 'foreman'], module: 'construction' },
       { to: '/floor-smeta', label: 'Қават сметаси', roles: ['admin', 'super_admin', 'foreman'], module: 'construction' },

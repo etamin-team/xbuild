@@ -7,6 +7,7 @@ const { success, created, paginated, error, notFound } = require('../utils/respo
 const { calculateProjectActualBudget, mapProjectActualBudgets } = require('../utils/projectBudget');
 const { computeUndergroundCount } = require('../utils/floors');
 const { sanitizeObjectIds, sanitizeObjectIdArray } = require('../utils/objectIds');
+const { isBlockScopedRole } = require('../utils/blockScope');
 
 const OPTIONAL_PROJECT_OBJECT_ID_KEYS = ['parentId'];
 
@@ -38,7 +39,7 @@ const getAll = async (req, res, next) => {
       filter.parentId = { $ne: null };
     }
 
-    if (req.user.role === 'usta') {
+    if (isBlockScopedRole(req.user.role)) {
       filter._id = { $in: req.user.assignedBlocks || [] };
     } else if (req.user.role !== 'admin' && req.user.role !== 'super_admin') {
       if (req.user.assignedProjects?.length) {

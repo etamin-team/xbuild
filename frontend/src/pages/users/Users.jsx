@@ -42,6 +42,8 @@ const changePwdSchema = z.object({
   path: ['confirmPassword'],
 });
 
+const BLOCK_ROLES = ['usta', 'quality_inspector', 'naryadchik'];
+
 export default function Users() {
   const qc = useQueryClient();
   const confirm = useConfirm();
@@ -56,6 +58,7 @@ export default function Users() {
   const [showEditPass, setShowEditPass] = useState(false);
   const [showEditPassText, setShowEditPassText] = useState(false);
 
+  const [editRole, setEditRole] = useState(null);
   const [showPwdModal, setShowPwdModal]     = useState(false);
   const [showCurPassText, setShowCurPassText] = useState(false);
   const [showNewPassText, setShowNewPassText] = useState(false);
@@ -73,7 +76,7 @@ export default function Users() {
   // Watch create form role to show/hide blocks multi-select
   const watchedCreateRole = createForm.watch('role');
   useEffect(() => {
-    if (watchedCreateRole !== 'usta') setCreateBlockIds([]);
+    if (!BLOCK_ROLES.includes(watchedCreateRole)) setCreateBlockIds([]);
   }, [watchedCreateRole]);
 
   // Blocks list (child projects of complexes) — loaded once for the multi-selects
@@ -209,7 +212,7 @@ export default function Users() {
                     <td className="text-slate-400 text-xs">{u.phone || '—'}</td>
                     <td><span className="badge badge-purple">{roleConfig[u.role] || u.role}</span></td>
                     <td>
-                      {u.role === 'usta' ? (
+                      {BLOCK_ROLES.includes(u.role) ? (
                         u.assignedBlocks?.length ? (
                           <div className="flex flex-wrap gap-1">
                             {u.assignedBlocks.slice(0, 2).map((b) => (
@@ -320,6 +323,8 @@ export default function Users() {
               <option value="sales_manager">Сотув Менежер</option>
               <option value="accountant">Бухгалтер</option>
               <option value="usta">Уста</option>
+              <option value="quality_inspector">Сифат назоратчиси</option>
+              <option value="naryadchik">Нарядчик</option>
               <option value="viewer">Кузатувчи</option>
             </select>
             {createForm.formState.errors.role && <p className="form-error">{createForm.formState.errors.role.message}</p>}
@@ -329,10 +334,10 @@ export default function Users() {
             <input {...createForm.register('password')} type="password" className={`input ${createForm.formState.errors.password ? 'border-red-400' : ''}`} placeholder="••••••••" />
             {createForm.formState.errors.password && <p className="form-error">{createForm.formState.errors.password.message}</p>}
           </div>
-          {watchedCreateRole === 'usta' && (
+          {BLOCK_ROLES.includes(watchedCreateRole) && (
             <div className="col-span-2">
               <label className="label">Иш блоклари</label>
-              <p className="text-[11px] text-slate-400 mb-2">Уста ишлайдиган блокларни танланг (ихтиёрий)</p>
+              <p className="text-[11px] text-slate-400 mb-2">Ишлайдиган блокларни танланг (ихтиёрий)</p>
               <BlocksMultiSelect
                 blocks={blocks}
                 selectedIds={createBlockIds}
@@ -421,7 +426,7 @@ export default function Users() {
               )}
             </div>
 
-            {editRole === 'usta' && (
+            {BLOCK_ROLES.includes(editRole) && (
               <div>
                 <p className="text-xs font-bold text-slate-500 uppercase tracking-wide mb-3">Иш блоклари</p>
                 <BlocksMultiSelect

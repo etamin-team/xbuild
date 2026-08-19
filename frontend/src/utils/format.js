@@ -105,6 +105,8 @@ export const roleConfig = {
   accountant:    'Бухгалтер',
   viewer:        'Кузатувчи',
   usta:          'Уста',
+  quality_inspector: 'Сифат назоратчиси',
+  naryadchik:    'Нарядчик',
 };
 
 export const stageTypeLabels = {

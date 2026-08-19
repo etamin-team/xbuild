@@ -116,6 +116,12 @@ const checkPermission = (resource, action) => (req, res, next) => {
     usta: {
       projects: ['view'], materials: ['view']
     },
+    quality_inspector: {
+      projects: ['view'], stages: ['view']
+    },
+    naryadchik: {
+      projects: ['view']
+    },
     // Кузатувчи — read-only: projects / materials / warehouse / reports
     viewer: {
       projects: ['view'], stages: ['view'], materials: ['view'],

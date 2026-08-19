@@ -1,0 +1,346 @@
+const express = require('express');
+const router = express.Router();
+const mongoose = require('mongoose');
+const { authenticate, authorize } = require('../middleware/auth');
+const WorkType = require('../models/WorkType');
+const WorkJournalCell = require('../models/WorkJournalCell');
+const WorkJournalRow = require('../models/WorkJournalRow');
+const Apartment = require('../models/Apartment');
+const Project = require('../models/Project');
+const User = require('../models/User');
+const { DEFAULT_WORK_TYPES } = require('../utils/workJournalDefaults');
+const { assignedBlockIds, canAccessBlock, isBlockScopedRole } = require('../utils/blockScope');
+const { success, created, error, forbidden, notFound } = require('../utils/response');
+
+router.use(authenticate);
+
+const VIEW_ROLES = ['admin', 'super_admin', 'foreman', 'usta', 'quality_inspector'];
+const MANAGE_TYPE_ROLES = ['admin', 'super_admin', 'foreman'];
+const ASSIGN_ROW_ROLES = ['admin', 'super_admin', 'foreman', 'quality_inspector'];
+const CLOSE_ROLES = ['admin', 'super_admin', 'quality_inspector'];
+const NARYAD_ROLES = ['admin', 'super_admin', 'naryadchik', 'foreman'];
+const ALLOWED_PERCENT = [0, 50, 100];
+
+function personPayload(u) {
+  if (!u) return null;
+  return {
+    _id: u._id,
+    firstName: u.firstName,
+    lastName: u.lastName,
+    role: u.role,
+  };
+}
+
+async function ensureDefaultWorkTypes(tenantId, userId) {
+  const count = await WorkType.countDocuments({ tenantId, isActive: true });
+  if (count > 0) return;
+  await WorkType.insertMany(
+    DEFAULT_WORK_TYPES.map((row) => ({ ...row, tenantId, createdBy: userId, isActive: true }))
+  );
+}
+
+function parsePercent(value) {
+  if (value === null || value === undefined || value === '') return null;
+  const n = Number(value);
+  if (!ALLOWED_PERCENT.includes(n)) return undefined;
+  return n;
+}
+
+async function loadBlock(req, projectId) {
+  if (!mongoose.Types.ObjectId.isValid(projectId)) return { err: 'Нотўғри блок' };
+  const project = await Project.findOne({ _id: projectId, tenantId: req.tenantId, isActive: true });
+  if (!project) return { err: 'Блок топилмади', status: 404 };
+  if (!canAccessBlock(req.user, project._id)) return { err: 'Бу блокка рухсат йўқ', status: 403 };
+  return { project };
+}
+
+function scopedProjectFilter(user) {
+  const filter = {};
+  if (isBlockScopedRole(user.role)) {
+    const ids = assignedBlockIds(user);
+    filter._id = { $in: ids.length ? ids : ['000000000000000000000000'] };
+  }
+  return filter;
+}
+
+router.get('/blocks', authorize(...VIEW_ROLES, 'naryadchik'), async (req, res, next) => {
+  try {
+    const filter = {
+      tenantId: req.tenantId,
+      isActive: true,
+      parentId: { $ne: null },
+      ...scopedProjectFilter(req.user),
+    };
+    const blocks = await Project.find(filter).select('name blockName parentId floors').sort({ name: 1 }).lean();
+    const ids = blocks.map((b) => b._id);
+    const aptCounts = await Apartment.aggregate([
+      { $match: { tenantId: req.tenantId, projectId: { $in: ids } } },
+      { $group: { _id: '$projectId', count: { $sum: 1 } } },
+    ]);
+    const countMap = Object.fromEntries(aptCounts.map((r) => [String(r._id), r.count]));
+    return success(res, blocks.map((b) => ({
+      ...b,
+      apartmentCount: countMap[String(b._id)] || 0,
+    })));
+  } catch (err) { next(err); }
+});
+
+router.get('/types', authorize(...VIEW_ROLES, 'naryadchik'), async (req, res, next) => {
+  try {
+    await ensureDefaultWorkTypes(req.tenantId, req.user._id);
+    const types = await WorkType.find({ tenantId: req.tenantId, isActive: true }).sort({ sortOrder: 1, name: 1 }).lean();
+    return success(res, types);
+  } catch (err) { next(err); }
+});
+
+router.post('/types', authorize(...MANAGE_TYPE_ROLES), async (req, res, next) => {
+  try {
+    const name = String(req.body.name || '').trim();
+    const groupName = String(req.body.groupName || '').trim();
+    if (!name || !groupName) return error(res, 'Ном ва этап керак', 400);
+    const max = await WorkType.findOne({ tenantId: req.tenantId }).sort({ sortOrder: -1 }).select('sortOrder').lean();
+    const doc = await WorkType.create({
+      tenantId: req.tenantId,
+      name,
+      groupName,
+      sortOrder: Number(req.body.sortOrder) || ((max?.sortOrder || 0) + 10),
+      createdBy: req.user._id,
+    });
+    return created(res, doc, 'Иш тури қўшилди');
+  } catch (err) {
+    if (err.code === 11000) return error(res, 'Бу иш тури аллақачон бор', 409);
+    next(err);
+  }
+});
+
+router.delete('/types/:id', authorize(...MANAGE_TYPE_ROLES), async (req, res, next) => {
+  try {
+    const doc = await WorkType.findOneAndUpdate(
+      { _id: req.params.id, tenantId: req.tenantId },
+      { isActive: false },
+      { new: true }
+    );
+    if (!doc) return notFound(res);
+    return success(res, doc, 'Иш тури ўчирилди');
+  } catch (err) { next(err); }
+});
+
+router.get('/', authorize(...VIEW_ROLES), async (req, res, next) => {
+  try {
+    const projectId = req.query.projectId;
+    if (!projectId) return error(res, 'projectId керак', 400);
+    const loaded = await loadBlock(req, projectId);
+    if (loaded.err) return error(res, loaded.err, loaded.status || 400);
+
+    await ensureDefaultWorkTypes(req.tenantId, req.user._id);
+
+    const [workTypes, apartments, cells, rows, people] = await Promise.all([
+      WorkType.find({ tenantId: req.tenantId, isActive: true }).sort({ sortOrder: 1, name: 1 }).lean(),
+      Apartment.find({ tenantId: req.tenantId, projectId }).select('number floor entrance area').sort({ floor: 1, number: 1 }).lean(),
+      WorkJournalCell.find({ tenantId: req.tenantId, projectId }).lean(),
+      WorkJournalRow.find({ tenantId: req.tenantId, projectId })
+        .populate('seniorUstaId', 'firstName lastName role')
+        .populate('inspectorId', 'firstName lastName role')
+        .lean(),
+      User.find({
+        tenantId: req.tenantId,
+        isActive: true,
+        role: { $in: ['usta', 'quality_inspector'] },
+      }).select('firstName lastName role assignedBlocks').lean(),
+    ]);
+
+    const cellMap = {};
+    for (const cell of cells) {
+      cellMap[`${cell.apartmentId}:${cell.workTypeId}`] = {
+        _id: cell._id,
+        ustaPercent: cell.ustaPercent,
+        inspectorPercent: cell.inspectorPercent,
+        closedAt: cell.closedAt,
+        closedBy: cell.closedBy,
+        naryadAt: cell.naryadAt,
+        naryadQty: cell.naryadQty,
+      };
+    }
+
+    const rowMap = {};
+    for (const row of rows) {
+      rowMap[String(row.apartmentId)] = {
+        seniorUsta: personPayload(row.seniorUstaId),
+        inspector: personPayload(row.inspectorId),
+      };
+    }
+
+    const inBlock = (u) => {
+      const ids = assignedBlockIds(u);
+      return !ids.length || ids.includes(String(projectId));
+    };
+
+    return success(res, {
+      project: {
+        _id: loaded.project._id,
+        name: loaded.project.name,
+        blockName: loaded.project.blockName,
+        floors: loaded.project.floors,
+      },
+      workTypes,
+      apartments,
+      cells: cellMap,
+      rows: rowMap,
+      people: {
+        ustas: people.filter((u) => u.role === 'usta' && inBlock(u)).map(personPayload),
+        inspectors: people.filter((u) => u.role === 'quality_inspector' && inBlock(u)).map(personPayload),
+      },
+    });
+  } catch (err) { next(err); }
+});
+
+router.patch('/rows', authorize(...ASSIGN_ROW_ROLES), async (req, res, next) => {
+  try {
+    const { projectId, apartmentId, seniorUstaId, inspectorId } = req.body;
+    const loaded = await loadBlock(req, projectId);
+    if (loaded.err) return error(res, loaded.err, loaded.status || 400);
+    const apt = await Apartment.findOne({ _id: apartmentId, tenantId: req.tenantId, projectId });
+    if (!apt) return error(res, 'Хонадон топилмади', 404);
+
+    const row = await WorkJournalRow.findOneAndUpdate(
+      { tenantId: req.tenantId, apartmentId },
+      {
+        tenantId: req.tenantId,
+        projectId,
+        apartmentId,
+        seniorUstaId: seniorUstaId || null,
+        inspectorId: inspectorId || null,
+      },
+      { new: true, upsert: true, setDefaultsOnInsert: true }
+    )
+      .populate('seniorUstaId', 'firstName lastName role')
+      .populate('inspectorId', 'firstName lastName role');
+
+    return success(res, {
+      seniorUsta: personPayload(row.seniorUstaId),
+      inspector: personPayload(row.inspectorId),
+    });
+  } catch (err) { next(err); }
+});
+
+router.patch('/cells', authorize(...VIEW_ROLES), async (req, res, next) => {
+  try {
+    const { projectId, apartmentId, workTypeId, field, percent } = req.body;
+    if (!['usta', 'inspector'].includes(field)) return error(res, 'field = usta | inspector', 400);
+    const parsed = parsePercent(percent);
+    if (parsed === undefined) return error(res, 'Фоиз 0, 50 ёки 100 бўлиши керак', 400);
+
+    const role = req.user.role;
+    if (field === 'usta' && !['usta', 'admin', 'super_admin'].includes(role)) {
+      return forbidden(res, 'Уста фоизини фақат уста қўяди');
+    }
+    if (field === 'inspector' && !['quality_inspector', 'admin', 'super_admin'].includes(role)) {
+      return forbidden(res, 'Назоратчи фоизини фақат сифат назоратчиси қўяди');
+    }
+
+    const loaded = await loadBlock(req, projectId);
+    if (loaded.err) return error(res, loaded.err, loaded.status || 400);
+    const [apt, workType] = await Promise.all([
+      Apartment.findOne({ _id: apartmentId, tenantId: req.tenantId, projectId }).lean(),
+      WorkType.findOne({ _id: workTypeId, tenantId: req.tenantId, isActive: true }).lean(),
+    ]);
+    if (!apt) return error(res, 'Хонадон топилмади', 404);
+    if (!workType) return error(res, 'Иш тури топилмади', 404);
+
+    let cell = await WorkJournalCell.findOne({ tenantId: req.tenantId, apartmentId, workTypeId });
+    if (cell?.closedAt) return error(res, 'Иш ёпилган — фоизни ўзгартириб бўлмайди', 409);
+
+    const set = field === 'usta' ? { ustaPercent: parsed } : { inspectorPercent: parsed };
+    cell = await WorkJournalCell.findOneAndUpdate(
+      { tenantId: req.tenantId, apartmentId, workTypeId },
+      {
+        $set: set,
+        $setOnInsert: {
+          tenantId: req.tenantId,
+          projectId,
+          apartmentId,
+          workTypeId,
+          floorNumber: apt.floor,
+        },
+      },
+      { new: true, upsert: true, setDefaultsOnInsert: true }
+    );
+
+    return success(res, {
+      _id: cell._id,
+      ustaPercent: cell.ustaPercent,
+      inspectorPercent: cell.inspectorPercent,
+      closedAt: cell.closedAt,
+      closedBy: cell.closedBy,
+    });
+  } catch (err) { next(err); }
+});
+
+router.post('/cells/close', authorize(...CLOSE_ROLES), async (req, res, next) => {
+  try {
+    if (req.user.role === 'usta') return forbidden(res, 'Уста ишни ёпа олмайди');
+
+    const { projectId, apartmentId, workTypeId } = req.body;
+    const loaded = await loadBlock(req, projectId);
+    if (loaded.err) return error(res, loaded.err, loaded.status || 400);
+
+    const cell = await WorkJournalCell.findOne({ tenantId: req.tenantId, apartmentId, workTypeId });
+    if (!cell) return error(res, 'Аввал 100% қўйинг', 400);
+    if (cell.closedAt) return error(res, 'Иш аллақачон ёпилган', 409);
+    if (cell.ustaPercent !== 100 || cell.inspectorPercent !== 100) {
+      return error(res, 'Ёпиш учун уста ва назоратчи ҳам 100% қўйиши керак', 400);
+    }
+
+    cell.closedAt = new Date();
+    cell.closedBy = req.user._id;
+    await cell.save();
+
+    return success(res, {
+      _id: cell._id,
+      ustaPercent: cell.ustaPercent,
+      inspectorPercent: cell.inspectorPercent,
+      closedAt: cell.closedAt,
+      closedBy: cell.closedBy,
+    }, 'Иш ёпилди — нарядчиликка ўтди');
+  } catch (err) { next(err); }
+});
+
+router.get('/naryad', authorize(...NARYAD_ROLES), async (req, res, next) => {
+  try {
+    const filter = {
+      tenantId: req.tenantId,
+      closedAt: { $ne: null },
+      naryadAt: null,
+    };
+    if (req.query.projectId) {
+      const loaded = await loadBlock(req, req.query.projectId);
+      if (loaded.err) return error(res, loaded.err, loaded.status || 400);
+      filter.projectId = loaded.project._id;
+    } else if (isBlockScopedRole(req.user.role)) {
+      const ids = assignedBlockIds(req.user);
+      filter.projectId = { $in: ids.length ? ids : ['000000000000000000000000'] };
+    }
+
+    const items = await WorkJournalCell.find(filter)
+      .populate('projectId', 'name blockName')
+      .populate('apartmentId', 'number floor')
+      .populate('workTypeId', 'name groupName')
+      .populate('closedBy', 'firstName lastName role')
+      .sort({ closedAt: -1 })
+      .lean();
+
+    return success(res, items.map((c) => ({
+      _id: c._id,
+      project: c.projectId,
+      apartment: c.apartmentId,
+      workType: c.workTypeId,
+      floorNumber: c.floorNumber,
+      ustaPercent: c.ustaPercent,
+      inspectorPercent: c.inspectorPercent,
+      closedAt: c.closedAt,
+      closedBy: personPayload(c.closedBy),
+    })));
+  } catch (err) { next(err); }
+});
+
+module.exports = router;

@@ -42,7 +42,7 @@ const PLANS = {
     priceLabel: '6 990 000',
     modules: ['construction', 'warehouse', 'crm', 'finance', 'equipment', 'buxgalteriya'],
     limits: { projects: 3, users: 30, warehouses: 3, skus: 500 },
-    roles: ['admin', 'supervisor', 'foreman', 'storekeeper', 'supplier_head', 'sales_manager', 'accountant'],
+    roles: ['admin', 'supervisor', 'foreman', 'storekeeper', 'supplier_head', 'sales_manager', 'accountant', 'usta', 'quality_inspector', 'naryadchik'],
     sections: ['Qurilish', 'Ombor', 'CRM', 'Moliya', 'Texnika', 'Buxgalteriya'],
   },
   sales_pro: {
@@ -60,7 +60,7 @@ const PLANS = {
     priceLabel: '14 990 000',
     modules: ['construction', 'warehouse', 'crm', 'finance', 'equipment', 'hrm', 'ai', 'cash', 'sales_department', 'buxgalteriya'],
     limits: { projects: 9999, users: 9999, warehouses: 9999, skus: 9999 },
-    roles: ['admin', 'supervisor', 'foreman', 'storekeeper', 'supplier_head', 'sales_manager', 'accountant', 'usta', 'viewer'],
+    roles: ['admin', 'supervisor', 'foreman', 'storekeeper', 'supplier_head', 'sales_manager', 'accountant', 'usta', 'viewer', 'quality_inspector', 'naryadchik'],
     sections: ['Barcha modullar va rollar'],
   },
 };
