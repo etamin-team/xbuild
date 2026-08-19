@@ -1,0 +1,243 @@
+const Stage = require('../models/Stage');
+const StageExpense = require('../models/StageExpense');
+const FloorSmeta = require('../models/FloorSmeta');
+const BuxgalteriyaPayroll = require('../models/BuxgalteriyaPayroll');
+const WorkJournalRow = require('../models/WorkJournalRow');
+const WorkJournalCell = require('../models/WorkJournalCell');
+const { checkFloorLimitByStage } = require('../utils/floorLimit');
+
+const LABOR_FROM_NARYAD_ONLY = 'Меҳнат харажати фақат Наряд ўлчовидан ёзилади';
+
+function normalizeName(value) {
+  return String(value || '')
+    .trim()
+    .toLowerCase()
+    .replace(/\s+/g, ' ');
+}
+
+function isSqmUnit(unit) {
+  const u = String(unit || '')
+    .trim()
+    .toLowerCase()
+    .replace(/\s+/g, '')
+    .replace(/м2/g, 'м²')
+    .replace(/m2/g, 'm²');
+  return u === 'м²' || u === 'm²' || u === 'кв.м' || u === 'квм' || u.includes('м²') || u.includes('m²');
+}
+
+function personName(user) {
+  if (!user) return '';
+  return `${user.firstName || ''} ${user.lastName || ''}`.trim();
+}
+
+function matchLaborItem(items, workTypeName) {
+  const list = (items || []).filter((item) => item?.category === 'labor' && Number(item.unitPrice) > 0);
+  if (!list.length) return null;
+
+  const name = normalizeName(workTypeName);
+  const named = list.find((item) => {
+    const desc = normalizeName(item.description);
+    return desc && name && (desc === name || desc.includes(name) || name.includes(desc));
+  });
+  if (named) return named;
+
+  const sqm = list.filter((item) => isSqmUnit(item.unit));
+  if (sqm.length === 1) return sqm[0];
+  return null;
+}
+
+function pickStage(stages, floorNumber) {
+  if (!stages?.length) return null;
+  const sameFloor = (s) => s.floorNumber === floorNumber || Number(s.floorNumber) === Number(floorNumber);
+  const finishing = (s) => s.type === 'finishing';
+  return (
+    stages.find((s) => sameFloor(s) && finishing(s))
+    || stages.find((s) => sameFloor(s))
+    || stages.find(finishing)
+    || stages[0]
+  );
+}
+
+function pickLaborRate({ floorItems, stageItems, otherItems, workTypeName }) {
+  const fromFloor = matchLaborItem(floorItems, workTypeName);
+  if (fromFloor) return { item: fromFloor, source: 'floor-smeta' };
+  const fromStage = matchLaborItem(stageItems, workTypeName);
+  if (fromStage) return { item: fromStage, source: 'stage-smeta' };
+  const fromOther = matchLaborItem(otherItems, workTypeName);
+  if (fromOther) return { item: fromOther, source: 'stage-smeta' };
+  return { item: null, source: null };
+}
+
+async function syncStageBudgetFromExpenses(stageId, tenantId) {
+  const expenses = await StageExpense.find({ stageId, tenantId }).lean();
+  const cats = { materials: 0, labor: 0, equipment: 0, logistics: 0, admin: 0 };
+  let total = 0;
+  expenses.forEach((e) => {
+    if (cats[e.category] !== undefined) cats[e.category] += e.amount || 0;
+    total += e.amount || 0;
+  });
+  await Stage.findOneAndUpdate(
+    { _id: stageId, tenantId },
+    {
+      'budget.actual': total,
+      'budget.materials': cats.materials,
+      'budget.labor': cats.labor,
+      'budget.equipment': cats.equipment,
+      'budget.logistics': cats.logistics,
+      'budget.admin': cats.admin,
+    }
+  );
+}
+
+async function writeNaryadLabor({ tenantId, user, cell, qty, apartment, workType, project }) {
+  const existing = await StageExpense.findOne({ tenantId, naryadCellId: cell._id }).lean();
+  if (existing) {
+    const err = new Error('Бу иш аллақачон ўлчанган');
+    err.status = 409;
+    throw err;
+  }
+
+  const floorNumber = apartment?.floor ?? cell.floorNumber;
+  const [stages, floorSmeta, row] = await Promise.all([
+    Stage.find({ tenantId, projectId: cell.projectId }).lean(),
+    floorNumber == null
+      ? null
+      : FloorSmeta.findOne({ tenantId, projectId: cell.projectId, floorNumber }).lean(),
+    WorkJournalRow.findOne({ tenantId, apartmentId: cell.apartmentId })
+      .populate('seniorUstaId', 'firstName lastName')
+      .lean(),
+  ]);
+
+  const stage = pickStage(stages, floorNumber);
+  if (!stage) {
+    const err = new Error('Бу блокда смета этапи йўқ — аввал этап яратинг');
+    err.status = 400;
+    throw err;
+  }
+
+  const otherItems = stages
+    .filter((s) => String(s._id) !== String(stage._id))
+    .flatMap((s) => s.smetaItems || []);
+  const rate = pickLaborRate({
+    floorItems: floorSmeta?.items,
+    stageItems: stage.smetaItems,
+    otherItems,
+    workTypeName: workType?.name,
+  });
+
+  const unitPrice = Number(rate.item?.unitPrice) || 0;
+  const unit = isSqmUnit(rate.item?.unit) ? (rate.item.unit || 'm²') : (cell.naryadUnit || 'm²');
+  const amount = unitPrice > 0 ? Math.round(qty * unitPrice) : 0;
+
+  if (amount > 0) {
+    const limitMsg = await checkFloorLimitByStage({
+      tenantId,
+      stageId: stage._id,
+      addAmount: amount,
+      user,
+      materialName: workType?.name || null,
+    });
+    if (limitMsg) {
+      const err = new Error(limitMsg);
+      err.status = 403;
+      throw err;
+    }
+  }
+
+  const claimed = await WorkJournalCell.findOneAndUpdate(
+    {
+      _id: cell._id,
+      tenantId,
+      closedAt: { $ne: null },
+      naryadAt: null,
+    },
+    {
+      $set: {
+        naryadQty: qty,
+        naryadUnit: unit,
+        naryadAt: new Date(),
+        naryadBy: user._id,
+      },
+    },
+    { new: true }
+  );
+  if (!claimed) {
+    const err = new Error('Иш ёпилмаган ёки аллақачон ўлчанган');
+    err.status = 409;
+    throw err;
+  }
+
+  const aptNo = apartment?.number || '—';
+  const blockName = project?.name || project?.blockName || '';
+  const workName = workType?.name || 'Иш';
+  const ustaName = personName(row?.seniorUstaId);
+  const employeeName = ustaName || workName;
+  const sourceNote = `Наряд: ${qty} ${unit} · хонадон ${aptNo}${blockName ? ` · ${blockName}` : ''}`;
+  const rateNote = amount > 0
+    ? ''
+    : ' · сметада м² нарх топилмади — маош ёзилмади';
+
+  let expense;
+  let payroll = null;
+  try {
+    expense = await StageExpense.create({
+      tenantId,
+      stageId: stage._id,
+      projectId: cell.projectId,
+      date: new Date(),
+      category: 'labor',
+      description: workName,
+      unit,
+      qty,
+      unitPrice,
+      amount,
+      notes: `${sourceNote}${rateNote}`,
+      naryadCellId: claimed._id,
+      createdBy: user._id,
+    });
+
+    if (amount > 0) {
+      const now = new Date();
+      const period = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+      payroll = await BuxgalteriyaPayroll.create({
+        tenantId,
+        employeeId: null,
+        employeeName,
+        period,
+        amount,
+        currency: 'UZS',
+        status: 'planned',
+        paymentDate: now,
+        paymentMethod: 'other',
+        notes: sourceNote,
+        naryadCellId: claimed._id,
+        createdBy: user._id,
+      });
+    }
+
+    await syncStageBudgetFromExpenses(stage._id, tenantId);
+  } catch (err) {
+    await WorkJournalCell.updateOne(
+      { _id: claimed._id, tenantId },
+      { $set: { naryadQty: null, naryadAt: null, naryadBy: null } }
+    );
+    if (expense?._id) await StageExpense.deleteOne({ _id: expense._id });
+    if (payroll?._id) await BuxgalteriyaPayroll.deleteOne({ _id: payroll._id });
+    throw err;
+  }
+
+  return {
+    cell: claimed,
+    expense,
+    payroll,
+    stageId: stage._id,
+    unitPrice,
+    amount,
+  };
+}
+
+module.exports = {
+  LABOR_FROM_NARYAD_ONLY,
+  writeNaryadLabor,
+  syncStageBudgetFromExpenses,
+};

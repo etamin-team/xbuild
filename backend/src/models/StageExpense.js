@@ -22,10 +22,12 @@ const stageExpenseSchema = new mongoose.Schema({
   manufacturer:    { type: String, default: '' },
   supplierId:      { type: mongoose.Schema.Types.ObjectId, ref: 'Supplier' },
   supplierName:    { type: String, default: '' },
+  naryadCellId:    { type: mongoose.Schema.Types.ObjectId, ref: 'WorkJournalCell' },
   createdBy:       { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
 }, { timestamps: true });
 
 stageExpenseSchema.index({ tenantId: 1, stageId: 1, date: -1 });
 stageExpenseSchema.index({ tenantId: 1, projectId: 1, date: -1 });
+stageExpenseSchema.index({ naryadCellId: 1 }, { unique: true, sparse: true });
 
 module.exports = mongoose.model('StageExpense', stageExpenseSchema);

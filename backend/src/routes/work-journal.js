@@ -10,6 +10,7 @@ const Project = require('../models/Project');
 const User = require('../models/User');
 const { DEFAULT_WORK_TYPES } = require('../utils/workJournalDefaults');
 const { assignedBlockIds, canAccessBlock, isBlockScopedRole } = require('../utils/blockScope');
+const { writeNaryadLabor } = require('../services/naryadLabor');
 const { success, created, error, forbidden, notFound } = require('../utils/response');
 
 router.use(authenticate);
@@ -323,7 +324,7 @@ router.get('/naryad', authorize(...NARYAD_ROLES), async (req, res, next) => {
 
     const items = await WorkJournalCell.find(filter)
       .populate('projectId', 'name blockName')
-      .populate('apartmentId', 'number floor')
+      .populate('apartmentId', 'number floor area')
       .populate('workTypeId', 'name groupName')
       .populate('closedBy', 'firstName lastName role')
       .sort({ closedAt: -1 })
@@ -341,6 +342,54 @@ router.get('/naryad', authorize(...NARYAD_ROLES), async (req, res, next) => {
       closedBy: personPayload(c.closedBy),
     })));
   } catch (err) { next(err); }
+});
+
+router.post('/naryad/:cellId', authorize(...NARYAD_ROLES), async (req, res, next) => {
+  try {
+    const qty = Number(req.body.qty);
+    if (!Number.isFinite(qty) || qty <= 0) {
+      return error(res, 'Ўлчов 0 дан катта бўлиши керак', 400);
+    }
+
+    const cell = await WorkJournalCell.findOne({ _id: req.params.cellId, tenantId: req.tenantId });
+    if (!cell) return notFound(res, 'Ёпилган иш топилмади');
+    if (!cell.closedAt) return error(res, 'Аввал сифат назоратчиси ишни ёпсин', 400);
+    if (cell.naryadAt) return error(res, 'Бу иш аллақачон ўлчанган', 409);
+    if (!canAccessBlock(req.user, cell.projectId)) return forbidden(res, 'Бу блокка рухсат йўқ');
+
+    const [apartment, workType, project] = await Promise.all([
+      Apartment.findOne({ _id: cell.apartmentId, tenantId: req.tenantId }).lean(),
+      WorkType.findOne({ _id: cell.workTypeId, tenantId: req.tenantId }).lean(),
+      Project.findOne({ _id: cell.projectId, tenantId: req.tenantId }).select('name blockName').lean(),
+    ]);
+
+    const result = await writeNaryadLabor({
+      tenantId: req.tenantId,
+      user: req.user,
+      cell,
+      qty,
+      apartment,
+      workType,
+      project,
+    });
+
+    return success(res, {
+      _id: result.cell._id,
+      naryadQty: result.cell.naryadQty,
+      naryadUnit: result.cell.naryadUnit,
+      naryadAt: result.cell.naryadAt,
+      amount: result.amount,
+      unitPrice: result.unitPrice,
+      expenseId: result.expense?._id,
+      payrollId: result.payroll?._id || null,
+      payrollSkipped: !result.payroll,
+    }, result.payroll
+      ? 'Ўлчов сақланди — меҳнат ва маош ёзилди'
+      : 'Ўлчов сақланди — сметада м² нарх йўқ, маош ёзилмади');
+  } catch (err) {
+    if (err.status) return error(res, err.message, err.status);
+    next(err);
+  }
 });
 
 module.exports = router;

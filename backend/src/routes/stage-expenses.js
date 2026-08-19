@@ -12,6 +12,7 @@ const { checkFloorLimitByStage } = require('../utils/floorLimit');
 const costing = require('../services/costing');
 const { syncMaterialAggregate } = require('../utils/materialStock');
 const { canViewProductPrices, stripPricesForUser } = require('../utils/priceVisibility');
+const { LABOR_FROM_NARYAD_ONLY } = require('../services/naryadLabor');
 const CATS_LIST = ['materials','labor','equipment','logistics','admin','other'];
 
 router.use(authenticate);
@@ -378,6 +379,9 @@ router.post('/batch', authorize('admin', 'super_admin', 'foreman'), async (req, 
     const { stageId, projectId, date, items } = req.body;
     if (!stageId) return error(res, 'stageId is required', 400);
     if (!Array.isArray(items) || !items.length) return error(res, 'items array is required', 400);
+    if (items.some((item) => item.category === 'labor')) {
+      return error(res, LABOR_FROM_NARYAD_ONLY, 400);
+    }
 
     const expDate = date ? new Date(date) : new Date();
 
@@ -479,6 +483,7 @@ router.post('/', authorize('admin', 'super_admin', 'foreman'), async (req, res, 
   try {
     const { stageId, projectId, date, category, description, unit, qty, unitPrice, amount, notes, materialId, warehouseId } = req.body;
     if (!stageId) return error(res, 'stageId is required', 400);
+    if (category === 'labor') return error(res, LABOR_FROM_NARYAD_ONLY, 400);
 
     const qtyN = Number(qty) || 1;
     let priceN = Number(unitPrice) || 0;
@@ -539,6 +544,10 @@ router.post('/', authorize('admin', 'super_admin', 'foreman'), async (req, res, 
 
 router.put('/:id', authorize('admin', 'super_admin', 'foreman'), async (req, res, next) => {
   try {
+    const locked = await StageExpense.findOne({ _id: req.params.id, tenantId: req.tenantId }).select('naryadCellId').lean();
+    if (locked?.naryadCellId && (req.body.qty != null || req.body.unitPrice != null || req.body.amount != null || req.body.category)) {
+      return error(res, 'Наряд меҳнатини шу ердан ўзгартириб бўлмайди', 409);
+    }
 
     const { description, notes, date, qty, unitPrice, amount, unit } = req.body;
     const update = {};
@@ -581,6 +590,9 @@ router.put('/:id', authorize('admin', 'super_admin', 'foreman'), async (req, res
 
 router.delete('/:id', authorize('admin', 'super_admin', 'foreman'), async (req, res, next) => {
   try {
+    const existing = await StageExpense.findOne({ _id: req.params.id, tenantId: req.tenantId }).select('naryadCellId').lean();
+    if (existing?.naryadCellId) return error(res, 'Наряд меҳнатини шу ердан ўчириб бўлмайди', 409);
+
     const expense = await StageExpense.findOneAndDelete({ _id: req.params.id, tenantId: req.tenantId });
     if (!expense) return notFound(res);
 

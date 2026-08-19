@@ -115,6 +115,7 @@ export default function BuxgalteriyaPayroll() {
         period: record.period,
         paymentMethod: record.paymentMethod,
         notes: record.notes,
+        naryadCellId: record.naryadCellId,
       };
     });
   }, [payrollData]);
@@ -263,7 +264,14 @@ export default function BuxgalteriyaPayroll() {
                           {STATUS_LABEL[record.status] || record.status}
                         </span>
                       </td>
-                      <td className="px-4 py-3 text-slate-500 max-w-xs truncate">{record.notes || '—'}</td>
+                      <td className="px-4 py-3 text-slate-500 max-w-xs truncate">
+                        {record.naryadCellId ? (
+                          <span className="inline-flex items-center gap-1">
+                            <span className="rounded bg-violet-50 px-1.5 py-0.5 text-[10px] font-semibold text-violet-700">Наряд</span>
+                            <span>{record.notes || '—'}</span>
+                          </span>
+                        ) : (record.notes || '—')}
+                      </td>
                     </tr>
                   ))
                 )}

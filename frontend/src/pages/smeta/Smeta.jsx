@@ -26,6 +26,7 @@ const CATS = [
   { value: 'admin', label: 'Бошқарув', icon: ClipboardList, badge: 'bg-slate-100 text-slate-600', bar: 'bg-slate-400' },
   { value: 'other', label: 'Бошқа', icon: Briefcase, badge: 'bg-gray-100 text-gray-600', bar: 'bg-gray-400' },
 ];
+const EXPENSE_FORM_CATS = CATS.filter((c) => c.value !== 'labor');
 const CAT = Object.fromEntries(CATS.map(c => [c.value, c]));
 
 const STATUS_META = {
@@ -57,7 +58,7 @@ function MultiRowForm({ stageId, projectId, onSaved, stockItems, stockLoading })
   const user = useAuthStore((s) => s.user);
   const canSeePrice = canViewProductPrices(user?.role);
   const [date, setDate] = useState(new Date().toISOString().slice(0, 10));
-  const [rows, setRows] = useState(() => CATS.map(c => makeRow(c.value)));
+  const [rows, setRows] = useState(() => EXPENSE_FORM_CATS.map(c => makeRow(c.value)));
   const [saving, setSaving] = useState(false);
 
   const update = (key, changes) => setRows(prev => prev.map(r => {
@@ -120,7 +121,7 @@ function MultiRowForm({ stageId, projectId, onSaved, stockItems, stockLoading })
     try {
       await api.post('/stage-expenses/batch', {
         stageId, projectId, date,
-        items: validRows.map(r => ({
+        items: validRows.filter((r) => r.category !== 'labor').map(r => ({
           category: r.category,
           description: r.description.trim(),
           materialId: r.category === 'materials' && r.materialId ? r.materialId : undefined,
@@ -133,7 +134,7 @@ function MultiRowForm({ stageId, projectId, onSaved, stockItems, stockLoading })
         })),
       });
       notify.success(`${validRows.length} та харажат сақланди`);
-      setRows(CATS.map(c => makeRow(c.value)));
+      setRows(EXPENSE_FORM_CATS.map(c => makeRow(c.value)));
       onSaved?.();
     } catch (e) {
       notify.error(e.message || 'Хато');
@@ -148,6 +149,9 @@ function MultiRowForm({ stageId, projectId, onSaved, stockItems, stockLoading })
         <h3 className="text-sm font-semibold text-slate-800 flex items-center gap-2">
           <Plus size={14} className="text-blue-500" />Харажатлар қўшиш
         </h3>
+        <p className="text-[11px] text-violet-700 bg-violet-50 border border-violet-100 rounded-lg px-2.5 py-1">
+          Меҳнат қўлда ёзилмайди — фақат Наряд ўлчовидан
+        </p>
         <div className="flex items-center gap-3">
           <label className="text-xs text-slate-500 font-medium">Сана</label>
           <input type="date" value={date} onChange={e => setDate(e.target.value)}
@@ -180,7 +184,7 @@ function MultiRowForm({ stageId, projectId, onSaved, stockItems, stockLoading })
                     <select value={row.category}
                       onChange={e => update(row._key, { category: e.target.value, materialId: '', warehouseId: '', description: '', unit: '', unitPrice: '', amount: '' })}
                       className="w-full text-xs border border-slate-200 rounded-lg px-2 py-1.5 focus:outline-none focus:ring-2 focus:ring-blue-200 bg-white">
-                      {CATS.map(c => <option key={c.value} value={c.value}>{c.label}</option>)}
+                      {EXPENSE_FORM_CATS.map(c => <option key={c.value} value={c.value}>{c.label}</option>)}
                     </select>
                   </td>
 
@@ -312,7 +316,7 @@ function MultiRowForm({ stageId, projectId, onSaved, stockItems, stockLoading })
 
       <div className="px-5 py-3 border-t border-slate-100 bg-slate-50 flex items-center justify-between gap-4 flex-wrap">
         <div className="flex items-center gap-2 flex-wrap">
-          {CATS.slice(0, 4).map(c => (
+          {EXPENSE_FORM_CATS.slice(0, 4).map(c => (
             <button key={c.value} onClick={() => addRow(c.value)}
               className={`flex items-center gap-1 text-[11px] font-semibold px-2.5 py-1 rounded-lg border transition-colors ${c.badge} border-current/20 hover:opacity-80`}>
               <Plus size={10} />{c.label}
@@ -661,6 +665,11 @@ function DailyLog({ stageId, canEdit }) {
                           {exp.stockMovementId && (
                             <span className="text-[10px] font-semibold text-emerald-600 bg-emerald-50 border border-emerald-100 px-1.5 py-0.5 rounded">📦 Омборхона</span>
                           )}
+                          {exp.naryadCellId && (
+                            <span className="text-[10px] font-semibold text-violet-700 bg-violet-50 border border-violet-100 px-1.5 py-0.5 rounded">
+                              Наряд: {exp.qty} {exp.unit || 'm²'}
+                            </span>
+                          )}
                         </div>
                         {(exp.qty > 0 || exp.unitPrice > 0) && (
                           <p className="text-xs text-slate-500">
@@ -702,7 +711,7 @@ function DailyLog({ stageId, canEdit }) {
                       </div>
                       <div className="text-right shrink-0">
                         <p className="text-base font-bold text-slate-900">{formatCurrency(exp.amount)}</p>
-                        {canEdit && (
+                        {canEdit && !exp.naryadCellId && (
                           <div className="flex items-center gap-1 justify-end mt-1 opacity-0 group-hover:opacity-100 transition-opacity">
                             <button onClick={() => setEditingExp(exp)}
                               className="p-1.5 rounded-lg text-slate-300 hover:text-blue-600 hover:bg-blue-50 transition-colors">

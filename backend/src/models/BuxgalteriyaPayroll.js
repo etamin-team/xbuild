@@ -21,10 +21,12 @@ const buxgalteriyaPayrollSchema = new mongoose.Schema({
   },
 
   notes: { type: String, default: '', trim: true },
+  naryadCellId: { type: mongoose.Schema.Types.ObjectId, ref: 'WorkJournalCell' },
   createdBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
 }, { timestamps: true });
 
 buxgalteriyaPayrollSchema.index({ tenantId: 1, period: -1, createdAt: -1 });
 buxgalteriyaPayrollSchema.index({ tenantId: 1, status: 1, period: 1 });
+buxgalteriyaPayrollSchema.index({ naryadCellId: 1 }, { unique: true, sparse: true });
 
 module.exports = mongoose.model('BuxgalteriyaPayroll', buxgalteriyaPayrollSchema);

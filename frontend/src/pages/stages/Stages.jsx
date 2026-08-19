@@ -51,6 +51,7 @@ const EXPENSE_CATS = [
   { value: 'admin',      label: 'Бошқарув',     bar: 'bg-slate-400',   badge: 'bg-slate-100 text-slate-600' },
   { value: 'other',      label: 'Бошқа',        bar: 'bg-gray-400',    badge: 'bg-gray-100 text-gray-600'   },
 ];
+const EXPENSE_FORM_CATS = EXPENSE_CATS.filter((c) => c.value !== 'labor');
 const CAT = Object.fromEntries(EXPENSE_CATS.map(c => [c.value, c]));
 
 const EMPTY_EXP_FORM = {
@@ -136,6 +137,7 @@ function ExpenseForm({ stageId, projectId, initial, onSave, onCancel, loading, s
 
   const handleSave = () => {
     if (!form.description.trim()) return;
+    if (form.category === 'labor') return;
     const qtyNum = parseFloat(form.qty) || 1;
     if (qtyNum <= 0) return;
 
@@ -166,6 +168,11 @@ function ExpenseForm({ stageId, projectId, initial, onSave, onCancel, loading, s
 
   return (
     <div className="bg-slate-50 border border-slate-200 rounded-xl p-4 space-y-3">
+      {!initial?.naryadCellId && (
+        <p className="text-[11px] text-violet-700 bg-violet-50 border border-violet-100 rounded-lg px-2.5 py-1.5">
+          Меҳнат қўлда ёзилмайди — фақат Наряд ўлчовидан
+        </p>
+      )}
       <div className="grid grid-cols-2 gap-2">
         <div>
           <label className="text-[10px] font-semibold text-slate-500 uppercase tracking-wide block mb-1">Сана</label>
@@ -176,7 +183,7 @@ function ExpenseForm({ stageId, projectId, initial, onSave, onCancel, loading, s
           <label className="text-[10px] font-semibold text-slate-500 uppercase tracking-wide block mb-1">Тоифа</label>
           <select value={form.category} onChange={e => set('category', e.target.value)}
             className="w-full text-xs border border-slate-200 rounded-lg px-2.5 py-1.5 focus:outline-none focus:ring-2 focus:ring-blue-300 bg-white">
-            {EXPENSE_CATS.map(c => <option key={c.value} value={c.value}>{c.label}</option>)}
+            {EXPENSE_FORM_CATS.map(c => <option key={c.value} value={c.value}>{c.label}</option>)}
           </select>
         </div>
       </div>
@@ -813,6 +820,11 @@ function StageDetailPanel({ stageId, onClose, onEdit, canEdit }) {
                                     <span className={`text-[9px] font-bold px-1.5 py-0.5 rounded ${cat.badge}`}>
                                       {cat.label}
                                     </span>
+                                    {exp.naryadCellId && (
+                                      <span className="text-[9px] font-bold text-violet-700 bg-violet-50 border border-violet-100 px-1.5 py-0.5 rounded">
+                                        Наряд: {exp.qty} {exp.unit || 'm²'}
+                                      </span>
+                                    )}
                                     <span className="text-xs font-semibold text-slate-800 truncate">
                                       {exp.description}
                                     </span>
@@ -837,7 +849,7 @@ function StageDetailPanel({ stageId, onClose, onEdit, canEdit }) {
                                   <p className="text-sm font-bold text-slate-800">
                                     {canSeePrice ? formatCurrency(exp.amount) : (exp.qty > 0 ? `${exp.qty}${exp.unit ? ` ${exp.unit}` : ''}` : '—')}
                                   </p>
-                                  {canExpense && (
+                                  {canExpense && !exp.naryadCellId && (
                                     <div className="flex items-center gap-1 justify-end mt-1">
                                       <button
                                         onClick={() => { setEditingExpense(exp); setShowAddForm(false); }}
