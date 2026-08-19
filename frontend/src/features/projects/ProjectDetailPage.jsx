@@ -19,6 +19,7 @@ import { ProjectDetailSkeleton, ProjectCardSkeleton } from './ProjectsSkeleton';
 import { ProjectFormModal } from './ProjectFormModal';
 import { ComplexFormModal } from './ComplexFormModal';
 import { ProjectCard } from './ProjectsPage';
+import { FloorOccupancy } from './FloorOccupancy';
 import { EmptyState } from '../../components/common/EmptyState';
 import { formatCurrency, formatDate, formatArea, stageTypeLabels } from '../../utils/format';
 import { useConfirm } from '../../hooks/useConfirm';
@@ -292,6 +293,10 @@ export default function ProjectDetailPage({ apiConfig }) {
             </div>
           ))}
         </div>
+
+        {p.floorOccupancy?.floors?.length > 0 && (
+          <FloorOccupancy occupancy={p.floorOccupancy} />
+        )}
 
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
 

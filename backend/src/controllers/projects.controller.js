@@ -8,6 +8,7 @@ const { calculateProjectActualBudget, mapProjectActualBudgets } = require('../ut
 const { computeUndergroundCount } = require('../utils/floors');
 const { sanitizeObjectIds, sanitizeObjectIdArray } = require('../utils/objectIds');
 const { isBlockScopedRole } = require('../utils/blockScope');
+const { mapFloorOccupancy, attachFloorOccupancy, emptyOccupancy } = require('../utils/floorOccupancy');
 
 const OPTIONAL_PROJECT_OBJECT_ID_KEYS = ['parentId'];
 
@@ -127,9 +128,12 @@ const getAll = async (req, res, next) => {
       };
     });
 
+    const occupancyMap = await mapFloorOccupancy(hydratedProjects, req.tenantId);
+    const withOccupancy = attachFloorOccupancy(hydratedProjects, occupancyMap);
+
     if (grouped === 'true') {
-      const complexes = hydratedProjects.filter(p => p.isComplex || p.parentId === null || p.parentId === undefined);
-      const blocks    = hydratedProjects.filter(p => p.parentId);
+      const complexes = withOccupancy.filter(p => p.isComplex || p.parentId === null || p.parentId === undefined);
+      const blocks    = withOccupancy.filter(p => p.parentId);
 
       const grouped_result = complexes.map(c => ({
         ...c,
@@ -139,7 +143,7 @@ const getAll = async (req, res, next) => {
       return success(res, grouped_result);
     }
 
-    return paginated(res, hydratedProjects, total, page, limit);
+    return paginated(res, withOccupancy, total, page, limit);
   } catch (err) { next(err); }
 };
 
@@ -218,7 +222,7 @@ const getOne = async (req, res, next) => {
         blockAptMap.get(pid)[row._id.status] = row.count;
       }
 
-      childBlocks = rawBlocks.map(b => {
+      childBlocks = rawBlocks.map((b) => {
         const plain  = b.toObject();
         const totals = blockBudgets.get(String(b._id)) || { actual: 0, planned: 0 };
         const sm     = blockSmetaMap.get(String(b._id)) || { totalStages: 0, completedStages: 0, inProgressStages: 0, smetaStages: 0, approvedStages: 0, smetaBudget: 0, avgProgress: 0 };
@@ -250,7 +254,25 @@ const getOne = async (req, res, next) => {
       });
     }
 
+    const occupancyTargets = project.isComplex ? childBlocks : [projectData];
+    const occupancyMap = await mapFloorOccupancy(occupancyTargets, req.tenantId);
+    if (project.isComplex) {
+      childBlocks = attachFloorOccupancy(childBlocks, occupancyMap);
+      projectData.floorOccupancy = emptyOccupancy();
+    } else {
+      projectData.floorOccupancy = occupancyMap.get(String(project._id)) || emptyOccupancy();
+    }
+
     return success(res, { project: projectData, stages, apartmentStats, childBlocks });
+  } catch (err) { next(err); }
+};
+
+const getFloorOccupancy = async (req, res, next) => {
+  try {
+    const project = await Project.findOne({ _id: req.params.id, tenantId: req.tenantId, isActive: true }).lean();
+    if (!project) return notFound(res);
+    const occupancyMap = await mapFloorOccupancy([project], req.tenantId);
+    return success(res, occupancyMap.get(String(project._id)) || emptyOccupancy());
   } catch (err) { next(err); }
 };
 
@@ -385,4 +407,4 @@ const backfillMissingQrCodes = async () => {
   }
 };
 
-module.exports = { getAll, getOne, create, update, remove, getFinance, ensureQrCode, backfillMissingQrCodes };
+module.exports = { getAll, getOne, getFloorOccupancy, create, update, remove, getFinance, ensureQrCode, backfillMissingQrCodes };

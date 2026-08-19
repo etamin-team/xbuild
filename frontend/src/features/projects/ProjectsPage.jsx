@@ -17,6 +17,7 @@ import { ComplexFormModal } from './ComplexFormModal';
 import { useConfirm } from '../../hooks/useConfirm';
 import { formatCurrency, formatDate, formatArea } from '../../utils/format';
 import { ProjectCardSkeleton } from './ProjectsSkeleton';
+import { FloorOccupancy } from './FloorOccupancy';
 
 const STATUS_FILTERS = [
   { v: '', l: 'Барчаси',     icon: Layers,       active: 'bg-indigo-600 text-white border-indigo-600 shadow-md',  inactive: 'bg-white border-slate-200 text-slate-500 hover:border-indigo-300 hover:text-indigo-600' },
@@ -339,6 +340,15 @@ export function ProjectCard({ project: p, parentName, routeBase = '/projects', o
           </div>
         )}
       </div>
+
+      {p.floorOccupancy?.floors?.length > 0 && (
+        <>
+          <Divider />
+          <div className="px-5 py-3">
+            <FloorOccupancy occupancy={p.floorOccupancy} compact />
+          </div>
+        </>
+      )}
 
       <Divider />
 
