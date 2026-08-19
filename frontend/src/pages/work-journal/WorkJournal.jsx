@@ -233,6 +233,7 @@ export default function WorkJournal() {
                 {groups.flatMap(([, types]) => types).map((t) => (
                   <th key={t._id} className="border-b border-l border-slate-200 px-1.5 py-2 text-center text-[10px] font-semibold text-slate-500 max-w-[88px]">
                     <span className="line-clamp-2">{t.name}</span>
+                    <span className="mt-0.5 block text-[9px] font-medium normal-case tracking-normal text-slate-400">{t.unit || 'м²'}</span>
                   </th>
                 ))}
               </tr>

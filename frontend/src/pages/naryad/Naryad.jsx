@@ -53,6 +53,7 @@ function NaryadRow({ row }) {
       <td className="px-4 py-3">
         <span className="text-[10px] text-slate-400">{row.workType?.groupName} · </span>
         {row.workType?.name || '—'}
+        <span className="ml-1 text-[10px] font-semibold text-slate-400">{unit}</span>
       </td>
       <td className="px-4 py-3 text-slate-600">{personName(row.closedBy)}</td>
       <td className="px-4 py-3 text-slate-500">{formatDateTime(row.closedAt)}</td>
