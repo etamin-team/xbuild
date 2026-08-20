@@ -28,6 +28,10 @@ const stageExpenseSchema = new mongoose.Schema({
   createdBy:       { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
 }, { timestamps: true });
 
+stageExpenseSchema.pre('validate', function omitNullNaryad() {
+  if (this.naryadCellId == null) this.set('naryadCellId', undefined);
+});
+
 stageExpenseSchema.index({ tenantId: 1, stageId: 1, date: -1 });
 stageExpenseSchema.index({ tenantId: 1, projectId: 1, date: -1 });
 stageExpenseSchema.index({ naryadCellId: 1 }, { unique: true, sparse: true });

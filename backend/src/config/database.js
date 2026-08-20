@@ -17,6 +17,14 @@ const connectDB = async () => {
     isConnected = true;
     console.log(`MongoDB connected: ${conn.connection.host}`);
 
+    // Compound sparse unique {tenantId, naryadCellId} indexes missing naryadCellId as null
+    // and blocks every later expense insert. Unique sparse on naryadCellId alone is enough.
+    try {
+      await mongoose.connection.collection('stageexpenses').dropIndex('tenantId_1_naryadCellId_1');
+    } catch (e) {
+      if (e.code !== 27) console.warn('stageexpenses index drop:', e.message);
+    }
+
     mongoose.connection.on('error', (err) => console.error('MongoDB error:', err));
     mongoose.connection.on('disconnected', () => {
       isConnected = false;
