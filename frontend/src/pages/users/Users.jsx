@@ -535,7 +535,7 @@ function BlocksMultiSelect({ blocks, selectedIds, onChange }) {
   if (!blocks.length) {
     return (
       <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-700">
-        Ҳозирча блоклар йўқ. Аввал объект (complex) яратиб, унга блок қўшинг.
+        Ҳозирча блоклар йўқ. Комплексга блок қўшинг ёки алоҳида объект яратинг.
       </div>
     );
   }

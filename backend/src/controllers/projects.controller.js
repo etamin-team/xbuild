@@ -35,9 +35,10 @@ const getAll = async (req, res, next) => {
 
     if (parentId === 'none') filter.parentId = null;
     else if (parentId) filter.parentId = parentId;
-    // ?blocks=true → all child projects (blocks) of any complex
+    // ?blocks=true → assignable work sites: child blocks of a complex, plus
+    // standalone buildings. Complexes themselves are excluded.
     if (req.query.blocks === 'true') {
-      filter.parentId = { $ne: null };
+      filter.isComplex = { $ne: true };
     }
 
     if (isBlockScopedRole(req.user.role)) {
