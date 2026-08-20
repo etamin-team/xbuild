@@ -54,8 +54,40 @@ function roundPct(value) {
   return Math.round(value * 10) / 10;
 }
 
-/** Sof used = QR transferred qty − later site returns (0 until that flow exists). */
-function computeStageProgress(stage, { usedByMaterial = {}, expenseTotal = 0 } = {}) {
+function qtyMapsForStage(stage, rows) {
+  const pid = projectIdOf(stage);
+  const floor = stageFloorKey(stage);
+  const transferred = {};
+  const returned = {};
+  const pendingReturn = {};
+  for (const row of rows) {
+    if (String(row.transferredToBlock) !== pid) continue;
+    if (custodyFloorKey(row) !== floor) continue;
+    const mid = asMaterialId(row.itemId);
+    if (!mid) continue;
+    const q = Number(row.quantity) || 0;
+    if (row.closedReason === 'transferred') {
+      transferred[mid] = (transferred[mid] || 0) + q;
+    } else if (row.closedReason === 'site_returned') {
+      if (row.confirmationStatus === 'pending') {
+        pendingReturn[mid] = (pendingReturn[mid] || 0) + q;
+      } else {
+        returned[mid] = (returned[mid] || 0) + q;
+      }
+    }
+  }
+  return { transferred, returned, pendingReturn };
+}
+
+/** Sof used = QR transferred qty − accepted site returns. */
+function computeStageProgress(stage, { custodyRows = [], usedByMaterial, expenseTotal = 0 } = {}) {
+  const maps = Array.isArray(custodyRows) && custodyRows.length
+    ? qtyMapsForStage(stage, custodyRows)
+    : {
+      transferred: usedByMaterial || {},
+      returned: {},
+      pendingReturn: {},
+    };
   const items = Array.isArray(stage?.smetaItems) ? stage.smetaItems : [];
   const materialRows = [];
   const laborRows = [];
@@ -65,17 +97,24 @@ function computeStageProgress(stage, { usedByMaterial = {}, expenseTotal = 0 } =
     if ((it.category || '') === 'materials') {
       const planQty = Number(it.qty) || 0;
       const mid = asMaterialId(it.materialId);
-      const used = mid ? (Number(usedByMaterial[mid]) || 0) : 0;
+      const transferredQty = mid ? (Number(maps.transferred[mid]) || 0) : 0;
+      const returnedQty = mid ? (Number(maps.returned[mid]) || 0) : 0;
+      const pendingReturnQty = mid ? (Number(maps.pendingReturn[mid]) || 0) : 0;
+      const used = Math.max(0, transferredQty - returnedQty);
       const pct = planQty > 0 ? (used / planQty) * 100 : 0;
       materialRows.push({
         itemId: it._id ? String(it._id) : '',
         materialId: mid,
         planQty,
+        transferredQty,
+        returnedQty,
+        pendingReturnQty,
         usedQty: used,
         pct,
         amount,
         maxQty: planQty * SMETA_QTY_CAP,
-        remainingQty: Math.max(0, planQty * SMETA_QTY_CAP - used),
+        remainingQty: Math.max(0, planQty * SMETA_QTY_CAP - transferredQty),
+        returnableQty: Math.max(0, used - pendingReturnQty),
       });
     }
     if ((it.category || '') === 'labor') {
@@ -119,22 +158,17 @@ function computeStageProgress(stage, { usedByMaterial = {}, expenseTotal = 0 } =
       pct: roundPct(r.pct),
       remainingQty: Math.round(r.remainingQty * 1000) / 1000,
       maxQty: Math.round(r.maxQty * 1000) / 1000,
+      returnableQty: Math.round(r.returnableQty * 1000) / 1000,
+      transferredQty: Math.round(r.transferredQty * 1000) / 1000,
+      returnedQty: Math.round(r.returnedQty * 1000) / 1000,
+      pendingReturnQty: Math.round(r.pendingReturnQty * 1000) / 1000,
+      usedQty: Math.round(r.usedQty * 1000) / 1000,
     })),
   };
 }
 
 function usedMapForStage(stage, transfers) {
-  const pid = projectIdOf(stage);
-  const floor = stageFloorKey(stage);
-  const map = {};
-  for (const row of transfers) {
-    if (String(row.transferredToBlock) !== pid) continue;
-    if (custodyFloorKey(row) !== floor) continue;
-    const mid = asMaterialId(row.itemId);
-    if (!mid) continue;
-    map[mid] = (map[mid] || 0) + (Number(row.quantity) || 0);
-  }
-  return map;
+  return qtyMapsForStage(stage, transfers).transferred;
 }
 
 async function loadProgressInputs(stages, tenantId) {
@@ -152,9 +186,9 @@ async function loadProgressInputs(stages, tenantId) {
         tenantId: tid,
         itemType: 'material',
         status: 'closed',
-        closedReason: 'transferred',
+        closedReason: { $in: ['transferred', 'site_returned'] },
         transferredToBlock: { $in: projectIds },
-      }).select('itemId quantity transferredToBlock transferredToFloor').lean()
+      }).select('itemId quantity transferredToBlock transferredToFloor closedReason confirmationStatus').lean()
       : [],
     stageIds.length
       ? StageExpense.aggregate([
@@ -170,9 +204,8 @@ async function loadProgressInputs(stages, tenantId) {
 
 function attachProgressToStage(stage, transfers, expenseByStage) {
   const plain = typeof stage.toObject === 'function' ? stage.toObject() : { ...stage };
-  const usedByMaterial = usedMapForStage(plain, transfers);
   const expenseTotal = expenseByStage.get(String(plain._id)) || 0;
-  plain.smetaProgress = computeStageProgress(plain, { usedByMaterial, expenseTotal });
+  plain.smetaProgress = computeStageProgress(plain, { custodyRows: transfers, expenseTotal });
   return plain;
 }
 
@@ -234,6 +267,43 @@ async function checkSmetaQtyCap({
     + `жойда ${used}, қўшилмоқда ${addQty}. Қолган рухсат: ${left}.`;
 }
 
+async function siteReturnBalance({ tenantId, projectId, floorNumber, materialId }) {
+  const floor = (floorNumber === null || floorNumber === undefined || floorNumber === '')
+    ? null
+    : Number(floorNumber);
+  const matchBase = {
+    tenantId: new mongoose.Types.ObjectId(String(tenantId)),
+    itemType: 'material',
+    status: 'closed',
+    itemId: new mongoose.Types.ObjectId(String(materialId)),
+    transferredToBlock: new mongoose.Types.ObjectId(String(projectId)),
+    transferredToFloor: floor,
+  };
+  const [transferred, accepted, pending] = await Promise.all([
+    Custody.aggregate([
+      { $match: { ...matchBase, closedReason: 'transferred' } },
+      { $group: { _id: null, qty: { $sum: '$quantity' } } },
+    ]),
+    Custody.aggregate([
+      { $match: { ...matchBase, closedReason: 'site_returned', confirmationStatus: { $ne: 'pending' } } },
+      { $group: { _id: null, qty: { $sum: '$quantity' } } },
+    ]),
+    Custody.aggregate([
+      { $match: { ...matchBase, closedReason: 'site_returned', confirmationStatus: 'pending' } },
+      { $group: { _id: null, qty: { $sum: '$quantity' } } },
+    ]),
+  ]);
+  const t = transferred[0]?.qty || 0;
+  const a = accepted[0]?.qty || 0;
+  const p = pending[0]?.qty || 0;
+  return {
+    transferred: t,
+    accepted: a,
+    pending: p,
+    returnable: Math.max(0, t - a - p),
+  };
+}
+
 module.exports = {
   SMETA_QTY_CAP,
   normalizeLaborPct,
@@ -242,4 +312,6 @@ module.exports = {
   attachProgressToStage,
   loadProgressInputs,
   checkSmetaQtyCap,
+  siteReturnBalance,
+  qtyMapsForStage,
 };

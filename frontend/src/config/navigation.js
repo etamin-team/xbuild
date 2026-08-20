@@ -13,6 +13,7 @@ export const USTA_GROUP = {
     { to: '/usta/equipment', label: 'Ускуналар',   roles: ['usta'] },
     { to: '/usta/requests',  label: 'Заявкалар',     roles: ['usta'] },
     { to: '/usta/transfer',  label: 'QR ўтказиш',  roles: ['usta'] },
+    { to: '/usta/smeta',     label: 'Смета иши',   roles: ['usta'] },
   ],
 };
 

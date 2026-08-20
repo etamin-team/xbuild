@@ -181,6 +181,7 @@ export default function Ustas() {
     if (d.email)     payload.email     = d.email;
     if (d.phone !== undefined) payload.phone = d.phone;
     if (d.password && d.password.trim()) payload.password = d.password.trim();
+    if (!editBlockIds.length) { toast.error('Устага камида 1 та блок бириктиринг'); return; }
     editMut.mutate({ id: editUser._id, data: payload });
   };
 
@@ -298,7 +299,10 @@ export default function Ustas() {
         title="Янги уста"
         footer={<>
           <Button variant="secondary" onClick={() => { setShowCreate(false); createForm.reset(); setCreateBlockIds([]); }}>Бекор</Button>
-          <Button loading={createMut.isPending} onClick={createForm.handleSubmit(d => createMut.mutate(d))}>Яратиш</Button>
+          <Button loading={createMut.isPending} onClick={createForm.handleSubmit(d => {
+            if (!createBlockIds.length) { toast.error('Устага камида 1 та блок бириктиринг'); return; }
+            createMut.mutate(d);
+          })}>Яратиш</Button>
         </>}
       >
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -328,7 +332,7 @@ export default function Ustas() {
           </div>
           <div className="sm:col-span-2">
             <label className="label">Иш блоклари</label>
-            <p className="text-[11px] text-slate-400 mb-2">Уста ишлайдиган блокларни танланг (ихтиёрий)</p>
+              <p className="text-[11px] text-slate-400 mb-2">Уста ишлайдиган блокларни танланг (шарт — камида 1 та)</p>
             <BlocksMultiSelect
               blocks={blocks}
               selectedIds={createBlockIds}

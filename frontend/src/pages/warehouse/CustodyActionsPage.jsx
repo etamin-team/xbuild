@@ -20,6 +20,7 @@ const TABS = [
   { id: 'issue-equipment',  label: 'Ускуна чиқариш',   icon: Wrench },
   { id: 'return-material',  label: 'Материал қайтариш', icon: Undo2 },
   { id: 'return-equipment', label: 'Ускуна қайтариш',  icon: Undo2 },
+  { id: 'site-return',      label: 'Объектдан ортиқча', icon: Undo2 },
 ];
 
 export default function CustodyActionsPage() {
@@ -53,6 +54,7 @@ export default function CustodyActionsPage() {
       {tab === 'issue-equipment'  && <IssueEquipmentTab />}
       {tab === 'return-material'  && <ReturnMaterialTab />}
       {tab === 'return-equipment' && <ReturnEquipmentTab />}
+      {tab === 'site-return'      && <SiteReturnAcceptTab />}
     </PageWrapper>
   );
 }
@@ -1198,6 +1200,57 @@ function ReturnEquipmentTab() {
           Қайтариш
         </Button>
       </div>
+    </div>
+  );
+}
+
+function SiteReturnAcceptTab() {
+  const qc = useQueryClient();
+  const { data: rows = [], isLoading } = useQuery({
+    queryKey: ['site-returns', 'pending'],
+    queryFn: () => api.get('/custody/site-returns?status=pending'),
+    select: (r) => r?.data || [],
+  });
+
+  const acceptMut = useMutation({
+    mutationFn: (id) => api.post(`/custody/${id}/accept-site-return`),
+    onSuccess: (res) => {
+      toast.success(res?.message || 'Қабул қилинди');
+      qc.invalidateQueries({ queryKey: ['site-returns'] });
+    },
+    onError: (e) => toast.error(e?.message || 'Хато'),
+  });
+
+  if (isLoading) return <LoadingOverlay />;
+
+  return (
+    <div className="space-y-3 max-w-2xl">
+      <p className="text-xs text-slate-500">
+        Уста объектдан ортиқчани юборгач, омбор қолдиғи шу ерда қабул қилинганда ошади.
+      </p>
+      {rows.length === 0 ? (
+        <p className="text-xs text-slate-500">Кутилаётган қайтариш йўқ</p>
+      ) : rows.map((r) => (
+        <div key={r._id} className="flex items-center justify-between gap-3 border border-slate-200 rounded-xl px-3 py-3">
+          <div className="min-w-0">
+            <p className="text-sm font-semibold text-slate-800 truncate">
+              {r.materialSnapshot?.name || 'Материал'} · {r.quantity} {r.materialSnapshot?.unit || ''}
+            </p>
+            <p className="text-[11px] text-slate-400">
+              {(r.transferredToBlock?.name || r.transferredToBlock?.blockName || 'Блок')}
+              {r.transferredToFloorLabel ? ` · ${r.transferredToFloorLabel}` : ' · умумий'}
+              {r.issuedTo ? ` · ${r.issuedTo.firstName} ${r.issuedTo.lastName}` : ''}
+            </p>
+          </div>
+          <Button
+            size="sm"
+            loading={acceptMut.isPending}
+            onClick={() => acceptMut.mutate(r._id)}
+          >
+            Қабул
+          </Button>
+        </div>
+      ))}
     </div>
   );
 }

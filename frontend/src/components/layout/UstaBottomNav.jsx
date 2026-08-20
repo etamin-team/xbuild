@@ -8,6 +8,7 @@ const TABS = [
   { to: '/usta/equipment', label: 'Ускуналар', icon: Wrench },
   { to: '/usta/requests', label: 'Заявкалар', icon: ClipboardList },
   { to: '/usta/transfer', label: 'QR', icon: QrCode },
+  { to: '/usta/smeta', label: 'Смета', icon: ClipboardList },
 ];
 
 /** Mobile bottom tabs for usta role — one-thumb access to daily screens. */

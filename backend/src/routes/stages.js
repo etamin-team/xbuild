@@ -17,6 +17,7 @@ const {
   assertSmetaMaterialsLinked,
 } = require('../utils/smetaMaterialCard');
 const { attachStagesProgress, normalizeLaborPct } = require('../utils/stageProgress');
+const { canAccessBlock, assignedBlockIds } = require('../utils/blockScope');
 
 router.use(authenticate);
 
@@ -26,7 +27,14 @@ router.get('/', async (req, res, next) => {
   try {
     const { projectId, page = 1, limit = 50 } = req.query;
     const filter = { tenantId: req.tenantId };
-    if (projectId) filter.projectId = projectId;
+    if (req.user.role === 'usta') {
+      const ids = assignedBlockIds(req.user);
+      if (!ids.length) return paginated(res, [], 0, page, limit);
+      if (projectId && !ids.includes(String(projectId))) {
+        return error(res, 'Бу блок сизга бириктирилмаган', 403);
+      }
+      filter.projectId = projectId || { $in: ids };
+    } else if (projectId) filter.projectId = projectId;
     const [stages, total] = await Promise.all([
       Stage.find(filter)
         .populate('projectId', 'name floors podvalFloors parkingFloors basementFloors')
@@ -75,6 +83,9 @@ router.get('/:id', async (req, res, next) => {
       .populate('projectId', 'name floors')
       .populate('smetaItems.materialId', MATERIAL_CARD_SELECT);
     if (!stage) return notFound(res);
+    if (!canAccessBlock(req.user, stage.projectId)) {
+      return error(res, 'Бу блок сизга бириктирилмаган', 403);
+    }
     const [withProgress] = await attachStagesProgress([stage], req.tenantId);
     return success(res, withProgress);
   } catch (err) { next(err); }
@@ -252,7 +263,7 @@ router.put('/:id/smeta', authorize('admin', 'super_admin', 'foreman'), async (re
   } catch (err) { next(err); }
 });
 
-router.put('/:id/smeta/labor-pct', authorize('admin', 'super_admin', 'foreman'), async (req, res, next) => {
+router.put('/:id/smeta/labor-pct', authorize('admin', 'super_admin', 'foreman', 'usta'), async (req, res, next) => {
   try {
     const n = Number(req.body?.laborPct);
     if (n !== 0 && n !== 50 && n !== 100) {
@@ -263,6 +274,9 @@ router.put('/:id/smeta/labor-pct', authorize('admin', 'super_admin', 'foreman'),
 
     const stage = await Stage.findOne({ _id: req.params.id, tenantId: req.tenantId });
     if (!stage) return notFound(res);
+    if (!canAccessBlock(req.user, stage.projectId)) {
+      return error(res, 'Бу блок сизга бириктирилмаган', 403);
+    }
     const item = (stage.smetaItems || []).id(itemId)
       || (stage.smetaItems || []).find((it) => String(it._id) === String(itemId));
     if (!item) return notFound(res, 'Смета қатори топилмади');
@@ -309,6 +323,10 @@ router.get('/:id/smeta-report', async (req, res, next) => {
       .sort({ date: 1 })
       .lean();
 
+    const [withProgress] = await attachStagesProgress([stage], req.tenantId);
+    const progressMats = (withProgress?.smetaProgress?.materials || []);
+    const matByItem = new Map(progressMats.map((m) => [String(m.itemId), m]));
+
     const CATS_ALL = ['materials', 'labor', 'equipment', 'logistics', 'admin', 'other'];
 
     const actualByCategory = Object.fromEntries(CATS_ALL.map(c => [c, 0]));
@@ -332,6 +350,28 @@ router.get('/:id/smeta-report', async (req, res, next) => {
       }))
       .filter(c => c.planned > 0 || c.actual > 0);
 
+    const lineAnalysis = (stage.smetaItems || []).map((it) => {
+      const id = String(it._id);
+      const linked = expenses.filter((e) => e.smetaItemId && String(e.smetaItemId) === id);
+      const linkedAmount = linked.reduce((s, e) => s + (e.amount || 0), 0);
+      const planAmount = Number(it.amount) || 0;
+      const mat = matByItem.get(id);
+      return {
+        itemId: id,
+        category: it.category,
+        description: it.description,
+        planQty: Number(it.qty) || 0,
+        planAmount,
+        transferredQty: mat?.transferredQty || 0,
+        returnedQty: mat?.returnedQty || 0,
+        usedQty: mat?.usedQty || 0,
+        maxQty: mat?.maxQty || 0,
+        linkedAmount,
+        overSmeta: planAmount > 0 && linkedAmount > planAmount,
+      };
+    });
+    const unlinkedExpenses = expenses.filter((e) => !e.smetaItemId);
+
     return success(res, {
       stage:        stage.toObject(),
       totalPlanned,
@@ -340,6 +380,9 @@ router.get('/:id/smeta-report', async (req, res, next) => {
       comparison,
       plannedItems: (stage.smetaItems || []).map(it => it.toObject ? it.toObject() : it),
       expenses,
+      lineAnalysis,
+      unlinkedExpenses,
+      unlinkedTotal: unlinkedExpenses.reduce((s, e) => s + (e.amount || 0), 0),
     });
   } catch (err) { next(err); }
 });

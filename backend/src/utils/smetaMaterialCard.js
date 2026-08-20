@@ -92,6 +92,35 @@ function assertSmetaMaterialsLinked(items, { action = 'сақланмайди' }
   );
 }
 
+/**
+ * Bind a later chiqim/xarid to a smeta plan row.
+ * Explicit smetaItemId wins (must belong to the stage). Else unique materialId match.
+ * No unique match → null («Сметасиз харажат»), not an error.
+ */
+function resolveSmetaItemId(stage, { smetaItemId, materialId, category } = {}) {
+  const items = Array.isArray(stage?.smetaItems) ? stage.smetaItems : [];
+  if (smetaItemId) {
+    const hit = items.find((it) => String(it._id) === String(smetaItemId));
+    if (!hit) {
+      throw httpError('Смета қатори топилмади', 400);
+    }
+    return String(hit._id);
+  }
+  const mid = asMaterialId(materialId);
+  if (mid) {
+    const hits = items.filter((it) => (
+      (it.category || '') === 'materials' && asMaterialId(it.materialId) === mid
+    ));
+    if (hits.length === 1) return String(hits[0]._id);
+    return null;
+  }
+  if (category === 'labor') {
+    const hits = items.filter((it) => (it.category || '') === 'labor');
+    if (hits.length === 1) return String(hits[0]._id);
+  }
+  return null;
+}
+
 module.exports = {
   MATERIAL_CARD_SELECT,
   asMaterialId,
@@ -99,4 +128,5 @@ module.exports = {
   bindSmetaMaterialCards,
   findUnlinkedMaterialRow,
   assertSmetaMaterialsLinked,
+  resolveSmetaItemId,
 };

@@ -59,10 +59,10 @@ const STAGE_TYPE_META = {
 };
 
 function makeRow(cat = 'materials') {
-  return { _key: Date.now() + Math.random(), category: cat, description: '', materialId: '', warehouseId: '', qty: '', unit: '', unitPrice: '', amount: '', notes: '', manufacturer: '' };
+  return { _key: Date.now() + Math.random(), category: cat, description: '', materialId: '', warehouseId: '', qty: '', unit: '', unitPrice: '', amount: '', notes: '', manufacturer: '', smetaItemId: '' };
 }
 
-function MultiRowForm({ stageId, projectId, onSaved, stockItems, stockLoading }) {
+function MultiRowForm({ stageId, projectId, onSaved, stockItems, stockLoading, smetaItems = [] }) {
   const notify = useNotify();
   const user = useAuthStore((s) => s.user);
   const canSeePrice = canViewProductPrices(user?.role);
@@ -140,6 +140,7 @@ function MultiRowForm({ stageId, projectId, onSaved, stockItems, stockLoading })
           unitPrice: parseFloat(r.unitPrice) || 0,
           amount: parseFloat(r.amount) || 0,
           notes: r.notes || '',
+          smetaItemId: r.smetaItemId || undefined,
         })),
       });
       notify.success(`${validRows.length} та харажат сақланди`);
@@ -216,7 +217,17 @@ function MultiRowForm({ stageId, projectId, onSaved, stockItems, stockLoading })
                             value={`${row.materialId}||${row.warehouseId}`}
                             onChange={e => {
                               const [mid, wid] = e.target.value.split('||');
-                              update(row._key, { materialId: mid === 'none' ? '' : mid, warehouseId: wid === 'none' ? '' : wid });
+                              const materialId = mid === 'none' ? '' : mid;
+                              const warehouseId = wid === 'none' ? '' : wid;
+                              const hits = (smetaItems || []).filter((it) => (
+                                it.category === 'materials'
+                                && String(it.materialId?._id || it.materialId || '') === String(materialId)
+                              ));
+                              update(row._key, {
+                                materialId,
+                                warehouseId,
+                                smetaItemId: hits.length === 1 ? String(hits[0]._id) : '',
+                              });
                             }}
                             className={`w-full text-xs border rounded-lg px-2 py-1.5 focus:outline-none focus:ring-2 focus:ring-blue-200 bg-white ${lowStock ? 'border-red-300 bg-red-50' : 'border-slate-200'}`}
                           >
@@ -265,6 +276,22 @@ function MultiRowForm({ stageId, projectId, onSaved, stockItems, stockLoading })
                         onChange={e => update(row._key, { description: e.target.value })}
                         placeholder="Нима харжланди..."
                         className="w-full text-xs border border-slate-200 rounded-lg px-2 py-1.5 focus:outline-none focus:ring-2 focus:ring-blue-200" />
+                    )}
+                    {(smetaItems || []).length > 0 && (
+                      <select
+                        value={row.smetaItemId || ''}
+                        onChange={(e) => update(row._key, { smetaItemId: e.target.value })}
+                        className="mt-1.5 w-full text-[11px] border border-slate-200 rounded-lg px-2 py-1 focus:outline-none focus:ring-1 focus:ring-indigo-200 bg-white"
+                      >
+                        <option value="">Сметасиз харажат</option>
+                        {(smetaItems || [])
+                          .filter((it) => it._id && (!row.category || it.category === row.category || row.category === 'other'))
+                          .map((it) => (
+                            <option key={it._id} value={it._id}>
+                              {(CAT[it.category]?.label || it.category)} · {it.description}
+                            </option>
+                          ))}
+                      </select>
                     )}
                   </td>
 
@@ -679,6 +706,11 @@ function DailyLog({ stageId, canEdit }) {
                               Наряд: {exp.qty} {exp.unit || 'm²'}
                             </span>
                           )}
+                          {!exp.smetaItemId && (
+                            <span className="text-[10px] font-semibold text-amber-700 bg-amber-50 border border-amber-100 px-1.5 py-0.5 rounded">
+                              Сметасиз харажат
+                            </span>
+                          )}
                         </div>
                         {(exp.qty > 0 || exp.unitPrice > 0) && (
                           <p className="text-xs text-slate-500">
@@ -1047,6 +1079,7 @@ function SmetaPlanForm({ stage, onSaved }) {
                       {row.category === 'materials' && matProg && (
                         <p className="text-[10px] text-slate-400 mt-0.5 text-right">
                           QR {matProg.usedQty}/{matProg.planQty} · {formatPct(matProg.pct)}
+                          {matProg.returnedQty > 0 ? ` · қайтган ${matProg.returnedQty}` : ''}
                           {matProg.remainingQty != null && ` · 105% қолди ${matProg.remainingQty}`}
                         </p>
                       )}
@@ -1378,6 +1411,63 @@ function AnalysisView({ stage, project }) {
           </div>
         )}
       </div>
+
+      {(report.lineAnalysis || []).length > 0 && (
+        <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-sm">
+          <div className="px-5 py-3.5 border-b border-slate-100 bg-slate-50">
+            <h3 className="text-sm font-semibold text-slate-800">Смета қатори ↔ харажат</h3>
+            <p className="text-[11px] text-slate-400 mt-0.5">Режа / QR / қайтариш / боғланган харажат. 105% дан ошса қизил.</p>
+          </div>
+          <div className="overflow-x-auto">
+            <table className="w-full text-xs">
+              <thead>
+                <tr className="border-b border-slate-100 bg-slate-50/60">
+                  <th className="text-left px-4 py-2 text-[10px] font-bold text-slate-400 uppercase">Қатор</th>
+                  <th className="text-right px-4 py-2 text-[10px] font-bold text-slate-400 uppercase">Режа</th>
+                  <th className="text-right px-4 py-2 text-[10px] font-bold text-slate-400 uppercase">QR / қайтган</th>
+                  <th className="text-right px-4 py-2 text-[10px] font-bold text-slate-400 uppercase">Харажат</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-50">
+                {report.lineAnalysis.map((row) => (
+                  <tr key={row.itemId} className={row.overSmeta ? 'bg-red-50/40' : ''}>
+                    <td className="px-4 py-2.5">
+                      <p className="font-semibold text-slate-800">{row.description}</p>
+                      <p className="text-[10px] text-slate-400">{CAT[row.category]?.label || row.category}</p>
+                    </td>
+                    <td className="px-4 py-2.5 text-right text-slate-600">
+                      {row.planQty} · {formatCurrency(row.planAmount)}
+                    </td>
+                    <td className="px-4 py-2.5 text-right text-slate-600">
+                      {row.usedQty}/{row.planQty}{row.returnedQty > 0 ? ` (−${row.returnedQty})` : ''}
+                    </td>
+                    <td className={`px-4 py-2.5 text-right font-bold ${row.overSmeta ? 'text-red-600' : 'text-slate-800'}`}>
+                      {formatCurrency(row.linkedAmount)}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {(report.unlinkedExpenses || []).length > 0 && (
+        <div className="bg-amber-50 border border-amber-200 rounded-2xl p-4">
+          <h4 className="text-xs font-bold text-amber-800 mb-2">
+            Сметасиз харажат ({report.unlinkedExpenses.length} та) · {formatCurrency(report.unlinkedTotal || 0)}
+          </h4>
+          <p className="text-[11px] text-amber-700 mb-2">Жим йўқолмайди — смета қаторига боғланмаган.</p>
+          <div className="space-y-1">
+            {report.unlinkedExpenses.map((e) => (
+              <div key={e._id} className="flex items-center gap-2 text-xs text-amber-900">
+                <span className="truncate flex-1">{e.description}</span>
+                <span className="font-bold">{formatCurrency(e.amount)}</span>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
 
       {spenders.length > 0 && (
         <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-sm">
@@ -1829,6 +1919,7 @@ export default function Smeta() {
                     projectId={typeof selectedStage?.projectId === 'string' ? selectedStage?.projectId : selectedStage?.projectId?._id}
                     stockItems={stockItems}
                     stockLoading={stockLoading}
+                    smetaItems={selectedStage?.smetaItems || []}
                     onSaved={onSaved}
                   />
                 )}

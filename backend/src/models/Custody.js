@@ -31,7 +31,7 @@ const custodySchema = new mongoose.Schema({
 
   status:       { type: String, enum: ['active', 'closed'], default: 'active', index: true },
   closedAt:     { type: Date },
-  closedReason: { type: String, enum: ['transferred', 'returned'], default: null },
+  closedReason: { type: String, enum: ['transferred', 'returned', 'site_returned'], default: null },
   transferredToBlock: { type: mongoose.Schema.Types.ObjectId, ref: 'Project' },
   transferredToFloor: { type: Number, default: null },
   // Human floor label resolved from the block's podval/parking config at write

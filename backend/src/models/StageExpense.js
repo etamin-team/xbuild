@@ -23,6 +23,8 @@ const stageExpenseSchema = new mongoose.Schema({
   supplierId:      { type: mongoose.Schema.Types.ObjectId, ref: 'Supplier' },
   supplierName:    { type: String, default: '' },
   naryadCellId:    { type: mongoose.Schema.Types.ObjectId, ref: 'WorkJournalCell' },
+  /** Linked smeta plan row. Empty = «Сметасиз харажат». */
+  smetaItemId:     { type: mongoose.Schema.Types.ObjectId },
   createdBy:       { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
 }, { timestamps: true });
 

@@ -196,6 +196,8 @@ async function writeNaryadLabor({ tenantId, user, cell, qty, apartment, workType
     ? ''
     : ' · сметада нарх топилмади — маош ёзилмади';
 
+  const laborItem = matchLaborItem(stage.smetaItems, workName, unit);
+
   let expense;
   let payroll = null;
   try {
@@ -212,6 +214,7 @@ async function writeNaryadLabor({ tenantId, user, cell, qty, apartment, workType
       amount,
       notes: `${sourceNote}${rateNote}`,
       naryadCellId: claimed._id,
+      smetaItemId: laborItem?._id || undefined,
       createdBy: user._id,
     });
 

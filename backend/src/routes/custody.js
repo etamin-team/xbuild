@@ -15,7 +15,8 @@ const { success, created, error, notFound } = require('../utils/response');
 const { CATEGORIES, isToolCategory } = require('../constants/equipment');
 const { floorLabel, floorLabelFor, computeUndergroundCount } = require('../utils/floors');
 const { checkFloorSpendLimit, custodyRowCost } = require('../utils/floorLimit');
-const { checkSmetaQtyCap } = require('../utils/stageProgress');
+const { checkSmetaQtyCap, siteReturnBalance } = require('../utils/stageProgress');
+const { canAccessBlock } = require('../utils/blockScope');
 const { stripPricesForUser } = require('../utils/priceVisibility');
 const costing = require('../services/costing');
 const { syncMaterialAggregate } = require('../utils/materialStock');
@@ -775,6 +776,155 @@ router.get('/mine', async (req, res, next) => {
       .lean();
 
     return success(res, stripPricesForUser(req.user, records, 'custody'));
+  } catch (err) { next(err); }
+});
+
+const SITE_RETURN_CREATE_ROLES = ['admin', 'super_admin', 'usta'];
+const SITE_RETURN_ACCEPT_ROLES = ['admin', 'super_admin', 'storekeeper'];
+
+/**
+ * GET /api/v1/custody/site-returns
+ * Pending (and accepted) excess returns from the object back to warehouse.
+ */
+router.get('/site-returns', async (req, res, next) => {
+  try {
+    const allowed = [...SITE_RETURN_CREATE_ROLES, ...SITE_RETURN_ACCEPT_ROLES];
+    if (!allowed.includes(req.user.role)) return error(res, 'Forbidden', 403);
+    const filter = {
+      tenantId: req.tenantId,
+      itemType: 'material',
+      status: 'closed',
+      closedReason: 'site_returned',
+    };
+    if (req.query.status === 'pending') filter.confirmationStatus = 'pending';
+    if (req.query.status === 'accepted') filter.confirmationStatus = 'confirmed';
+    if (req.user.role === 'usta') filter.issuedTo = req.user._id;
+    const rows = await Custody.find(filter)
+      .populate('issuedTo', 'firstName lastName')
+      .populate('warehouseId', 'name')
+      .populate('transferredToBlock', 'name blockName')
+      .sort({ closedAt: -1, createdAt: -1 })
+      .lean();
+    return success(res, stripPricesForUser(req.user, rows, 'custody'));
+  } catch (err) { next(err); }
+});
+
+/**
+ * POST /api/v1/custody/site-return
+ * Brigadir marks leftover qty on the object. Omborchi later accepts → stock up.
+ * Body: { projectId, materialId, qty, floor?, warehouseId?, notes? }
+ */
+router.post('/site-return', async (req, res, next) => {
+  try {
+    if (!SITE_RETURN_CREATE_ROLES.includes(req.user.role)) {
+      return error(res, 'Forbidden', 403);
+    }
+    const { projectId, materialId, qty, floor, warehouseId, notes } = req.body;
+    if (!isObjectId(projectId) || !isObjectId(materialId)) {
+      return error(res, 'projectId ва materialId шарт', 400);
+    }
+    const addQty = Number(qty);
+    if (!Number.isFinite(addQty) || addQty <= 0) {
+      return error(res, 'Миқдор 0 дан катта бўлиши керак', 400);
+    }
+    if (!canAccessBlock(req.user, projectId)) {
+      return error(res, 'Бу блок сизга бириктирилмаган', 403);
+    }
+
+    let floorNum = null;
+    if (floor !== undefined && floor !== null && floor !== '') {
+      floorNum = Number(floor);
+      if (!Number.isInteger(floorNum)) return error(res, 'Invalid floor', 400);
+    }
+
+    const bal = await siteReturnBalance({
+      tenantId: req.tenantId, projectId, floorNumber: floorNum, materialId,
+    });
+    if (addQty > bal.returnable + 1e-9) {
+      return error(
+        res,
+        `Қайтариш QR дан ошмаслиги керак: жойда ${bal.transferred}, қайтарилган ${bal.accepted}`
+        + (bal.pending ? `, кутилмоқда ${bal.pending}` : '')
+        + `. Қолган: ${Math.round(bal.returnable * 1000) / 1000}.`,
+        400,
+      );
+    }
+
+    const src = await Custody.findOne({
+      tenantId: req.tenantId,
+      itemType: 'material',
+      itemId: materialId,
+      status: 'closed',
+      closedReason: 'transferred',
+      transferredToBlock: projectId,
+      transferredToFloor: floorNum,
+    }).sort({ closedAt: -1 }).lean();
+    if (!src) return error(res, 'Бу материал QR билан объектга ўтказилмаган', 400);
+
+    const whId = warehouseId && isObjectId(warehouseId) ? warehouseId : src.warehouseId;
+    if (!whId) return error(res, 'Омбор кўрсатилмаган', 400);
+
+    const snap = src.materialSnapshot || {};
+    const row = await Custody.create({
+      tenantId: req.tenantId,
+      itemType: 'material',
+      itemId: materialId,
+      quantity: addQty,
+      warehouseId: whId,
+      issuedTo: req.user._id,
+      issuedBy: req.user._id,
+      issuedAt: new Date(),
+      status: 'closed',
+      closedAt: new Date(),
+      closedReason: 'site_returned',
+      confirmationStatus: 'pending',
+      transferredToBlock: projectId,
+      transferredToFloor: floorNum,
+      transferredToFloorLabel: src.transferredToFloorLabel || null,
+      materialSnapshot: snap,
+      ...(notes ? { notes: String(notes).trim() } : { notes: 'Ортиқча материал — объектдан' }),
+    });
+    return created(res, row, 'Ортиқча қайтариш омборчига юборилди');
+  } catch (err) { next(err); }
+});
+
+/**
+ * POST /api/v1/custody/:id/accept-site-return
+ * Storekeeper accepts leftover from site → warehouse stock increases.
+ */
+router.post('/:id/accept-site-return', async (req, res, next) => {
+  try {
+    if (!SITE_RETURN_ACCEPT_ROLES.includes(req.user.role)) {
+      return error(res, 'Forbidden', 403);
+    }
+    if (!isObjectId(req.params.id)) return error(res, 'Invalid id', 400);
+    const row = await Custody.findOne({
+      _id: req.params.id,
+      tenantId: req.tenantId,
+      closedReason: 'site_returned',
+    });
+    if (!row) return notFound(res, 'Қайтариш топилмади');
+    if (row.confirmationStatus !== 'pending') {
+      return success(res, row, 'Аллақачон қабул қилинган');
+    }
+
+    try {
+      await restoreMaterialFromCustody({
+        custody: row,
+        user: req.user,
+        notes: row.notes,
+        qty: row.quantity,
+      });
+    } catch (e) {
+      if (e && e.httpError) return error(res, e.httpError, 400);
+      throw e;
+    }
+
+    row.confirmationStatus = 'confirmed';
+    row.confirmedAt = new Date();
+    row.confirmedBy = req.user._id;
+    await row.save();
+    return success(res, row, 'Ортиқча омборга қабул қилинди');
   } catch (err) { next(err); }
 });
 

@@ -1,6 +1,13 @@
 const User = require('../models/User');
 const { success, created, paginated, error, notFound } = require('../utils/response');
 
+function ustaBlockError(role, assignedBlocks) {
+  if (role !== 'usta') return null;
+  const ids = (assignedBlocks || []).filter(Boolean);
+  if (!ids.length) return 'Устага камида 1 та блок бириктириш шарт';
+  return null;
+}
+
 const getAll = async (req, res, next) => {
   try {
     const { page = 1, limit = 20, role, search, isActive, onlyUstas } = req.query;
@@ -39,6 +46,9 @@ const create = async (req, res, next) => {
     const existingUser = await User.findOne({ email: req.body.email.toLowerCase() });
     if (existingUser) return error(res, 'Email already in use', 409);
 
+    const blockMsg = ustaBlockError(req.body.role, req.body.assignedBlocks);
+    if (blockMsg) return error(res, blockMsg, 400);
+
     const user = new User({ ...req.body, tenantId: req.tenantId, passwordHash: req.body.password, createdBy: req.user._id });
     await user.save();
 
@@ -52,6 +62,18 @@ const update = async (req, res, next) => {
     if (updateData.password) {
       updateData.passwordHash = updateData.password;
       delete updateData.password;
+    }
+
+    if (updateData.assignedBlocks !== undefined || updateData.role === 'usta') {
+      const existing = await User.findOne({ _id: req.params.id, tenantId: req.tenantId })
+        .select('role assignedBlocks').lean();
+      if (!existing) return notFound(res);
+      const role = updateData.role || existing.role;
+      const assigned = updateData.assignedBlocks !== undefined
+        ? updateData.assignedBlocks
+        : existing.assignedBlocks;
+      const blockMsg = ustaBlockError(role, assigned);
+      if (blockMsg) return error(res, blockMsg, 400);
     }
 
     const user = await User.findOneAndUpdate(

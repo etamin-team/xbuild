@@ -13,6 +13,7 @@ const costing = require('../services/costing');
 const { syncMaterialAggregate } = require('../utils/materialStock');
 const { canViewProductPrices, stripPricesForUser } = require('../utils/priceVisibility');
 const { LABOR_FROM_NARYAD_ONLY } = require('../services/naryadLabor');
+const { resolveSmetaItemId } = require('../utils/smetaMaterialCard');
 const CATS_LIST = ['materials','labor','equipment','logistics','admin','other'];
 
 router.use(authenticate);
@@ -411,6 +412,9 @@ router.post('/batch', authorize('admin', 'super_admin', 'foreman'), async (req, 
     if (limitMsg) return error(res, limitMsg, 403);
 
     const created = [];
+    const stageDoc = await Stage.findOne({ _id: stageId, tenantId: req.tenantId }).select('smetaItems').lean();
+    if (!stageDoc) return notFound(res, 'Stage not found');
+
     for (const item of items) {
       const qty = Number(item.qty) || 1;
       let price = Number(item.unitPrice) || 0;
@@ -449,6 +453,18 @@ router.post('/batch', authorize('admin', 'super_admin', 'foreman'), async (req, 
 
       if (!(amount > 0)) continue;
 
+      let smetaItemId;
+      try {
+        smetaItemId = resolveSmetaItemId(stageDoc, {
+          smetaItemId: item.smetaItemId,
+          materialId: item.materialId,
+          category: item.category,
+        });
+      } catch (e) {
+        if (e.status) return error(res, e.message, e.status);
+        throw e;
+      }
+
       const exp = await StageExpense.create({
         tenantId:        req.tenantId,
         stageId,
@@ -469,6 +485,7 @@ router.post('/batch', authorize('admin', 'super_admin', 'foreman'), async (req, 
         manufacturer,
         supplierId:      supplierId || undefined,
         supplierName,
+        smetaItemId:     smetaItemId || undefined,
         createdBy:       req.user._id,
       });
       created.push(exp);
@@ -481,7 +498,7 @@ router.post('/batch', authorize('admin', 'super_admin', 'foreman'), async (req, 
 
 router.post('/', authorize('admin', 'super_admin', 'foreman'), async (req, res, next) => {
   try {
-    const { stageId, projectId, date, category, description, unit, qty, unitPrice, amount, notes, materialId, warehouseId } = req.body;
+    const { stageId, projectId, date, category, description, unit, qty, unitPrice, amount, notes, materialId, warehouseId, smetaItemId: bodySmetaItemId } = req.body;
     if (!stageId) return error(res, 'stageId is required', 400);
     if (category === 'labor') return error(res, LABOR_FROM_NARYAD_ONLY, 400);
 
@@ -526,6 +543,20 @@ router.post('/', authorize('admin', 'super_admin', 'foreman'), async (req, res, 
     });
     if (limitMsg) return error(res, limitMsg, 403);
 
+    const stageDoc = await Stage.findOne({ _id: stageId, tenantId: req.tenantId }).select('smetaItems').lean();
+    if (!stageDoc) return notFound(res, 'Stage not found');
+    let smetaItemId;
+    try {
+      smetaItemId = resolveSmetaItemId(stageDoc, {
+        smetaItemId: bodySmetaItemId,
+        materialId,
+        category,
+      });
+    } catch (e) {
+      if (e.status) return error(res, e.message, e.status);
+      throw e;
+    }
+
     const expense = await StageExpense.create({
       tenantId: req.tenantId, stageId, projectId: projectId || undefined,
       date: date ? new Date(date) : new Date(),
@@ -534,6 +565,7 @@ router.post('/', authorize('admin', 'super_admin', 'foreman'), async (req, res, 
       materialId: materialId || undefined, warehouseId: warehouseId || undefined,
       stockMovementId: stockMovementId || undefined, stockBefore, stockAfter,
       manufacturer, supplierId: supplierId || undefined, supplierName,
+      smetaItemId: smetaItemId || undefined,
       createdBy: req.user._id,
     });
     await syncStageBudgetFromExpenses(stageId, req.tenantId);
@@ -549,7 +581,7 @@ router.put('/:id', authorize('admin', 'super_admin', 'foreman'), async (req, res
       return error(res, 'Наряд меҳнатини шу ердан ўзгартириб бўлмайди', 409);
     }
 
-    const { description, notes, date, qty, unitPrice, amount, unit } = req.body;
+    const { description, notes, date, qty, unitPrice, amount, unit, smetaItemId } = req.body;
     const update = {};
     if (description !== undefined) update.description = description;
     if (notes       !== undefined) update.notes       = notes;
@@ -562,6 +594,22 @@ router.put('/:id', authorize('admin', 'super_admin', 'foreman'), async (req, res
       const existing = await StageExpense.findOne({ _id: req.params.id, tenantId: req.tenantId });
       if (existing) {
         update.amount = (update.qty ?? existing.qty) * (update.unitPrice ?? existing.unitPrice);
+      }
+    }
+
+    if (smetaItemId !== undefined) {
+      if (!smetaItemId) update.smetaItemId = null;
+      else {
+        const existing = await StageExpense.findOne({ _id: req.params.id, tenantId: req.tenantId }).select('stageId').lean();
+        const stageDoc = existing
+          ? await Stage.findOne({ _id: existing.stageId, tenantId: req.tenantId }).select('smetaItems').lean()
+          : null;
+        try {
+          update.smetaItemId = resolveSmetaItemId(stageDoc, { smetaItemId });
+        } catch (e) {
+          if (e.status) return error(res, e.message, e.status);
+          throw e;
+        }
       }
     }
 

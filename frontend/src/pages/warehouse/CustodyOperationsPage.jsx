@@ -459,7 +459,7 @@ function ExportCustodyModal({ isOpen, onClose }) {
         'Уста роли':           r.issuedTo?.role || '',
         'Чиқарди (омборчи)':   r.issuedBy ? `${r.issuedBy.firstName} ${r.issuedBy.lastName}` : '',
         'Ҳолат':               r.status === 'active' ? 'Фаол' : 'Ёпилган',
-        'Якунлаш сабаби':      r.closedReason === 'transferred' ? 'Блокка ўтказилди' : r.closedReason === 'returned' ? 'Қайтарилди' : '',
+        'Якунлаш сабаби':      r.closedReason === 'transferred' ? 'Блокка ўтказилди' : r.closedReason === 'returned' ? 'Қайтарилди' : r.closedReason === 'site_returned' ? 'Объектдан ортиқча' : '',
         'Блок':                r.transferredToBlock?.name || r.transferredToBlock?.blockName || '',
         'Блок QR':             r.transferredToBlock?.qrCode || '',
         'Қават':               r.transferredToFloorLabel || ((r.transferredToFloor !== null && r.transferredToFloor !== undefined) ? floorLabel(r.transferredToFloor) : ''),
