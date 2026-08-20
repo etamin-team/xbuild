@@ -14,6 +14,7 @@ import { PageSkeleton } from '../../components/common/Skeleton';
 import { StatusBadge } from '../../components/common/Badge';
 import { formatCurrency, formatPercent, formatDate } from '../../utils/format';
 import { CompactAmount } from '../../components/common/CompactAmount';
+import { costPerLivingSqm, LIVING_AREA_MISSING } from '../../utils/livingArea';
 import { DashboardConfigContext } from './context';
 import { PIE_COLORS } from './constants';
 import { fmtM } from './utils';
@@ -216,7 +217,10 @@ export default function DashboardPage({ apiConfig, actions, apartmentStatsFooter
           <table className="table">
             <thead>
               <tr>
-                {['Объект', 'Манзил', 'Ҳолат', 'Режа бюджет', 'Амалий бюджет', 'Тугаш санаси'].map(h => (
+                {(apiConfig.showSmeta
+                  ? ['Объект', 'Манзил', 'Ҳолат', 'Режа бюджет', 'Амалий бюджет', 'Таннарх 1 м²', 'Тугаш санаси']
+                  : ['Объект', 'Манзил', 'Ҳолат', 'Режа бюджет', 'Амалий бюджет', 'Тугаш санаси']
+                ).map(h => (
                   <th key={h}>{h}</th>
                 ))}
               </tr>
@@ -224,6 +228,7 @@ export default function DashboardPage({ apiConfig, actions, apartmentStatsFooter
             <tbody>
               {(projects || []).map(p => {
                 const used = p.budget?.planned > 0 ? (p.budget.actual / p.budget.planned) * 100 : 0;
+                const perM2 = costPerLivingSqm(p.budget?.planned, p.livingArea);
                 return (
                   <tr key={p._id}>
                     <td className="font-medium text-slate-900">{p.name}</td>
@@ -238,12 +243,19 @@ export default function DashboardPage({ apiConfig, actions, apartmentStatsFooter
                         </div>
                       </div>
                     </td>
+                    {apiConfig.showSmeta && (
+                      <td>
+                        {perM2.missing
+                          ? <span className="text-xs font-semibold text-amber-600">{LIVING_AREA_MISSING}</span>
+                          : <CompactAmount amount={perM2.value} />}
+                      </td>
+                    )}
                     <td className="text-slate-400 text-xs">{formatDate(p.endDate)}</td>
                   </tr>
                 );
               })}
               {(!projects?.length) && (
-                <tr><td colSpan={6} className="py-10 text-center text-slate-400 text-sm">Актив объектлар йўқ</td></tr>
+                <tr><td colSpan={apiConfig.showSmeta ? 7 : 6} className="py-10 text-center text-slate-400 text-sm">Актив объектлар йўқ</td></tr>
               )}
             </tbody>
           </table>

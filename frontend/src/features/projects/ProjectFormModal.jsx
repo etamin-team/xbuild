@@ -322,8 +322,14 @@ export function ProjectFormModal({ apiConfig, isOpen, onClose, project = null, o
                 <input {...register('apartments', { valueAsNumber: true })} type="number" min="1" placeholder="128" className="input" />
               </div>
               <div>
-                <label className="label">Умумий майдон (м²)</label>
-                <input {...register('totalArea', { valueAsNumber: true })} type="number" min="0" placeholder="12800" className="input" />
+                <label className="label">Брутто майдон (м²)</label>
+                <input {...register('totalArea', { valueAsNumber: true })} type="number" min="0" placeholder="5000" className="input" />
+                <p className="text-[11px] text-slate-400 mt-1">Жами қурилиш майдони: квартира + коридор, лифт, зинапоя</p>
+              </div>
+              <div>
+                <label className="label">Яшаш майдон (сотиладиган, м²)</label>
+                <input {...register('livingArea', { valueAsNumber: true })} type="number" min="0" placeholder="3000" className="input" />
+                <p className="text-[11px] text-slate-400 mt-1">Умумий таннарх / 1 м² фақат шу майдонга бўлинади</p>
               </div>
               <div>
                 <label className="label">Режа бюджет (сўм)</label>

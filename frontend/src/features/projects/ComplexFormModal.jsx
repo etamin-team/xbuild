@@ -8,15 +8,23 @@ import { Building2, ImagePlus, X } from 'lucide-react';
 import api from '../../api';
 import { Modal } from '../../components/common/Modal';
 import { Button } from '../../components/common/Button';
+import { optNum } from './projectFormSchema';
 
 const schema = z.object({
   name:    z.string().min(3, 'Камида 3 та белги киритинг'),
   address: z.string().min(3, 'Манзилни киритинг'),
+  totalArea: optNum(0),
+  livingArea: optNum(0),
 });
 
 function toDefaults(cx) {
-  if (!cx) return { name: '', address: '' };
-  return { name: cx.name || '', address: cx.address || '' };
+  if (!cx) return { name: '', address: '', totalArea: '', livingArea: '' };
+  return {
+    name: cx.name || '',
+    address: cx.address || '',
+    totalArea: cx.totalArea || '',
+    livingArea: cx.livingArea || '',
+  };
 }
 
 export function ComplexFormModal({ apiConfig, isOpen, onClose, complex = null, onSuccess }) {
@@ -87,7 +95,7 @@ export function ComplexFormModal({ apiConfig, isOpen, onClose, complex = null, o
       isOpen={isOpen}
       onClose={onClose}
       title={isEdit ? 'Мажмуани таҳрирлаш' : 'Янги мажмуа яратиш'}
-      size="sm"
+      size="md"
       footer={(
         <>
           <Button variant="secondary" onClick={onClose}>Бекор</Button>
@@ -169,6 +177,19 @@ export function ComplexFormModal({ apiConfig, isOpen, onClose, complex = null, o
             className={`input ${errors.address ? 'border-red-400' : ''}`}
           />
           {errors.address && <p className="form-error">{errors.address.message}</p>}
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div>
+            <label className="label">Брутто майдон (м²)</label>
+            <input {...register('totalArea', { valueAsNumber: true })} type="number" min="0" placeholder="5000" className="input" />
+            <p className="text-[11px] text-slate-400 mt-1">Жами қурилиш майдони</p>
+          </div>
+          <div>
+            <label className="label">Яшаш майдон (сотиладиган, м²)</label>
+            <input {...register('livingArea', { valueAsNumber: true })} type="number" min="0" placeholder="3000" className="input" />
+            <p className="text-[11px] text-slate-400 mt-1">Таннарх / 1 м² фақат шу майдонга бўлинади</p>
+          </div>
         </div>
 
       </div>

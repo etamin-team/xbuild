@@ -12,6 +12,7 @@ import {
 import * as XLSX from 'xlsx';
 import api from '../../api';
 import { formatCurrency, formatDate } from '../../utils/format';
+import { costPerLivingSqm, LIVING_AREA_MISSING } from '../../utils/livingArea';
 import { useAuthStore } from '../../store/authStore';
 import { useNotify } from '../../hooks/useNotify';
 import { useConfirm } from '../../hooks/useConfirm';
@@ -1097,7 +1098,7 @@ function SmetaPlanForm({ stage, onSaved }) {
   );
 }
 
-function AnalysisView({ stage }) {
+function AnalysisView({ stage, project }) {
   const { data: report, isLoading } = useQuery({
     queryKey: ['smeta-report', stage?._id],
     queryFn:  () => api.get(`/stages/${stage._id}/smeta-report`),
@@ -1116,6 +1117,8 @@ function AnalysisView({ stage }) {
   const { totalPlanned, totalActual, totalVariance, comparison, expenses } = report;
   const pct = totalPlanned > 0 ? Math.round((totalActual / totalPlanned) * 100) : 0;
   const isOver = totalVariance > 0;
+  const buildingCost = project?.budget?.planned || 0;
+  const perLiving = costPerLivingSqm(buildingCost, project?.livingArea);
 
   const spenderMap = {};
   (expenses || []).forEach(e => {
@@ -1132,16 +1135,50 @@ function AnalysisView({ stage }) {
   const underItems = (comparison || []).filter(c => c.variance < 0 && c.planned > 0);
   const unplannedItems = (comparison || []).filter(c => c.planned === 0 && c.actual > 0);
 
+  const overallPriceCard = (
+      <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm">
+        <h3 className="text-sm font-semibold text-slate-800 mb-3">Умумий нарх / 1 яшаш м²</h3>
+        <p className="text-[11px] text-slate-400 mb-4">
+          Бино таннархи яшаш (сотиладиган) майдонга бўлинади. Брутто майдон ишлатилмайди. Смета қатори миқдори ўзгармайди.
+        </p>
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+          <div className="p-3 rounded-xl bg-slate-50">
+            <p className="text-[11px] text-slate-400 mb-1">Брутто майдон</p>
+            <p className="text-sm font-bold text-slate-800">{project?.totalArea > 0 ? `${project.totalArea} м²` : '—'}</p>
+          </div>
+          <div className="p-3 rounded-xl bg-slate-50">
+            <p className="text-[11px] text-slate-400 mb-1">Яшаш майдон</p>
+            <p className="text-sm font-bold text-slate-800">{project?.livingArea > 0 ? `${project.livingArea} м²` : '—'}</p>
+          </div>
+          <div className="p-3 rounded-xl bg-slate-50">
+            <p className="text-[11px] text-slate-400 mb-1">Умумий таннарх (режа)</p>
+            <p className="text-sm font-bold text-slate-800">{formatCurrency(buildingCost)}</p>
+          </div>
+          <div className="p-3 rounded-xl bg-indigo-50 border border-indigo-100">
+            <p className="text-[11px] text-indigo-500 mb-1">Нарх 1 м² (яшаш)</p>
+            {perLiving.missing
+              ? <p className="text-sm font-bold text-amber-600">{LIVING_AREA_MISSING}</p>
+              : <p className="text-sm font-bold text-indigo-800">{formatCurrency(perLiving.value)}</p>}
+          </div>
+        </div>
+      </div>
+  );
+
   if (totalPlanned === 0 && totalActual === 0) return (
-    <div className="flex flex-col items-center justify-center py-16 bg-white rounded-2xl border border-dashed border-slate-200">
-      <BarChart3 size={36} className="text-slate-300 mb-3" />
-      <p className="text-sm font-semibold text-slate-600 mb-1">Маълумот йўқ</p>
-      <p className="text-xs text-slate-400">Аввал Режа ва Харажатларни киритинг</p>
+    <div className="space-y-5">
+      {overallPriceCard}
+      <div className="flex flex-col items-center justify-center py-16 bg-white rounded-2xl border border-dashed border-slate-200">
+        <BarChart3 size={36} className="text-slate-300 mb-3" />
+        <p className="text-sm font-semibold text-slate-600 mb-1">Маълумот йўқ</p>
+        <p className="text-xs text-slate-400">Аввал Режа ва Харажатларни киритинг</p>
+      </div>
     </div>
   );
 
   return (
     <div className="space-y-5">
+      {overallPriceCard}
+
       <div className="grid grid-cols-3 gap-4">
         <div className="bg-indigo-600 rounded-2xl p-5 text-white">
           <p className="text-xs text-indigo-300 mb-1">Режа (Тасдиқланган)</p>
@@ -1759,7 +1796,15 @@ export default function Smeta() {
             )}
 
             {tab === 'analysis' && (
-              <AnalysisView stage={selectedStage} />
+              <AnalysisView
+                stage={selectedStage}
+                project={(projects || []).find((p) => {
+                  const pid = typeof selectedStage?.projectId === 'string'
+                    ? selectedStage.projectId
+                    : selectedStage?.projectId?._id;
+                  return String(p._id) === String(pid);
+                })}
+              />
             )}
           </div>
         )}

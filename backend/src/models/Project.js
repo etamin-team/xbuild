@@ -23,7 +23,10 @@ const projectSchema = new mongoose.Schema({
   parkingFloors:  { type: Number, default: 0 }, // # of Паркинг levels
   entrances: { type: Number, default: 0 },
   apartments: { type: Number, default: 0 },
+  // totalArea = brutto (including corridors, stairs, lifts). livingArea = sellable
+  // apartment area. Overall construction price / 1 m² uses livingArea only.
   totalArea: { type: Number, default: 0 },
+  livingArea: { type: Number, default: 0 },
   status: {
     type: String,
     enum: ['planned', 'in_progress', 'on_hold', 'completed', 'cancelled'],

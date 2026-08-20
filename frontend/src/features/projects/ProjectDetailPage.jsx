@@ -22,6 +22,7 @@ import { ProjectCard } from './ProjectsPage';
 import { FloorOccupancy } from './FloorOccupancy';
 import { EmptyState } from '../../components/common/EmptyState';
 import { formatCurrency, formatDate, formatArea, stageTypeLabels } from '../../utils/format';
+import { costPerLivingSqm, LIVING_AREA_MISSING } from '../../utils/livingArea';
 import { useConfirm } from '../../hooks/useConfirm';
 import { StaticMap } from './components/StaticMap';
 import { stageStatusIcon, aptStatusColor, aptStatusLabel } from './projectDetailConstants';
@@ -84,6 +85,7 @@ export default function ProjectDetailPage({ apiConfig }) {
     const totalApts  = childBlocks.reduce((s, b) => s + (b.apartments || 0), 0);
     const totalArea  = childBlocks.reduce((s, b) => s + (b.totalArea  || 0), 0);
     const totalBudget= childBlocks.reduce((s, b) => s + (b.budget?.planned || 0), 0);
+    const complexPerM2 = costPerLivingSqm(totalBudget, p.livingArea);
 
     const BLOCK_STATUS_FILTERS = [
       { v: '',            l: 'Барчаси',     icon: Layers,       active: 'bg-indigo-600 text-white border-indigo-600 shadow-md',  inactive: 'bg-white border-slate-200 text-slate-500 hover:border-indigo-300 hover:text-indigo-600' },
@@ -150,8 +152,16 @@ export default function ProjectDetailPage({ apiConfig }) {
             <div className="flex items-center gap-3 mt-2 flex-wrap text-xs text-white/80">
               <span className="bg-white/15 px-2 py-0.5 rounded-md font-semibold">{childBlocks.length} блок</span>
               {totalApts  > 0 && <span>{totalApts} хона</span>}
-              {totalArea  > 0 && <span>{formatArea(totalArea)}</span>}
+              {totalArea  > 0 && <span>Брутто {formatArea(totalArea)}</span>}
+              {p.livingArea > 0 && <span>Яшаш {formatArea(p.livingArea)}</span>}
               {totalBudget> 0 && <span className="text-emerald-300 font-semibold">{formatCurrency(totalBudget)}</span>}
+              {complexPerM2.missing
+                ? <span className="bg-amber-500/80 text-white px-2 py-0.5 rounded-md font-semibold">{LIVING_AREA_MISSING}</span>
+                : totalBudget > 0 && (
+                  <span className="bg-white/15 px-2 py-0.5 rounded-md font-semibold">
+                    1 м² {formatCurrency(complexPerM2.value)}
+                  </span>
+                )}
             </div>
           </div>
         </div>
@@ -242,6 +252,8 @@ export default function ProjectDetailPage({ apiConfig }) {
   const budgetUsed = p.budget?.planned > 0 ? (p.budget.actual / p.budget.planned) * 100 : 0;
   const overBudget = budgetUsed > 100;
   const totalApartments = apartmentStats.reduce((s, a) => s + a.count, 0);
+  const plannedPerM2 = costPerLivingSqm(p.budget?.planned, p.livingArea);
+  const actualPerM2 = costPerLivingSqm(p.budget?.actual, p.livingArea);
 
   const handleDelete = async () => {
     const ok = await confirm({ title: 'Объектни ўчириш', message: `"${p.name}" объекти ва барча боғлиқ маълумотлар бутунлай ўчирилади. Бу амални қайтариб бўлмайди.`, confirmText: 'Ҳа, ўчириш', variant: 'danger' });
@@ -277,17 +289,25 @@ export default function ProjectDetailPage({ apiConfig }) {
     >
       <div className="space-y-5">
 
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+        <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
           {[
             { icon: <Layers size={16} className="text-blue-500" />, label: 'Қаватлар', value: p.floors || '—', bg: 'bg-blue-50' },
             { icon: <Building2 size={16} className="text-violet-500" />, label: 'Подъездлар', value: p.entrances || '—', bg: 'bg-violet-50' },
             { icon: <Home size={16} className="text-emerald-500" />, label: 'Квартиралар', value: p.apartments || '—', bg: 'bg-emerald-50' },
-            { icon: <BarChart3 size={16} className="text-orange-500" />, label: 'Умумий майдон', value: formatArea(p.totalArea), bg: 'bg-orange-50' },
+            { icon: <BarChart3 size={16} className="text-orange-500" />, label: 'Брутто майдон', value: formatArea(p.totalArea), bg: 'bg-orange-50' },
+            { icon: <Home size={16} className="text-teal-500" />, label: 'Яшаш майдон', value: formatArea(p.livingArea), bg: 'bg-teal-50' },
+            {
+              icon: <DollarSign size={16} className="text-indigo-500" />,
+              label: 'Таннарх 1 м² (яшаш)',
+              value: plannedPerM2.missing ? LIVING_AREA_MISSING : formatCurrency(plannedPerM2.value),
+              bg: 'bg-indigo-50',
+              warn: plannedPerM2.missing,
+            },
           ].map((s) => (
             <div key={s.label} className="bg-white rounded-xl border border-slate-200 p-4 flex items-center gap-3">
               <div className={`flex items-center justify-center w-9 h-9 rounded-xl ${s.bg} shrink-0`}>{s.icon}</div>
               <div>
-                <p className="text-lg font-bold text-slate-900 leading-tight">{s.value}</p>
+                <p className={`text-lg font-bold leading-tight ${s.warn ? 'text-amber-600 text-sm' : 'text-slate-900'}`}>{s.value}</p>
                 <p className="text-xs text-slate-400">{s.label}</p>
               </div>
             </div>
@@ -355,6 +375,18 @@ export default function ProjectDetailPage({ apiConfig }) {
                   <p className={`text-sm font-bold ${overBudget ? 'text-red-600' : 'text-slate-900'}`}>
                     {formatCurrency(p.budget?.actual)}
                   </p>
+                </div>
+                <div className="p-3 rounded-xl bg-slate-50">
+                  <p className="text-xs text-slate-400 mb-1">Режа / 1 яшаш м²</p>
+                  {plannedPerM2.missing
+                    ? <p className="text-sm font-bold text-amber-600">{LIVING_AREA_MISSING}</p>
+                    : <p className="text-sm font-bold text-slate-900">{formatCurrency(plannedPerM2.value)}</p>}
+                </div>
+                <div className="p-3 rounded-xl bg-slate-50">
+                  <p className="text-xs text-slate-400 mb-1">Факт / 1 яшаш м²</p>
+                  {actualPerM2.missing
+                    ? <p className="text-sm font-bold text-amber-600">{LIVING_AREA_MISSING}</p>
+                    : <p className={`text-sm font-bold ${overBudget ? 'text-red-600' : 'text-slate-900'}`}>{formatCurrency(actualPerM2.value)}</p>}
                 </div>
               </div>
               <div>
