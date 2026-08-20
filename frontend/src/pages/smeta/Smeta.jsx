@@ -7,7 +7,7 @@ import {
   CalendarCheck2, TrendingUp, TrendingDown, Minus, Building2,
   CircleCheck, X, Search, AlertTriangle, Pencil, ArrowLeft,
   BarChart3, Clock, CheckCircle2, ShieldCheck, FileSpreadsheet,
-  ClipboardEdit, LayoutList, Wand2, RefreshCw, Link2, Hash,
+  ClipboardEdit, LayoutList, Wand2, RefreshCw, Hash,
 } from 'lucide-react';
 import * as XLSX from 'xlsx';
 import api from '../../api';
@@ -20,6 +20,9 @@ import { useConfirm } from '../../hooks/useConfirm';
 import { SumInput } from '../../components/common/SumInput';
 import { canViewProductPrices } from '../../utils/priceVisibility';
 import { SmetaMaterialPicker, useSmetaMaterialCatalog } from './SmetaMaterialPicker';
+import { StageFloorAssign } from './StageFloorAssign';
+import { GENERAL_FLOOR_LABEL } from '../../constants/stageFloorBinding';
+import { floorLabelFor } from '../../components/common/qrLabel';
 import {
   materialFromSmetaItem,
   materialIdFromSmetaItem,
@@ -57,6 +60,37 @@ const STAGE_TYPE_META = {
   handover:         { label: 'Топшириш',            icon: '📋' },
   custom:           { label: 'Бошқа',               icon: '📌' },
 };
+const STAGE_TYPE_ORDER = Object.keys(STAGE_TYPE_META);
+
+function stageUnitLabel(stage) {
+  if (stage?.floorNumber == null || stage.floorNumber === '') return GENERAL_FLOOR_LABEL;
+  return floorLabelFor(stage.projectId, stage.floorNumber);
+}
+
+function groupStagesByType(stages) {
+  const map = new Map();
+  (stages || []).forEach((s) => {
+    const t = s.type || 'custom';
+    if (!map.has(t)) map.set(t, []);
+    map.get(t).push(s);
+  });
+  return [...map.keys()]
+    .sort((a, b) => {
+      const ia = STAGE_TYPE_ORDER.indexOf(a);
+      const ib = STAGE_TYPE_ORDER.indexOf(b);
+      return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib);
+    })
+    .map((type) => ({
+      type,
+      meta: STAGE_TYPE_META[type] || STAGE_TYPE_META.custom,
+      stages: map.get(type).slice().sort((a, b) => {
+        const fa = a.floorNumber == null || a.floorNumber === '' ? -10000 : Number(a.floorNumber);
+        const fb = b.floorNumber == null || b.floorNumber === '' ? -10000 : Number(b.floorNumber);
+        if (fa !== fb) return fa - fb;
+        return String(a.name || '').localeCompare(String(b.name || ''));
+      }),
+    }));
+}
 
 function makeRow(cat = 'materials') {
   return { _key: Date.now() + Math.random(), category: cat, description: '', materialId: '', warehouseId: '', qty: '', unit: '', unitPrice: '', amount: '', notes: '', manufacturer: '', smetaItemId: '' };
@@ -1503,13 +1537,16 @@ function AnalysisView({ stage, project }) {
 
 export default function Smeta() {
   const navigate = useNavigate();
+  const notify = useNotify();
   const user = useAuthStore(s => s.user);
   const canEdit = ['admin', 'super_admin', 'foreman'].includes(user?.role);
+  const canAssignFloor = ['admin', 'super_admin'].includes(user?.role);
   const qc = useQueryClient();
 
   const [selectedStageId, setSelectedStageId] = useState(null);
   const [selectedStage, setSelectedStage] = useState(null);
   const [expandedProjects, setExpandedProjects] = useState(new Set());
+  const [expandedTypes, setExpandedTypes] = useState(new Set());
   const [search, setSearch] = useState('');
   const [tab, setTab] = useState('plan');
   const [selectedCategory, setSelectedCategory] = useState('__all__');
@@ -1584,12 +1621,17 @@ export default function Smeta() {
 
   useEffect(() => {
     if (stageGroups.length && !expandedProjects.size) {
-      setExpandedProjects(new Set([stageGroups[0].projectId]));
+      const first = stageGroups[0];
+      setExpandedProjects(new Set([first.projectId]));
+      setExpandedTypes(new Set(groupStagesByType(first.stages).map((t) => `${first.projectId}:${t.type}`)));
     }
   }, [stageGroups]);
 
   const toggleProject = (pid) =>
     setExpandedProjects(prev => { const n = new Set(prev); n.has(pid) ? n.delete(pid) : n.add(pid); return n; });
+
+  const toggleType = (key) =>
+    setExpandedTypes((prev) => { const n = new Set(prev); n.has(key) ? n.delete(key) : n.add(key); return n; });
 
   const selectStage = (stage) => {
     setSelectedStageId(stage._id);
@@ -1597,6 +1639,7 @@ export default function Smeta() {
     setTab('plan');
     const pid = typeof stage.projectId === 'string' ? stage.projectId : stage.projectId?._id;
     setExpandedProjects(prev => new Set([...prev, pid]));
+    setExpandedTypes((prev) => new Set([...prev, `${pid}:${stage.type || 'custom'}`]));
   };
 
   const onSaved = () => {
@@ -1616,7 +1659,9 @@ export default function Smeta() {
       const updated = res.data || res;
       setSelectedStage(prev => ({ ...prev, floorNumber: updated.floorNumber ?? val }));
       qc.invalidateQueries({ queryKey: ['stages-smeta-all'] });
-    } catch {  }
+    } catch (e) {
+      notify.error(e?.message || 'Қават сақланмади');
+    }
     finally { setAssigningFloor(false); }
   };
 
@@ -1637,7 +1682,7 @@ export default function Smeta() {
               <Receipt size={14} className="text-blue-500" />Смета
             </h2>
           </div>
-          <p className="text-[11px] text-slate-400 ml-7">Этапни танлаб харажатларни бошқаринг</p>
+          <p className="text-[11px] text-slate-400 ml-7">Блок → босқич → қават бирлиги</p>
         </div>
 
         {(projects?.length > 0) && (
@@ -1695,44 +1740,65 @@ export default function Smeta() {
 
               {expandedProjects.has(group.projectId) && (
                 <div className="ml-7 border-l border-slate-100 mb-1">
-                  {group.stages.map(stage => {
-                    const isSelected = selectedStageId === stage._id;
-                    const sm = STATUS_META[stage.status] || STATUS_META.pending;
+                  {groupStagesByType(group.stages).map((tg) => {
+                    const typeKey = `${group.projectId}:${tg.type}`;
+                    const typeOpen = expandedTypes.has(typeKey);
                     return (
-                      <button key={stage._id} onClick={() => selectStage(stage)}
-                        className={`w-full text-left px-3 py-2.5 transition-colors border-l-2 ${isSelected ? 'border-blue-500 bg-blue-50' : 'border-transparent hover:bg-slate-50'
-                          }`}>
-                        <div className="flex items-center gap-1.5">
-                          <Layers size={11} className={isSelected ? 'text-blue-500 shrink-0' : 'text-slate-400 shrink-0'} />
-                          <span className={`text-xs font-medium truncate ${isSelected ? 'text-blue-700' : 'text-slate-600'}`}>{stage.name}</span>
-                        </div>
-                        <div className="flex items-center gap-1.5 mt-0.5 ml-4 flex-wrap">
-                          <span className={`text-[9px] font-semibold px-1.5 py-0.5 rounded ${sm.bg} ${sm.color}`}>{sm.label}</span>
-                          {stage.smetaStatus === 'approved' && (
-                            <span className="text-[9px] font-bold text-emerald-700 bg-emerald-100 px-1.5 py-0.5 rounded flex items-center gap-0.5">
-                              <ShieldCheck size={8} />Смета✓
-                            </span>
-                          )}
-                          {stage.smetaProgress?.overallPct != null && (
-                            <span className="text-[9px] font-bold text-slate-700 bg-slate-100 px-1.5 py-0.5 rounded">
-                              {formatPct(stage.smetaProgress.overallPct)}
-                            </span>
-                          )}
-                          {(stage.smetaItems?.length > 0 && stage.smetaStatus !== 'approved') && (
-                            <span className="text-[9px] font-semibold text-amber-600 bg-amber-100 px-1.5 py-0.5 rounded">Лойиҳа</span>
-                          )}
-                          {stage.floorNumber != null ? (
-                            <span className="text-[9px] font-bold text-indigo-700 bg-indigo-100 px-1.5 py-0.5 rounded flex items-center gap-0.5">
-                              <Link2 size={7} />{stage.floorNumber}-қ
-                            </span>
-                          ) : (stage.projectId?.floors > 0) && (
-                            <span className="text-[9px] text-slate-400 px-1 py-0.5 rounded">қавт—</span>
-                          )}
-                          {(stage.budget?.actual || 0) > 0 && (
-                            <span className="text-[10px] text-slate-400">{formatCurrency(stage.budget.actual)}</span>
-                          )}
-                        </div>
-                      </button>
+                      <div key={typeKey}>
+                        <button
+                          type="button"
+                          onClick={() => toggleType(typeKey)}
+                          className="w-full flex items-center gap-1.5 px-3 py-1.5 text-left hover:bg-slate-50 transition-colors"
+                        >
+                          {typeOpen
+                            ? <ChevronDown size={11} className="text-slate-400 shrink-0" />
+                            : <ChevronRight size={11} className="text-slate-400 shrink-0" />}
+                          <span className="text-[11px] font-semibold text-slate-600 truncate flex-1">
+                            {tg.meta.icon} {tg.meta.label}
+                          </span>
+                          <span className="text-[10px] text-slate-400 bg-slate-100 px-1.5 py-0.5 rounded-full shrink-0">
+                            {tg.stages.length}
+                          </span>
+                        </button>
+                        {typeOpen && tg.stages.map((stage) => {
+                          const isSelected = selectedStageId === stage._id;
+                          const sm = STATUS_META[stage.status] || STATUS_META.pending;
+                          return (
+                            <button key={stage._id} onClick={() => selectStage(stage)}
+                              className={`w-full text-left pl-6 pr-3 py-2 transition-colors border-l-2 ${isSelected ? 'border-blue-500 bg-blue-50' : 'border-transparent hover:bg-slate-50'
+                                }`}>
+                              <div className="flex items-center gap-1.5">
+                                <Layers size={11} className={isSelected ? 'text-blue-500 shrink-0' : 'text-slate-400 shrink-0'} />
+                                <span className={`text-xs font-medium truncate ${isSelected ? 'text-blue-700' : 'text-slate-600'}`}>
+                                  {stageUnitLabel(stage)}
+                                </span>
+                              </div>
+                              {stage.name && stage.name !== tg.meta.label && (
+                                <p className={`text-[10px] truncate ml-4 ${isSelected ? 'text-blue-500' : 'text-slate-400'}`}>{stage.name}</p>
+                              )}
+                              <div className="flex items-center gap-1.5 mt-0.5 ml-4 flex-wrap">
+                                <span className={`text-[9px] font-semibold px-1.5 py-0.5 rounded ${sm.bg} ${sm.color}`}>{sm.label}</span>
+                                {stage.smetaStatus === 'approved' && (
+                                  <span className="text-[9px] font-bold text-emerald-700 bg-emerald-100 px-1.5 py-0.5 rounded flex items-center gap-0.5">
+                                    <ShieldCheck size={8} />Смета✓
+                                  </span>
+                                )}
+                                {stage.smetaProgress?.overallPct != null && (
+                                  <span className="text-[9px] font-bold text-slate-700 bg-slate-100 px-1.5 py-0.5 rounded">
+                                    {formatPct(stage.smetaProgress.overallPct)}
+                                  </span>
+                                )}
+                                {(stage.smetaItems?.length > 0 && stage.smetaStatus !== 'approved') && (
+                                  <span className="text-[9px] font-semibold text-amber-600 bg-amber-100 px-1.5 py-0.5 rounded">Лойиҳа</span>
+                                )}
+                                {(stage.budget?.actual || 0) > 0 && (
+                                  <span className="text-[10px] text-slate-400">{formatCurrency(stage.budget.actual)}</span>
+                                )}
+                              </div>
+                            </button>
+                          );
+                        })}
+                      </div>
                     );
                   })}
                 </div>
@@ -1761,8 +1827,8 @@ export default function Smeta() {
           <div className="flex flex-col items-center justify-center h-full gap-4">
             <Receipt size={52} className="text-slate-300" />
             <div className="text-center">
-              <p className="text-base font-bold text-slate-600 mb-1">Этап танланг</p>
-              <p className="text-sm text-slate-400">Чап панелдан лойиҳа этапини танланг ва харажатларни бошқаринг</p>
+              <p className="text-sm font-bold text-slate-600 mb-1">Босқич × қават танланг</p>
+              <p className="text-sm text-slate-400">Чапда блок → босқич тури → қават бирлиги</p>
             </div>
           </div>
         ) : (
@@ -1805,33 +1871,13 @@ export default function Smeta() {
                     <StageProgressHeader progress={selectedStage?.smetaProgress} size="lg" />
                   </div>
 
-                  {(selectedStage?.projectId?.floors > 0) && (
-                    <div className="flex items-center gap-2 mt-3 pt-3 border-t border-slate-100">
-                      <Link2 size={13} className="text-indigo-400 shrink-0" />
-                      <span className="text-xs text-slate-500 font-medium">Қаватга боғлаш:</span>
-                      <select
-                        value={selectedStage?.floorNumber ?? ''}
-                        onChange={e => handleFloorAssign(e.target.value)}
-                        disabled={assigningFloor}
-                        className="text-xs border border-slate-200 rounded-xl px-2.5 py-1.5 focus:outline-none focus:ring-2 focus:ring-indigo-300 bg-white font-semibold text-slate-700 disabled:opacity-60"
-                      >
-                        <option value="">— Умумий (барча қаватларга) —</option>
-                        {Array.from({ length: selectedStage.projectId.floors }, (_, i) => i + 1).map(n => (
-                          <option key={n} value={n}>{n}-қават</option>
-                        ))}
-                      </select>
-                      {assigningFloor && <Loader2 size={13} className="text-indigo-400 animate-spin" />}
-                      {selectedStage?.floorNumber != null ? (
-                        <span className="text-[11px] font-bold text-indigo-700 bg-indigo-100 px-2 py-0.5 rounded-lg flex items-center gap-1">
-                          <Link2 size={9} /> {selectedStage.floorNumber}-қаватга боғланган
-                        </span>
-                      ) : (
-                        <span className="text-[11px] text-slate-400 bg-slate-100 px-2 py-0.5 rounded-lg">
-                          Умумий харажат (пропорционал тақсимланади)
-                        </span>
-                      )}
-                    </div>
-                  )}
+                  <StageFloorAssign
+                    stage={selectedStage}
+                    project={typeof selectedStage?.projectId === 'object' ? selectedStage.projectId : null}
+                    canAssign={canAssignFloor}
+                    assigning={assigningFloor}
+                    onAssign={handleFloorAssign}
+                  />
                 </div>
 
                 <div className="flex gap-5 flex-wrap">

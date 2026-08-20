@@ -57,7 +57,7 @@ const EXPENSE_FORM_CATS = EXPENSE_CATS.filter((c) => c.value !== 'labor');
 const CAT = Object.fromEntries(EXPENSE_CATS.map(c => [c.value, c]));
 
 function stageFloorLabel(stage) {
-  if (stage?.floorNumber == null || stage.floorNumber === '') return 'умумий';
+  if (stage?.floorNumber == null || stage.floorNumber === '') return 'Умумий / қаватга боғланмаган';
   return floorLabelFor(stage.projectId, stage.floorNumber);
 }
 

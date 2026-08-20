@@ -347,7 +347,7 @@ router.get('/project/:projectId/summary', async (req, res, next) => {
       }
     });
 
-    const commonPerFloor = floorCount > 0 ? Math.round(commonActual / floorCount) : 0;
+    const commonPerFloor = 0;
     const stagePlanned   = stageAgg[0]?.totalPlanned || 0;
     const stageActual    = stageAgg[0]?.totalActual  || 0;
 

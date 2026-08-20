@@ -10,6 +10,7 @@ import { StageProgressHeader, LaborPctButtons, formatPct } from '../../component
 import { useAuthStore } from '../../store/authStore';
 import { useNotify } from '../../hooks/useNotify';
 import { floorLabelFor } from '../../components/common/qrLabel';
+import { GENERAL_FLOOR_LABEL } from '../../constants/stageFloorBinding';
 
 function projectIdOf(stage) {
   const p = stage?.projectId;
@@ -87,7 +88,7 @@ export default function UstaSmeta() {
                 {g.stages.map((st) => {
                   const open = openId === st._id;
                   const floor = st.floorNumber == null || st.floorNumber === ''
-                    ? 'умумий'
+                    ? GENERAL_FLOOR_LABEL
                     : floorLabelFor(st.projectId, st.floorNumber);
                   return (
                     <div key={st._id} className="px-4 py-3">
