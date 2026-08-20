@@ -10,6 +10,8 @@ const smetaItemSchema = new mongoose.Schema({
   notes:     { type: String },
   // Warehouse catalog card — required for category=materials on save/approve.
   materialId: { type: mongoose.Schema.Types.ObjectId, ref: 'Material', default: null },
+  // Smeta labor progress only: 0 / 50 / 100. Not used for materials.
+  laborPct:  { type: Number, enum: [0, 50, 100], default: 0 },
 }, { _id: true });
 
 const stageSchema = new mongoose.Schema({

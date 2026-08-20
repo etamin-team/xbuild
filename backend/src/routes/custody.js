@@ -15,6 +15,7 @@ const { success, created, error, notFound } = require('../utils/response');
 const { CATEGORIES, isToolCategory } = require('../constants/equipment');
 const { floorLabel, floorLabelFor, computeUndergroundCount } = require('../utils/floors');
 const { checkFloorSpendLimit, custodyRowCost } = require('../utils/floorLimit');
+const { checkSmetaQtyCap } = require('../utils/stageProgress');
 const { stripPricesForUser } = require('../utils/priceVisibility');
 const costing = require('../services/costing');
 const { syncMaterialAggregate } = require('../utils/materialStock');
@@ -1051,6 +1052,40 @@ router.post('/transfer-to-block', async (req, res, next) => {
         });
         if (limitMsg) return error(res, limitMsg, 403);
       }
+    }
+
+    const qtyAdds = new Map();
+    for (const c of active) {
+      if (c.confirmationStatus === 'pending') continue;
+      const intendedBlockId = c.transferredToBlock ? String(c.transferredToBlock) : null;
+      const intendedFloor = (c.transferredToFloor !== null && c.transferredToFloor !== undefined)
+        ? Number(c.transferredToFloor)
+        : null;
+      if (intendedBlockId && intendedBlockId !== String(block._id)) continue;
+      if (floorNum !== null && intendedFloor !== null && intendedFloor !== floorNum) continue;
+      const finalFloor = floorNum !== null ? floorNum : intendedFloor;
+      const mid = String(c.itemId);
+      const key = `${mid}|${finalFloor === null || finalFloor === undefined ? 'g' : finalFloor}`;
+      const prev = qtyAdds.get(key) || {
+        materialId: c.itemId,
+        floorNumber: finalFloor,
+        addQty: 0,
+        name: c.materialSnapshot?.name || '',
+      };
+      prev.addQty += Number(c.quantity) || 0;
+      qtyAdds.set(key, prev);
+    }
+    for (const row of qtyAdds.values()) {
+      // eslint-disable-next-line no-await-in-loop
+      const qtyMsg = await checkSmetaQtyCap({
+        tenantId: req.tenantId,
+        projectId: block._id,
+        floorNumber: row.floorNumber,
+        materialId: row.materialId,
+        addQty: row.addQty,
+        user: req.user,
+      });
+      if (qtyMsg) return error(res, qtyMsg, 403);
     }
 
     for (const c of active) {

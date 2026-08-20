@@ -16,6 +16,7 @@ import { Button }         from '../../components/common/Button';
 import { Modal }          from '../../components/common/Modal';
 import { EmptyState }     from '../../components/common/EmptyState';
 import { formatCurrency, formatDate, stageTypeLabels } from '../../utils/format';
+import { StageProgressHeader } from '../../components/smeta/StageProgressHeader';
 import { floorLabelFor } from '../../components/common/qrLabel';
 import { SumInput } from '../../components/common/SumInput';
 import { useAuthStore }   from '../../store/authStore';
@@ -69,7 +70,7 @@ const EMPTY_EXP_FORM = {
 
 const defaultValues = {
   projectId: '', name: '', type: 'custom', order: 1, status: 'pending',
-  progress: 0, plannedStart: '', plannedEnd: '', actualStart: '', actualEnd: '',
+  plannedStart: '', plannedEnd: '', actualStart: '', actualEnd: '',
   budgetPlanned: '', budgetActual: '', description: '', notes: '',
 };
 
@@ -81,7 +82,6 @@ function stageToForm(stage) {
     type:         stage.type || 'custom',
     order:        stage.order || 1,
     status:       stage.status || 'pending',
-    progress:     stage.progress ?? 0,
     plannedStart: stage.plannedStart ? stage.plannedStart.slice(0, 10) : '',
     plannedEnd:   stage.plannedEnd   ? stage.plannedEnd.slice(0, 10)   : '',
     actualStart:  stage.actualStart  ? stage.actualStart.slice(0, 10)  : '',
@@ -508,17 +508,7 @@ function StageDetailPanel({ stageId, onClose, onEdit, canEdit }) {
             <div className="divide-y divide-slate-100">
 
               <div className="px-5 py-4">
-                <div className="flex items-center justify-between mb-2">
-                  <span className="text-xs font-semibold text-slate-500 uppercase tracking-wide">Бажарилиш</span>
-                  <span className="text-sm font-bold text-slate-800">{stage.progress || 0}%</span>
-                </div>
-                <div className="h-3 rounded-full bg-slate-100 overflow-hidden">
-                  <div className={`h-full rounded-full transition-all duration-500 ${
-                    stage.progress >= 100 ? 'bg-emerald-500' :
-                    stage.progress >= 60  ? 'bg-blue-500'    :
-                    stage.progress >= 30  ? 'bg-amber-500'   : 'bg-red-400'
-                  }`} style={{ width: `${stage.progress || 0}%` }} />
-                </div>
+                <StageProgressHeader progress={stage.smetaProgress} size="lg" />
               </div>
 
               <div className="px-5 py-4">
@@ -981,7 +971,7 @@ export default function Stages() {
   const onSubmit = handleSubmit((values) => {
     const payload = {
       projectId: values.projectId, name: values.name.trim(), type: values.type,
-      order: Number(values.order), status: values.status, progress: Number(values.progress),
+                    order: Number(values.order), status: values.status,
       plannedStart: values.plannedStart || undefined, plannedEnd: values.plannedEnd || undefined,
       actualStart:  values.actualStart  || undefined, actualEnd:  values.actualEnd  || undefined,
       description: values.description?.trim() || undefined, notes: values.notes?.trim() || undefined,
@@ -1138,15 +1128,8 @@ export default function Stages() {
                             {stage.description && (
                               <p className="text-xs text-slate-400 mt-0.5 line-clamp-1">{stage.description}</p>
                             )}
-                            <div className="mt-2 flex items-center gap-2">
-                              <div className="flex-1 h-1.5 rounded-full bg-slate-200 overflow-hidden max-w-35">
-                                <div className={`h-full rounded-full ${
-                                  stage.progress >= 100 ? 'bg-emerald-500' :
-                                  stage.progress >= 60  ? 'bg-blue-500'    :
-                                  stage.progress >= 30  ? 'bg-amber-500'   : 'bg-red-400'
-                                }`} style={{ width: `${stage.progress || 0}%` }} />
-                              </div>
-                              <span className="text-[11px] font-semibold text-slate-600">{stage.progress || 0}%</span>
+                            <div className="mt-2">
+                              <StageProgressHeader progress={stage.smetaProgress} />
                             </div>
                           </div>
 
@@ -1248,12 +1231,6 @@ export default function Stages() {
             <select {...register('status', { required: true })} className="input">
               {STAGE_STATUS_OPTIONS.map((s) => <option key={s.value} value={s.value}>{s.label}</option>)}
             </select>
-          </div>
-
-          <div>
-            <label className="label">Прогресс (%)</label>
-            <input {...register('progress', { valueAsNumber: true, min: 0, max: 100 })}
-              type="number" min="0" max="100" className="input" />
           </div>
 
           <div><label className="label">Режа бошланиш</label><input {...register('plannedStart')} type="date" className="input" /></div>

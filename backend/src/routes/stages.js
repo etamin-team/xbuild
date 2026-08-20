@@ -16,6 +16,7 @@ const {
   bindSmetaMaterialCards,
   assertSmetaMaterialsLinked,
 } = require('../utils/smetaMaterialCard');
+const { attachStagesProgress, normalizeLaborPct } = require('../utils/stageProgress');
 
 router.use(authenticate);
 
@@ -35,7 +36,8 @@ router.get('/', async (req, res, next) => {
         .limit(parseInt(limit)),
       Stage.countDocuments(filter)
     ]);
-    return paginated(res, stages, total, page, limit);
+    const withProgress = await attachStagesProgress(stages, req.tenantId);
+    return paginated(res, withProgress, total, page, limit);
   } catch (err) { next(err); }
 });
 
@@ -46,6 +48,7 @@ router.post('/', authorize('admin', 'super_admin'), async (req, res, next) => {
     const smetaBudget  = defaultItems.reduce((s, i) => s + (i.amount || 0), 0);
 
     const body = { ...req.body };
+    delete body.progress;
     sanitizeObjectIds(body, OPTIONAL_STAGE_OBJECT_ID_KEYS);
 
     const stage = new Stage({
@@ -72,7 +75,8 @@ router.get('/:id', async (req, res, next) => {
       .populate('projectId', 'name floors')
       .populate('smetaItems.materialId', MATERIAL_CARD_SELECT);
     if (!stage) return notFound(res);
-    return success(res, stage);
+    const [withProgress] = await attachStagesProgress([stage], req.tenantId);
+    return success(res, withProgress);
   } catch (err) { next(err); }
 });
 
@@ -139,6 +143,7 @@ router.put('/:id', authorize('admin', 'super_admin'), async (req, res, next) => 
     if (!currentStage) return notFound(res);
 
     const body = { ...req.body };
+    delete body.progress;
     sanitizeObjectIds(body, OPTIONAL_STAGE_OBJECT_ID_KEYS);
 
     const stage = await Stage.findOneAndUpdate(
@@ -203,6 +208,12 @@ router.put('/:id/smeta', authorize('admin', 'super_admin', 'foreman'), async (re
       throw e;
     }
 
+    const prevLabor = new Map(
+      (stage.smetaItems || [])
+        .filter((it) => (it.category || '') === 'labor' && it._id)
+        .map((it) => [String(it._id), normalizeLaborPct(it.laborPct)]),
+    );
+
     stage.smetaItems = bound.map(it => ({
       category:  it.category  || 'other',
       description: String(it.description || '').trim(),
@@ -213,6 +224,13 @@ router.put('/:id/smeta', authorize('admin', 'super_admin', 'foreman'), async (re
       notes:     it.notes    || '',
       ...(asMaterialId(it.materialId) && (it.category || '') === 'materials'
         ? { materialId: it.materialId }
+        : {}),
+      ...((it.category || '') === 'labor'
+        ? {
+          laborPct: it._id && prevLabor.has(String(it._id))
+            ? prevLabor.get(String(it._id))
+            : normalizeLaborPct(it.laborPct),
+        }
         : {}),
     })).filter(it => it.description && it.amount > 0);
 
@@ -231,6 +249,29 @@ router.put('/:id/smeta', authorize('admin', 'super_admin', 'foreman'), async (re
     await syncProjectActualBudget(stage.projectId, req.tenantId);
     await stage.populate('smetaItems.materialId', MATERIAL_CARD_SELECT);
     return success(res, stage);
+  } catch (err) { next(err); }
+});
+
+router.put('/:id/smeta/labor-pct', authorize('admin', 'super_admin', 'foreman'), async (req, res, next) => {
+  try {
+    const n = Number(req.body?.laborPct);
+    if (n !== 0 && n !== 50 && n !== 100) {
+      return error(res, 'Меҳнат фақат 0 / 50 / 100', 400);
+    }
+    const itemId = req.body?.itemId;
+    if (!itemId) return error(res, 'itemId required', 400);
+
+    const stage = await Stage.findOne({ _id: req.params.id, tenantId: req.tenantId });
+    if (!stage) return notFound(res);
+    const item = (stage.smetaItems || []).id(itemId)
+      || (stage.smetaItems || []).find((it) => String(it._id) === String(itemId));
+    if (!item) return notFound(res, 'Смета қатори топилмади');
+    if ((item.category || '') !== 'labor') return error(res, 'Меҳнат % фақат меҳнат қаторида', 400);
+
+    item.laborPct = n;
+    await stage.save();
+    const [withProgress] = await attachStagesProgress([stage], req.tenantId);
+    return success(res, withProgress);
   } catch (err) { next(err); }
 });
 

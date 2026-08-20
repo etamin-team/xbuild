@@ -13,6 +13,7 @@ import * as XLSX from 'xlsx';
 import api from '../../api';
 import { formatCurrency, formatDate } from '../../utils/format';
 import { costPerLivingSqm, LIVING_AREA_MISSING } from '../../utils/livingArea';
+import { StageProgressHeader, LaborPctButtons, formatPct } from '../../components/smeta/StageProgressHeader';
 import { useAuthStore } from '../../store/authStore';
 import { useNotify } from '../../hooks/useNotify';
 import { useConfirm } from '../../hooks/useConfirm';
@@ -820,6 +821,7 @@ function mapStagePlanItem(it) {
     amount: String(it.amount),
     materialId: materialIdFromSmetaItem(it),
     materialCard: materialFromSmetaItem(it),
+    laborPct: it.laborPct === 50 || it.laborPct === 100 ? it.laborPct : 0,
   };
 }
 
@@ -875,11 +877,13 @@ function SmetaPlanForm({ stage, onSaved }) {
     try {
       await api.put(`/stages/${stage._id}/smeta`, {
         items: saveRows.map(r => ({
+          _id: r._id,
           category: r.category, description: r.description.trim(),
           unit: r.unit, qty: parseFloat(r.qty) || 1,
           unitPrice: parseFloat(r.unitPrice) || 0, amount: parseFloat(r.amount),
           notes: r.notes || '',
           ...(r.category === 'materials' && r.materialId ? { materialId: r.materialId } : {}),
+          ...(r.category === 'labor' ? { laborPct: r.laborPct === 50 || r.laborPct === 100 ? r.laborPct : 0 } : {}),
         })),
       });
       qc.invalidateQueries({ queryKey: ['stages-smeta-all'] });
@@ -907,6 +911,17 @@ function SmetaPlanForm({ stage, onSaved }) {
   };
 
   const [applyingTpl, setApplyingTpl] = useState(false);
+
+  const setLaborPct = async (row, n) => {
+    upd(row._key, { laborPct: n });
+    if (!row._id) return;
+    try {
+      await api.put(`/stages/${stage._id}/smeta/labor-pct`, { itemId: row._id, laborPct: n });
+      qc.invalidateQueries({ queryKey: ['stages-smeta-all'] });
+      onSaved?.();
+    } catch (e) { notify.error(e.message || 'Хато'); }
+  };
+
   const handleApplyTemplate = async () => {
     if (rows.some(r => r.description?.trim())) {
       const ok = window.confirm('Мавжуд маълумотлар ўчириб, шаблон билан алмаштирилади. Давом этасизми?');
@@ -978,6 +993,10 @@ function SmetaPlanForm({ stage, onSaved }) {
             <tbody className="divide-y divide-slate-50">
               {rows.map(row => {
                 const cat = CATS.find(c => c.value === row.category) || CATS[0];
+                const matProg = (stage?.smetaProgress?.materials || []).find((m) => (
+                  (row._id && m.itemId === String(row._id))
+                  || (row.materialId && m.materialId === String(row.materialId))
+                ));
                 return (
                   <tr key={row._key} className="hover:bg-slate-50/40 transition-colors">
                     <td className="px-2 py-2">
@@ -1025,6 +1044,20 @@ function SmetaPlanForm({ stage, onSaved }) {
                     <td className="px-2 py-2">
                       <input type="number" min="0" step="any" value={row.qty} onChange={e => upd(row._key, { qty: e.target.value })}
                         placeholder="1" className="w-full text-xs border border-slate-200 rounded-lg px-2 py-1.5 focus:outline-none focus:ring-2 focus:ring-indigo-200 text-right" />
+                      {row.category === 'materials' && matProg && (
+                        <p className="text-[10px] text-slate-400 mt-0.5 text-right">
+                          QR {matProg.usedQty}/{matProg.planQty} · {formatPct(matProg.pct)}
+                          {matProg.remainingQty != null && ` · 105% қолди ${matProg.remainingQty}`}
+                        </p>
+                      )}
+                      {row.category === 'labor' && (
+                        <div className="mt-1 flex justify-end">
+                          <LaborPctButtons
+                            value={row.laborPct}
+                            onChange={(n) => setLaborPct(row, n)}
+                          />
+                        </div>
+                      )}
                     </td>
                     <td className="px-2 py-2">
                       <input type="text" value={row.unit} onChange={e => upd(row._key, { unit: e.target.value })}
@@ -1412,6 +1445,12 @@ export default function Smeta() {
     select: r => r.data,
   });
 
+  useEffect(() => {
+    if (!selectedStageId || !stages?.length) return;
+    const fresh = stages.find((s) => s._id === selectedStageId);
+    if (fresh) setSelectedStage(fresh);
+  }, [stages, selectedStageId]);
+
   const { data: stockItems, isLoading: stockLoading } = useQuery({
     queryKey: ['smeta-stock'],
     queryFn: () => api.get('/stage-expenses/stock'),
@@ -1584,6 +1623,11 @@ export default function Smeta() {
                               <ShieldCheck size={8} />Смета✓
                             </span>
                           )}
+                          {stage.smetaProgress?.overallPct != null && (
+                            <span className="text-[9px] font-bold text-slate-700 bg-slate-100 px-1.5 py-0.5 rounded">
+                              {formatPct(stage.smetaProgress.overallPct)}
+                            </span>
+                          )}
                           {(stage.smetaItems?.length > 0 && stage.smetaStatus !== 'approved') && (
                             <span className="text-[9px] font-semibold text-amber-600 bg-amber-100 px-1.5 py-0.5 rounded">Лойиҳа</span>
                           )}
@@ -1661,12 +1705,14 @@ export default function Smeta() {
                         </span>
                       );
                     })()}
-                    <span className="text-xs text-slate-400">{selectedStage?.progress || 0}% бажарилган</span>
                     {selectedStage?.smetaStatus === 'approved' && (
                       <span className="flex items-center gap-1 text-[11px] font-bold text-emerald-700 bg-emerald-100 px-2 py-0.5 rounded-lg">
                         <ShieldCheck size={10} /> Смета тасдиқ
                       </span>
                     )}
+                  </div>
+                  <div className="mt-3">
+                    <StageProgressHeader progress={selectedStage?.smetaProgress} size="lg" />
                   </div>
 
                   {(selectedStage?.projectId?.floors > 0) && (
@@ -1730,7 +1776,7 @@ export default function Smeta() {
               {budgetPlanned > 0 && (
                 <div className="mt-4">
                   <div className="flex items-center justify-between text-[11px] text-slate-400 mb-1">
-                    <span>Харажат бажарилиши</span>
+                    <span>Бюджет / харажат %</span>
                     <span className="font-semibold">{Math.round((grandTotal / budgetPlanned) * 100)}%</span>
                   </div>
                   <div className="h-2 rounded-full bg-slate-100 overflow-hidden">
