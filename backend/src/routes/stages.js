@@ -70,7 +70,7 @@ router.post('/', authorize('admin', 'super_admin'), async (req, res, next) => {
     const project = await loadProjectFloors(req.tenantId, body.projectId);
     const resolvedFloor = resolveStageFloorNumber({
       type: stageType,
-      floorNumber: getStageFloorBinding(stageType) === 'general' ? null : body.floorNumber,
+      floorNumber: body.floorNumber,
       project,
     });
     if (!resolvedFloor.ok) return error(res, resolvedFloor.message, 400);
