@@ -180,7 +180,7 @@ export default function WorkJournal() {
   return (
     <PageWrapper
       title="Иш жараёни"
-      subtitle="Қават + хонадон × иш тури. 100% дан кейин фақат сифат назоратчиси ёпади."
+      subtitle="Қават + хонадон × иш тури. Ёпиш учун сметада шу ном билан меҳнат нархи бўлиши шарт."
       actions={canManageTypes ? (
         <Button size="sm" icon={<Plus size={14} />} onClick={() => setShowTypeModal(true)}>Иш тури</Button>
       ) : null}
@@ -388,6 +388,9 @@ export default function WorkJournal() {
         }
       >
         <div className="space-y-3">
+          <p className="rounded-lg bg-slate-50 px-3 py-2 text-xs text-slate-600">
+            Бу ном сметадаги меҳнат қатори билан бир хил бўлиши керак. Сметада ставка бўлмаса, назоратчи ёпиб, нарядчик ўлчай олмайди.
+          </p>
           <div>
             <label className="label">Этап</label>
             <input

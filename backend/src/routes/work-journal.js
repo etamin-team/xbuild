@@ -303,6 +303,26 @@ router.post('/cells/close', authorize(...CLOSE_ROLES), async (req, res, next) =>
       return error(res, 'Ёпиш учун уста ва назоратчи ҳам 100% қўйиши керак', 400);
     }
 
+    const [apartment, workType] = await Promise.all([
+      Apartment.findOne({ _id: apartmentId, tenantId: req.tenantId }).lean(),
+      WorkType.findOne({ _id: workTypeId, tenantId: req.tenantId }).lean(),
+    ]);
+    const rates = await previewRatesForCells(req.tenantId, [{
+      _id: cell._id,
+      projectId: cell.projectId,
+      apartmentId: apartment,
+      floorNumber: apartment?.floor ?? cell.floorNumber,
+      workTypeId: workType,
+    }]);
+    const rate = rates.get(String(cell._id));
+    if (!rate?.matched || !(Number(rate.unitPrice) > 0)) {
+      return error(
+        res,
+        `Сметада «${workType?.name || 'иш'}» меҳнат нархи йўқ. Аввал сметага шу ном билан қатор қўшинг.`,
+        400,
+      );
+    }
+
     cell.closedAt = new Date();
     cell.closedBy = req.user._id;
     await cell.save();

@@ -263,6 +263,14 @@ async function writeNaryadLabor({ tenantId, user, cell, qty, apartment, workType
   const unit = String(workType?.unit || rate.item?.unit || cell.naryadUnit || 'м²').trim() || 'м²';
   const amount = unitPrice > 0 ? Math.round(qty * unitPrice) : 0;
 
+  if (!rate.item || !(unitPrice > 0) || !(amount > 0)) {
+    const err = new Error(
+      `Сметада «${workType?.name || 'иш'}» меҳнат нархи йўқ. Аввал сметага шу ном билан қатор қўшинг.`,
+    );
+    err.status = 400;
+    throw err;
+  }
+
   if (amount > 0) {
     const limitMsg = await checkFloorLimitByStage({
       tenantId,
@@ -313,11 +321,7 @@ async function writeNaryadLabor({ tenantId, user, cell, qty, apartment, workType
     aptNo,
     blockName,
   });
-  const rateNote = amount > 0
-    ? ''
-    : ' · сметада нарх топилмади — маош ёзилмади';
-
-  const laborItem = matchLaborItem(stage.smetaItems, workName, unit);
+  const laborItem = rate.item;
 
   let expense;
   let payroll = null;
@@ -333,7 +337,7 @@ async function writeNaryadLabor({ tenantId, user, cell, qty, apartment, workType
       qty,
       unitPrice,
       amount,
-      notes: `${sourceNote}${rateNote}`,
+      notes: sourceNote,
       naryadCellId: claimed._id,
       smetaItemId: laborItem?._id || undefined,
       createdBy: user._id,

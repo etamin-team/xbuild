@@ -37,7 +37,7 @@ function RateHint({ rate, unit, qty }) {
   if (!rate.matched || !(rate.unitPrice > 0)) {
     return (
       <p className="mt-1 text-[11px] font-medium text-amber-700">
-        Сметада бу иш учун меҳнат нархи йўқ — маош ёзилмайди. Омбор бу ерда ишламайди.
+        Сметада шу ном билан меҳнат йўқ. Ўлчов сақланмайди — аввал прораб ставка қўйсин.
       </p>
     );
   }
@@ -82,23 +82,22 @@ function NaryadRow({ row }) {
   });
 
   const qtyNum = Number(qty);
-  const canSave = Number.isFinite(qtyNum) && qtyNum > 0;
+  const hasRate = Boolean(rate?.matched && rate.unitPrice > 0);
+  const canSave = Number.isFinite(qtyNum) && qtyNum > 0 && hasRate;
 
   const handleSave = async () => {
+    if (!hasRate) {
+      notify.error('Сметада шу иш учун меҳнат нархи йўқ');
+      return;
+    }
     if (!canSave) return;
     const work = row.workType?.name || 'Иш';
     const apt = row.apartment?.number || '—';
-    let message = `${work} · хонадон ${apt}\n${qtyNum} ${unit}`;
-    if (rate?.matched && rate.unitPrice > 0) {
-      message += ` × ${formatCurrency(rate.unitPrice)} = ${formatCurrency(Math.round(qtyNum * rate.unitPrice))}\nНарх смета меҳнатидан. Омбордан эмас.`;
-    } else {
-      message += '\nСметада нарх йўқ — ўлчов сақланади, маош ёзилмайди.';
-    }
+    const message = `${work} · хонадон ${apt}\n${qtyNum} ${unit} × ${formatCurrency(rate.unitPrice)} = ${formatCurrency(Math.round(qtyNum * rate.unitPrice))}`;
     const ok = await confirm({
       title: 'Ўлчовни сақлаш',
       message,
       confirmText: 'Сақлаш',
-      variant: rate?.matched && rate.unitPrice > 0 ? 'default' : 'warning',
     });
     if (ok) saveMut.mutate();
   };
@@ -248,11 +247,11 @@ export default function Naryad() {
   return (
     <PageWrapper
       title="Наряд"
-      subtitle="Нарядчик фақат ҳажм ёзади. Сумма = ўлчов × сметадаги меҳнат нархи. Омбор / материал бу ерда йўқ."
+      subtitle="Журналдаги ҳар бир иш тури сметада шу ном билан меҳнат ставкасига эга бўлиши шарт. Йўқ бўлса ўлчов сақланмайди."
     >
       <p className="rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-600">
-        Хато ёзилса — <b>Ўлчанган</b> рўйхатдан <b>Қайтариш</b>. Қатор яна шу ерга қайтади.
-        Бухгалтер <b>Тўлаш</b> босганидан кейин қайтариб бўлмайди.
+        Сметадаги бутун меҳнат рўйхати журналга кўчирилмайди. Фақат журналдагги иш тури — сметада <b>худди шу ном</b> билан ставка.
+        Хато ўлчов: <b>Ўлчанган → Қайтариш</b>, агар бухгалтер ҳали тўламаса.
       </p>
 
       <div className="flex flex-wrap items-center gap-2">
