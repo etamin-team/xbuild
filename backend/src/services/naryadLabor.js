@@ -36,20 +36,23 @@ function matchLaborItem(items, workTypeName, preferredUnit) {
   if (!list.length) return null;
 
   const name = normalizeName(workTypeName);
+  if (!name) return null;
+
   const named = list.filter((item) => {
     const desc = normalizeName(item.description);
-    return desc && name && (desc === name || desc.includes(name) || name.includes(desc));
+    if (!desc) return false;
+    if (desc === name) return true;
+    if (name.length >= 4 && desc.includes(name)) return true;
+    if (desc.length >= 4 && name.includes(desc)) return true;
+    return false;
   });
-  if (named.length) {
-    const sameUnit = named.find((item) => normalizeName(item.unit) === normalizeName(preferredUnit));
-    return sameUnit || named[0];
-  }
+  if (!named.length) return null;
 
   if (preferredUnit) {
-    const sameUnit = list.filter((item) => normalizeName(item.unit) === normalizeName(preferredUnit));
-    if (sameUnit.length === 1) return sameUnit[0];
+    const sameUnit = named.find((item) => normalizeName(item.unit) === normalizeName(preferredUnit));
+    if (sameUnit) return sameUnit;
   }
-  return null;
+  return named[0];
 }
 
 function pickLaborRate({ floorItems, stageItems, otherItems, workTypeName, preferredUnit }) {
