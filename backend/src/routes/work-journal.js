@@ -10,7 +10,7 @@ const Project = require('../models/Project');
 const User = require('../models/User');
 const { DEFAULT_WORK_TYPES } = require('../utils/workJournalDefaults');
 const { assignedBlockIds, canAccessBlock, isBlockScopedRole } = require('../utils/blockScope');
-const { writeNaryadLabor, returnNaryadLabor, previewRatesForCells, collectMehnatOptions } = require('../services/naryadLabor');
+const { writeNaryadLabor, returnNaryadLabor, previewRatesForCells, collectMehnatOptions, normalizeName } = require('../services/naryadLabor');
 const StageExpense = require('../models/StageExpense');
 const BuxgalteriyaPayroll = require('../models/BuxgalteriyaPayroll');
 const WorkJournalEtap = require('../models/WorkJournalEtap');
@@ -59,6 +59,20 @@ function nextEtapName(etaps) {
     return match ? Number(match[1]) : 0;
   });
   return `${Math.max(0, ...nums) + 1}-Этап`;
+}
+
+function etapNumber(name) {
+  const match = String(name || '').match(/(\d+)/);
+  return match ? Number(match[1]) : Number.POSITIVE_INFINITY;
+}
+
+function sortEtaps(etaps) {
+  return [...(etaps || [])].sort((a, b) => {
+    const na = etapNumber(a.name);
+    const nb = etapNumber(b.name);
+    if (na !== nb) return na - nb;
+    return (Number(a.sortOrder) || 0) - (Number(b.sortOrder) || 0);
+  });
 }
 
 async function ensureDefaultWorkTypes(tenantId, userId) {
@@ -146,7 +160,8 @@ router.post('/types', authorize(...MANAGE_TYPE_ROLES), async (req, res, next) =>
     if (!etap) return error(res, 'Аввал этапни танланг ёки қўшинг', 400);
 
     const options = await collectMehnatOptions(req.tenantId, loaded.project._id);
-    const picked = options.find((row) => row.name === name);
+    const nameKey = normalizeName(name);
+    const picked = options.find((row) => row.name === name || row.nameKey === nameKey);
     if (!picked) {
       return error(res, 'Бу иш смета меҳнатида йўқ. Аввал сметага меҳнат қаторини қўшинг.', 400);
     }
@@ -262,7 +277,7 @@ router.get('/', authorize(...VIEW_ROLES), async (req, res, next) => {
         parkingFloors: loaded.project.parkingFloors,
         basementFloors: loaded.project.basementFloors,
       },
-      etaps: etaps.map((row) => ({ _id: row._id, name: row.name, sortOrder: row.sortOrder })),
+      etaps: sortEtaps(etaps).map((row) => ({ _id: row._id, name: row.name, sortOrder: row.sortOrder })),
       mehnatOptions,
       workTypes,
       apartments,

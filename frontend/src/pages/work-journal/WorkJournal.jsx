@@ -20,6 +20,15 @@ const APT_W = 148;
 const PEOPLE_W = 220;
 const ROW_H = 76;
 
+function nameKey(value) {
+  return String(value || '').trim().toLowerCase().replace(/\s+/g, ' ');
+}
+
+function etapNumber(name) {
+  const match = String(name || '').match(/(\d+)/);
+  return match ? Number(match[1]) : Number.POSITIVE_INFINITY;
+}
+
 function cellKey(aptId, typeId) {
   return `${aptId}:${typeId}`;
 }
@@ -170,7 +179,13 @@ export default function WorkJournal() {
   const groups = useMemo(() => {
     const used = new Set();
     const list = [];
-    for (const etap of etaps) {
+    const orderedEtaps = [...etaps].sort((a, b) => {
+      const na = etapNumber(a.name);
+      const nb = etapNumber(b.name);
+      if (na !== nb) return na - nb;
+      return (Number(a.sortOrder) || 0) - (Number(b.sortOrder) || 0);
+    });
+    for (const etap of orderedEtaps) {
       const types = workTypes.filter((t) => t.groupName === etap.name);
       types.forEach((t) => used.add(t._id));
       list.push([etap.name, types]);
@@ -185,12 +200,21 @@ export default function WorkJournal() {
       });
       byGroup.forEach((types, name) => list.push([name, types]));
     }
-    return list;
+    return list.sort((a, b) => {
+      const na = etapNumber(a[0]);
+      const nb = etapNumber(b[0]);
+      if (na !== nb) return na - nb;
+      return String(a[0]).localeCompare(String(b[0]), 'ru');
+    });
   }, [etaps, workTypes]);
 
-  const takenNames = useMemo(() => new Set(workTypes.map((t) => t.name)), [workTypes]);
-  const availableMehnat = mehnatOptions.filter((row) => !takenNames.has(row.name));
+  const takenKeys = useMemo(
+    () => new Set(workTypes.map((t) => nameKey(t.name))),
+    [workTypes],
+  );
+  const availableMehnat = mehnatOptions.filter((row) => !takenKeys.has(row.nameKey || nameKey(row.name)));
   const selectedMehnat = mehnatOptions.find((row) => row.name === typeForm.name) || null;
+  const usedInTable = workTypes.map((t) => t.name).filter(Boolean);
 
   useEffect(() => {
     if (!typeForm.groupName && etaps[0]?.name) {
@@ -221,7 +245,7 @@ export default function WorkJournal() {
   return (
     <PageWrapper
       title="Иш жараёни"
-      subtitle="Қават ва хонадон — шу блокдан. Иш турини смета меҳнатидан танлайсиз, қўлда ёзмайсиз."
+      subtitle="Қават ва хонадон — шу блокдан. Сметани сақлаш устун қўшмайди: иш турини смета меҳнатидан танлайсиз."
       actions={canManageTypes ? (
         <div className="flex flex-wrap gap-2">
           <Button type="button" size="sm" variant="secondary" icon={<Plus size={14} />} loading={etapMut.isPending} onClick={() => etapMut.mutate()}>
@@ -459,7 +483,7 @@ export default function WorkJournal() {
       >
         <div className="space-y-3">
           <p className="rounded-lg bg-slate-50 px-3 py-2 text-xs text-slate-600">
-            Ном қўлда ёзилмайди. Аввал сметада меҳнат бўлиши керак — шу ерда фақат танлайсиз.
+            Сметани сақлаш ва тасдиқлаш журналга устун қўшмайди. Аввал сметада меҳнат бўлиши керак — шу ерда фақат танлайсиз.
           </p>
           <div>
             <label className="label">Этап</label>
@@ -469,7 +493,7 @@ export default function WorkJournal() {
               onChange={(e) => setTypeForm((s) => ({ ...s, groupName: e.target.value }))}
             >
               <option value="">Этапни танланг</option>
-              {etaps.map((etap) => (
+              {[...etaps].sort((a, b) => etapNumber(a.name) - etapNumber(b.name)).map((etap) => (
                 <option key={etap._id} value={etap.name}>{etap.name}</option>
               ))}
             </select>
@@ -482,14 +506,25 @@ export default function WorkJournal() {
               onChange={(e) => setTypeForm((s) => ({ ...s, name: e.target.value }))}
             >
               <option value="">Ишни танланг</option>
-              {availableMehnat.map((row) => (
-                <option key={row.key} value={row.name}>
-                  {row.name} · {row.unit} · {formatCurrency(row.unitPrice)}
-                </option>
-              ))}
+              {mehnatOptions.map((row) => {
+                const taken = takenKeys.has(row.nameKey || nameKey(row.name));
+                return (
+                  <option key={row.key} value={row.name} disabled={taken}>
+                    {row.name} · {row.unit} · {formatCurrency(row.unitPrice)}{taken ? ' — жадвалда бор' : ''}
+                  </option>
+                );
+              })}
             </select>
-            {!availableMehnat.length && (
-              <p className="mt-1.5 text-xs text-amber-700">Сметада янги меҳнат қатори йўқ ёки ҳаммаси аллақачон танланган.</p>
+            {!mehnatOptions.length && (
+              <p className="mt-1.5 text-xs text-amber-700">Сметада меҳнат қатори йўқ. Аввал сметага меҳнат қўшинг (нарх &gt; 0).</p>
+            )}
+            {mehnatOptions.length > 0 && !availableMehnat.length && (
+              <p className="mt-1.5 text-xs text-amber-700">Ҳамма смета меҳнати аллақачон жадвалда. Янги устун учун сметага янги меҳнат қатори қўшинг.</p>
+            )}
+            {usedInTable.length > 0 && (
+              <p className="mt-1.5 text-xs text-slate-500">
+                Жадвалда бор: {usedInTable.join(', ')}
+              </p>
             )}
           </div>
           {selectedMehnat && (

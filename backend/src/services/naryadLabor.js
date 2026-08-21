@@ -15,6 +15,17 @@ function normalizeName(value) {
     .replace(/\s+/g, ' ');
 }
 
+/** Finishing journal columns: area / length / piece. Not тн, н/с, м³, смена. */
+function isJournalMehnatUnit(unit) {
+  const u = normalizeName(unit)
+    .replace(/\./g, '')
+    .replace(/м2/g, 'м²')
+    .replace(/m2/g, 'м²')
+    .replace(/m²/g, 'м²')
+    .replace(/кв\s*м/g, 'м²');
+  return ['м²', 'м', 'm', 'дона', 'шт', 'та', 'pcs', 'pc'].includes(u);
+}
+
 function personName(user) {
   if (!user) return '';
   return `${user.firstName || ''} ${user.lastName || ''}`.trim();
@@ -399,13 +410,12 @@ async function collectMehnatOptions(tenantId, projectId) {
     const name = String(item.description || '').trim();
     if (!name) return;
     const unit = String(item.unit || 'м²').trim() || 'м²';
-    const unitNorm = normalizeName(unit);
-    const journalUnit = unitNorm === 'м²' || unitNorm === 'м2' || unitNorm === 'м' || unitNorm === 'дона' || unitNorm === 'шт';
-    if (!journalUnit) return;
-    const key = `${normalizeName(name)}|${normalizeName(unit)}`;
+    if (!isJournalMehnatUnit(unit)) return;
+    const nameKey = normalizeName(name);
+    const key = `${nameKey}|${normalizeName(unit)}`;
     const prev = byKey.get(key);
     if (!prev || unitPrice > prev.unitPrice) {
-      byKey.set(key, { key, name, unit, unitPrice, source, ...extra });
+      byKey.set(key, { key, nameKey, name, unit, unitPrice, source, ...extra });
     }
   };
   (floors || []).forEach((floor) => {
@@ -425,4 +435,6 @@ module.exports = {
   previewRatesForCells,
   collectMehnatOptions,
   syncStageBudgetFromExpenses,
+  isJournalMehnatUnit,
+  normalizeName,
 };
