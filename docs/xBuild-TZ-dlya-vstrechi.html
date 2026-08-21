@@ -1,0 +1,724 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>xBuild — статус ТЗ для встречи с заказчиком</title>
+  <style>
+    :root {
+      --ink: #15232c;
+      --muted: #5b6b75;
+      --line: #d9e0e4;
+      --paper: #f6f3ec;
+      --white: #ffffff;
+      --teal: #0d6e5c;
+      --teal-dark: #0a4f43;
+      --ok-bg: #e7f5ee;
+      --ok: #176b45;
+      --skip-bg: #f3f0e8;
+      --skip: #6b5c3d;
+      --ask-bg: #fdeceb;
+      --ask: #b42318;
+      --part-bg: #eef4fb;
+      --part: #1d4e89;
+      --gold: #c4a35a;
+    }
+    * { box-sizing: border-box; }
+    html, body { margin: 0; padding: 0; }
+    body {
+      font-family: Inter, "Noto Sans", "Liberation Sans", Arial, sans-serif;
+      color: var(--ink);
+      background: #e8ecee;
+      font-size: 10.5pt;
+      line-height: 1.45;
+      -webkit-print-color-adjust: exact;
+      print-color-adjust: exact;
+    }
+    @page {
+      size: A4;
+      margin: 12mm 13mm 14mm 13mm;
+    }
+    .sheet {
+      width: 210mm;
+      margin: 0 auto;
+      background: var(--white);
+    }
+    @media screen {
+      body { padding: 24px 0 48px; }
+      .sheet {
+        box-shadow: 0 12px 40px rgba(21, 35, 44, 0.12);
+      }
+    }
+    .page { page-break-after: always; padding: 0 2mm; }
+    .page:last-child { page-break-after: auto; }
+    h1, h2, h3 { margin: 0; font-weight: 650; letter-spacing: -0.02em; }
+    p { margin: 0 0 8px; }
+    .cover {
+      min-height: 273mm;
+      background:
+        linear-gradient(180deg, #0c3d35 0%, #0d4f44 42%, #123a40 100%);
+      color: #fff;
+      padding: 18mm 16mm 14mm;
+      display: flex;
+      flex-direction: column;
+    }
+    .cover-kicker {
+      font-size: 9pt;
+      letter-spacing: 0.18em;
+      text-transform: uppercase;
+      color: var(--gold);
+      font-weight: 600;
+    }
+    .cover h1 {
+      font-size: 28pt;
+      line-height: 1.15;
+      margin: 14px 0 10px;
+      max-width: 150mm;
+    }
+    .cover-lead {
+      font-size: 12.5pt;
+      color: rgba(255,255,255,0.86);
+      max-width: 155mm;
+      margin-bottom: 18px;
+    }
+    .cover-meta {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px 18px;
+      margin-top: auto;
+      padding-top: 18px;
+      border-top: 1px solid rgba(255,255,255,0.18);
+    }
+    .cover-meta b { display: block; font-size: 8pt; letter-spacing: 0.12em; text-transform: uppercase; color: var(--gold); margin-bottom: 3px; }
+    .cover-meta span { font-size: 11pt; color: #fff; }
+    .badge-row { display: flex; gap: 8px; flex-wrap: wrap; margin: 16px 0 0; }
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      border-radius: 999px;
+      padding: 3px 10px;
+      font-size: 8.5pt;
+      font-weight: 650;
+      white-space: nowrap;
+    }
+    .pill.ok { background: var(--ok-bg); color: var(--ok); }
+    .pill.skip { background: var(--skip-bg); color: var(--skip); }
+    .pill.ask { background: var(--ask-bg); color: var(--ask); }
+    .pill.part { background: var(--part-bg); color: var(--part); }
+    .cover .pill { background: rgba(255,255,255,0.12); color: #fff; border: 1px solid rgba(255,255,255,0.2); }
+    .head {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      padding: 4mm 0 3mm;
+      border-bottom: 2px solid var(--teal);
+      margin-bottom: 5mm;
+    }
+    .head .brand { font-weight: 700; color: var(--teal-dark); font-size: 10pt; }
+    .head .sec { font-size: 9pt; color: var(--muted); }
+    h2 { font-size: 16pt; margin-bottom: 6px; color: var(--teal-dark); }
+    h3 { font-size: 11.5pt; margin: 12px 0 6px; }
+    .note {
+      background: var(--paper);
+      border-left: 4px solid var(--teal);
+      padding: 9px 12px;
+      margin: 0 0 12px;
+      border-radius: 0 6px 6px 0;
+    }
+    .legend {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px 14px;
+      margin-bottom: 12px;
+    }
+    .legend div { display: flex; gap: 8px; align-items: flex-start; }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 9.4pt;
+    }
+    th {
+      text-align: left;
+      font-size: 8pt;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      color: var(--muted);
+      padding: 6px 8px;
+      border-bottom: 1px solid var(--line);
+      font-weight: 650;
+    }
+    td {
+      padding: 7px 8px;
+      border-bottom: 1px solid var(--line);
+      vertical-align: top;
+    }
+    td.tick {
+      text-align: center;
+      width: 42px;
+    }
+    td.tick i, .tick-sq {
+      width: 13px;
+      height: 13px;
+      border: 1.4px solid #8a969d;
+      border-radius: 2px;
+      display: inline-block;
+      vertical-align: middle;
+    }
+    tr:last-child td { border-bottom: 0; }
+    .num { width: 18px; color: var(--muted); font-weight: 650; }
+    .chain {
+      display: grid;
+      grid-template-columns: repeat(5, 1fr);
+      gap: 6px;
+      margin: 10px 0 14px;
+    }
+    .chain .step {
+      background: var(--paper);
+      border-radius: 8px;
+      padding: 8px 8px 9px;
+      min-height: 74px;
+      position: relative;
+    }
+    .chain .step strong { display: block; font-size: 9pt; margin-bottom: 3px; }
+    .chain .step span { font-size: 8.3pt; color: var(--muted); }
+    .chain .n {
+      display: inline-block;
+      width: 16px; height: 16px;
+      border-radius: 50%;
+      background: var(--teal);
+      color: #fff;
+      font-size: 8pt;
+      text-align: center;
+      line-height: 16px;
+      margin-bottom: 4px;
+      font-weight: 700;
+    }
+    .two {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+      margin: 8px 0 12px;
+    }
+    .card {
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      padding: 10px 12px;
+    }
+    .card h3 { margin-top: 0; }
+    .q {
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      padding: 10px 12px 11px;
+      margin: 0 0 8px;
+      break-inside: avoid;
+    }
+    .q-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      gap: 10px;
+      margin-bottom: 4px;
+    }
+    .q-id {
+      font-size: 8pt;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      color: var(--ask);
+      text-transform: uppercase;
+    }
+    .q h3 { margin: 0 0 4px; font-size: 11pt; }
+    .boxes {
+      display: flex;
+      gap: 14px;
+      margin-top: 8px;
+      font-size: 9.2pt;
+      color: var(--ink);
+    }
+    .box {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .box i {
+      font-style: normal;
+      font-size: 12pt;
+      line-height: 1;
+      color: #5b6b75;
+    }
+    .src {
+      font-size: 8.2pt;
+      color: var(--muted);
+      margin-top: 4px;
+    }
+    ul.tight { margin: 4px 0 8px 18px; padding: 0; }
+    ul.tight li { margin: 0 0 3px; }
+    .foot {
+      margin-top: 10px;
+      font-size: 8pt;
+      color: var(--muted);
+    }
+    .conflict {
+      background: #fff8e8;
+      border: 1px solid #ead9a8;
+      border-radius: 8px;
+      padding: 10px 12px;
+      margin-bottom: 10px;
+    }
+    .small { font-size: 9pt; color: var(--muted); }
+  </style>
+</head>
+<body>
+  <div class="sheet">
+
+    <!-- COVER -->
+    <section class="page cover">
+      <div class="cover-kicker">xBuild · документ для встречи</div>
+      <h1>Статус двух технических заданий и вопросы, которые нужно решить с заказчиком</h1>
+      <p class="cover-lead">
+        В одном превью сейчас и новый ТЗ (роли, журнал, наряд, зарплата),
+        и старый ТЗ (смета, этажи, материал, рабочее место уста).
+        Ниже — что уже работает, что сознательно не делали, и дыры,
+        на которые нужно «да / нет» на встрече.
+      </p>
+      <div class="badge-row">
+        <span class="pill">Новый ТЗ · встречи 18.08.2026 · v1.1</span>
+        <span class="pill">Старый ТЗ · Smeta · Mehnat · Brigada · v1.2</span>
+      </div>
+      <div class="cover-meta">
+        <div><b>Продукт</b><span>xBuild ERP</span></div>
+        <div><b>Дата документа</b><span>20 августа 2026</span></div>
+        <div><b>Для кого</b><span>Встреча с заказчиком, можно печатать и отмечать ручкой</span></div>
+        <div><b>Язык экранов</b><span>Как в программе: узбекский (кириллица)</span></div>
+      </div>
+    </section>
+
+    <!-- HOW TO READ + CHAIN -->
+    <section class="page">
+      <div class="head">
+        <span class="brand">xBuild · статус ТЗ</span>
+        <span class="sec">Как читать · цепочка денег</span>
+      </div>
+      <h2>Как читать этот файл</h2>
+      <div class="legend">
+        <div><span class="pill ok">Готово</span><span>Уже в превью, можно смотреть на экране</span></div>
+        <div><span class="pill skip">Не делали</span><span>Сознательно отложили — ждём ваше решение</span></div>
+        <div><span class="pill part">Частично</span><span>Работает, но не один в один как в Excel / ТЗ</span></div>
+        <div><span class="pill ask">Вопрос</span><span>Дыра или спор. Нужно «да / нет / позже»</span></div>
+      </div>
+      <div class="note">
+        Если новый и старый ТЗ спорят — в коде идёт <b>новый ТЗ</b>.
+        Старый не выкинули: смету, этажи, склад и рабочее место уста делали поверх той же линии.
+      </div>
+
+      <h3>Цепочка, которую заказчик зафиксировал (новый ТЗ)</h3>
+      <div class="chain">
+        <div class="step"><span class="n">1</span><strong>Уста</strong><span>Каждый день 0 / 50 / 100 в журнале. Материал, QR. Закрыть «готово» не может.</span></div>
+        <div class="step"><span class="n">2</span><strong>Сифат назоратчиси</strong><span>Тоже 0 / 50 / 100. Только он нажимает «работа реально сделана».</span></div>
+        <div class="step"><span class="n">3</span><strong>Нарядчик</strong><span>Видит закрытое. Пишет факт: 96 м² вместо сметных 100.</span></div>
+        <div class="step"><span class="n">4</span><strong>Смета · Меҳнат</strong><span>Система сама пишет факт наряда. Не «на глаз» до замера.</span></div>
+        <div class="step"><span class="n">5</span><strong>Бухгалтерия · маош</strong><span>Зарплата = факт × ставка. Бухгалтер м² не придумывает.</span></div>
+      </div>
+
+      <div class="two">
+        <div class="card">
+          <h3>Это не одно и то же</h3>
+          <p><b>Иш жараёни</b> — отделка квартиры: Акфа, гипс, двери. Строка = квартира, столбец = вид работы.</p>
+          <p style="margin:0"><b>Смета / босқичлар</b> — крупные этапы дома: фундамент, каркас 5-этаж. Другая сущность.</p>
+        </div>
+        <div class="card">
+          <h3>Где деньги встречаются</h3>
+          <p>Уста не копирует строки сметы. Смета не копирует журнал.</p>
+          <p style="margin:0">Они сходятся <b>только на наряде</b>: закрыли в журнале → замерили → меҳнат и маош.</p>
+        </div>
+      </div>
+
+      <h3>Где смотреть в меню</h3>
+      <table>
+        <thead>
+          <tr><th>Что</th><th>Меню</th><th>Кто</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>Роли</td><td>Тизим → Фойдаланувчилар</td><td>Админ</td></tr>
+          <tr><td>Журнал 0/50/100</td><td>Қурилиш → Иш жараёни<br><span class="small">У уста: Уста → Иш жараёни</span></td><td>Уста, сифат назоратчиси</td></tr>
+          <tr><td>Замер</td><td>Қурилиш → Наряд</td><td>Нарядчик</td></tr>
+          <tr><td>Меҳнат из наряда</td><td>Қурилиш → Смета → Харажатлар</td><td>Прораб / админ</td></tr>
+          <tr><td>Зарплата из наряда</td><td>Бухгалтерия → Бухгалтерия маоши</td><td>Бухгалтер</td></tr>
+          <tr><td>Смета × этаж, материал %</td><td>Қурилиш → Смета</td><td>Прораб / админ</td></tr>
+          <tr><td>Возврат остатка с объекта</td><td>Омбор → Объектдан ортиқча</td><td>Уста / кладовщик</td></tr>
+        </tbody>
+      </table>
+      <p class="foot">Не путать: HRM → HRM Маош — это кадры, не зарплата с наряда. Кадровая роль «Назоратчи» — не сифат назоратчиси.</p>
+    </section>
+
+    <!-- NEW TZ -->
+    <section class="page">
+      <div class="head">
+        <span class="brand">xBuild · статус ТЗ</span>
+        <span class="sec">Часть A · новый ТЗ v1.1</span>
+      </div>
+      <h2>Новый ТЗ — роли, журнал, наряд, склад</h2>
+      <p class="small">Основание: созвон с заказчиком, Excel-журнал дома, документ v1.1 от 18.08.2026.</p>
+      <table>
+        <thead>
+          <tr><th class="num">№</th><th>Пункт</th><th>Что сделали</th><th>Статус</th></tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td class="num">1</td>
+            <td>Три полевые роли и цепочка закрытия</td>
+            <td>Логины «Сифат назоратчиси» и «Нарядчик». Уста не закрывает «готово». Кадровая «Назоратчи» не тронута. Прораб не подтверждает ежедневную работу.</td>
+            <td><span class="pill ok">Готово</span></td>
+          </tr>
+          <tr>
+            <td class="num">2</td>
+            <td>Журнал «Иш жараёни» как Excel</td>
+            <td>Отдельная страница: этаж + квартира, группы этапов, 0/50/100, Битган, закрытие назоратчи. Проще, чем цветной Excel — см. вопрос Ж1.</td>
+            <td><span class="pill part">Частично</span></td>
+          </tr>
+          <tr>
+            <td class="num">3</td>
+            <td>Меҳнат и зарплата только после наряда</td>
+            <td>После замера система пишет меҳнат в смету и строку в «Бухгалтерия маоши». На экране видно «Наряд: …».</td>
+            <td><span class="pill ok">Готово</span></td>
+          </tr>
+          <tr>
+            <td class="num">4</td>
+            <td>Материал в смете = карточка склада</td>
+            <td>В смете материал выбирают из омбор: название · марка · производитель. Без карточки строка не сохраняется.</td>
+            <td><span class="pill ok">Готово</span></td>
+          </tr>
+          <tr>
+            <td class="num">5</td>
+            <td>Пустые и занятые этажи на блоке</td>
+            <td>На карточке блока видно, какие этажи пустые и кто стоит на занятых. Жёсткое «этот уста только на 5 этаж» не делали — в ТЗ это было необязательно.</td>
+            <td><span class="pill ok">Готово</span></td>
+          </tr>
+          <tr>
+            <td class="num">6</td>
+            <td>Два договора бригады в бухгалтерии</td>
+            <td>Черновик «примерно 100 м²» и жёсткий договор после наряда. Шаблоны продажи квартир не трогали. <b>Код не писали.</b></td>
+            <td><span class="pill skip">Не делали</span></td>
+          </tr>
+          <tr>
+            <td class="num">7</td>
+            <td>Поиск старых материалов поставщика</td>
+            <td>В кирим находятся все материалы, когда-либо привязанные к поставщику, не только свежие.</td>
+            <td><span class="pill ok">Готово</span></td>
+          </tr>
+          <tr>
+            <td class="num">8</td>
+            <td>Этаж в списке босқичлар</td>
+            <td>В списке этапов виден этаж или подпись «умумий», без открытия сметы.</td>
+            <td><span class="pill ok">Готово</span></td>
+          </tr>
+          <tr>
+            <td class="num">9</td>
+            <td>Курс доллара при возврате и итог на складе</td>
+            <td>Возврат партии считается по курсу прихода, не по сегодняшнему. В списке склада есть итого.</td>
+            <td><span class="pill ok">Готово</span></td>
+          </tr>
+          <tr>
+            <td class="num">10</td>
+            <td>Поиск внутри инвентаризации</td>
+            <td>В открытом документе поле «Қидириш» по названию и марке.</td>
+            <td><span class="pill ok">Готово</span></td>
+          </tr>
+        </tbody>
+      </table>
+      <p class="foot">Итого новый ТЗ: 9 пунктов в превью, 1 отложен (договоры бригады), журнал проще Excel — это отдельный вопрос ниже.</p>
+    </section>
+
+    <!-- OLD TZ -->
+    <section class="page">
+      <div class="head">
+        <span class="brand">xBuild · статус ТЗ</span>
+        <span class="sec">Часть B · старый ТЗ v1.2</span>
+      </div>
+      <h2>Старый ТЗ — смета, этажи, материал, уста</h2>
+      <p class="small">Документ «Smeta · Qavat/Bosqich · Mehnat · Brigada · Buxgalteriya», v1.2 от 13.08.2026. Сделано поверх той же линии, что и новый ТЗ.</p>
+
+      <div class="conflict">
+        <b>Где документы спорят — сделали как в новом ТЗ.</b>
+        Старый текст: бригадир = уста = назоратчи, отдельной роли нет; прораб подтверждает работу; потом бухгалтерия; меню «Усталар» переименовать в «Бригады».
+        Новый текст: отдельный сифат назоратчиси, прораб смету и склад, деньги после нарядчика. Меню оставили «Уста».
+      </div>
+
+      <table>
+        <thead>
+          <tr><th>Пакет</th><th>Что это</th><th>Что в превью</th><th>Статус</th></tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>Дерево сметы</td>
+            <td>Блок → этап → этаж. Каркас 1…12 отдельно. Общие работы под «Умумий», не под случайным этажом.</td>
+            <td>Слева дерево. «Майдонни тайёрлаш» нельзя повесить на 4-этаж. Каркас требует этаж.</td>
+            <td><span class="pill ok">Готово</span></td>
+          </tr>
+          <tr>
+            <td>Типы этапов</td>
+            <td>Общий / нужен этаж / на выбор. Подпись «Умумий / қаватга боғланмаган».</td>
+            <td>Правила работают. Осталась дыра: «нужен этаж» ещё можно создать пустым — вопрос Д5.</td>
+            <td><span class="pill part">Частично</span></td>
+          </tr>
+          <tr>
+            <td>Умумий vs этаж</td>
+            <td>Общий расход не резать поровну на все этажи. Лимиты этажа — только на этажные работы.</td>
+            <td>Сводка этажа не делит «умумий» поровну. Кнопка «привяжите все этапы к этажу» убрана.</td>
+            <td><span class="pill ok">Готово</span></td>
+          </tr>
+          <tr>
+            <td>Жилая м²</td>
+            <td>Цена 1 м² дома = бюджет ÷ жилая (продаваемая) площадь, не брутто.</td>
+            <td>На объекте хранятся брутто и жилая. Если жилой нет — не подставляем брутто молча.</td>
+            <td><span class="pill ok">Готово</span></td>
+          </tr>
+          <tr>
+            <td>Прогресс материала</td>
+            <td>% = сколько ушло на объект по QR минус возврат, к плану сметы. Не ручная цифра.</td>
+            <td>Считается так. Возврат «объектдан ортиқча» снижает %.</td>
+            <td><span class="pill ok">Готово</span></td>
+          </tr>
+          <tr>
+            <td>Меҳнат 0/50/100 в смете</td>
+            <td>На крупном этапе (каркас 5-этаж), не в журнале квартир.</td>
+            <td>Три кнопки, не свободный ползунок. Это второй 0/50/100 — не копия журнала.</td>
+            <td><span class="pill ok">Готово</span></td>
+          </tr>
+          <tr>
+            <td>Рабочее место уста</td>
+            <td>Свои блоки, план/факт материала, 0/50/100 по труду. Без отправки прорабу «подтверди».</td>
+            <td>Есть. Отдельную очередь прораба не делали — это спор с новым ТЗ.</td>
+            <td><span class="pill ok">Готово</span></td>
+          </tr>
+          <tr>
+            <td>Возврат остатка</td>
+            <td>После работы лишнее — обратно на склад. Кладовщик принимает, остаток растёт.</td>
+            <td>Омбор → Объектдан ортиқча. Больше, чем ушло, вернуть нельзя.</td>
+            <td><span class="pill ok">Готово</span></td>
+          </tr>
+          <tr>
+            <td>Расход ↔ строка сметы</td>
+            <td>Каждый расход цепляется к строке плана. Чужое падает в «сметасиз».</td>
+            <td>Связь есть. Несвязанное видно, не пропадает.</td>
+            <td><span class="pill ok">Готово</span></td>
+          </tr>
+          <tr>
+            <td>Обязательный блок</td>
+            <td>Уста без блока не работает. Видит только свои блоки. Отдельностоящий дом тоже можно выбрать.</td>
+            <td>Сделано. Название меню оставили «Уста», не «Бригада».</td>
+            <td><span class="pill ok">Готово</span></td>
+          </tr>
+          <tr>
+            <td>Подтверждение прораба</td>
+            <td>Очередь «сделано — подтверди / отклони», и только потом зарплата.</td>
+            <td>Не делали. В новом ТЗ прораб это не закрывает, деньги после нарядчика.</td>
+            <td><span class="pill skip">Не делали</span></td>
+          </tr>
+          <tr>
+            <td>Переименовать Усталар → Бригады</td>
+            <td>Везде в интерфейсе слово «Бригада».</td>
+            <td>Не делали. Роль в программе по-прежнему «Уста».</td>
+            <td><span class="pill skip">Не делали</span></td>
+          </tr>
+        </tbody>
+      </table>
+    </section>
+
+    <!-- QUESTIONS 1 -->
+    <section class="page">
+      <div class="head">
+        <span class="brand">xBuild · статус ТЗ</span>
+        <span class="sec">Часть C · вопросы 1–5</span>
+      </div>
+      <h2>Дыры и вопросы — отметьте на встрече</h2>
+      <p>Это не «программа сломалась». Это места, где ТЗ ещё не закрыто или при работе всплыла развилка. Без вашего «да / нет» дальше легко сделать не то.</p>
+
+      <div class="q">
+        <div class="q-top"><span class="q-id">Д1 · две сметы</span><span class="pill ask">Вопрос</span></div>
+        <h3>Оставляем две страницы сметы или склеиваем в одну?</h3>
+        <p>В программе до сих пор <b>Қурилиш → Смета</b> и отдельно <b>Қават сметаси</b>. Старый ТЗ просил одну смету: этапы и этажи в одном дереве. Дерево уже есть на «Смета», вторая страница жива.</p>
+        <p class="src">Откуда: старый ТЗ, так было в проекте до этой работы. Мы вторую страницу не выключали.</p>
+        <div class="boxes">
+          <span class="box">☐ Склеить в одну сейчас</span>
+          <span class="box">☐ Оставить две, как привыкли</span>
+          <span class="box">☐ Позже, отдельным этапом</span>
+        </div>
+      </div>
+
+      <div class="q">
+        <div class="q-top"><span class="q-id">Д2 · подвал / паркинг</span><span class="pill ask">Вопрос</span></div>
+        <h3>Подвал не должен получать окна и ламинат. Делаем отдельный шаблон?</h3>
+        <p>Если завести подвал или паркинг, система может подставить <b>шаблон жилого этажа</b>: ойна, ламинат, внутренняя отделка. Для подвала это ерунда. В ТЗ просили отдельный шаблон: конструкция, гидроизоляция, инженерия — без квартирного ремонта.</p>
+        <p class="src">Откуда: старый ТЗ §4.1c. В проекте так и было, в этой линии не закрывали.</p>
+        <div class="boxes">
+          <span class="box">☐ Да, отдельный шаблон подвала / паркинга</span>
+          <span class="box">☐ Нет, будем чистить руками</span>
+          <span class="box">☐ Позже</span>
+        </div>
+      </div>
+
+      <div class="q">
+        <div class="q-top"><span class="q-id">Д3 · утверждение сметы</span><span class="pill ask">Вопрос</span></div>
+        <h3>Правка плана не должна тихо снимать утверждение. Как правильно?</h3>
+        <p>Смету утвердили. Потом поправили план — статус <b>молча</b> становится черновиком. Лимиты склада могут отключиться, никто не предупредил. ТЗ запрещает такое «тихое снятие».</p>
+        <p class="src">Откуда: старый ТЗ §4.1d. Так ведёт себя текущее сохранение плана.</p>
+        <div class="boxes">
+          <span class="box">☐ Правка не снимает утверждение</span>
+          <span class="box">☐ Спрашивать: «лимиты снимутся, продолжить?»</span>
+          <span class="box">☐ Позже</span>
+        </div>
+      </div>
+
+      <div class="q">
+        <div class="q-top"><span class="q-id">Д4 · кто ставит этаж этапу</span><span class="pill ask">Вопрос</span></div>
+        <h3>Прораб должен уметь привязать этап к этажу?</h3>
+        <p>Сейчас этаж у этапа меняет <b>только админ</b>. Прораб ведёт смету, но «повесить каркас на 5-этаж» сам не может. В ТЗ: кто управляет сметой — тот и привязывает этаж, если тип этапа это позволяет.</p>
+        <p class="src">Откуда: старый ТЗ §4.1a, права. В проекте поле закрыто на админа.</p>
+        <div class="boxes">
+          <span class="box">☐ Да, прораб тоже</span>
+          <span class="box">☐ Нет, только админ</span>
+          <span class="box">☐ Позже</span>
+        </div>
+      </div>
+
+      <div class="q">
+        <div class="q-top"><span class="q-id">Д5 · каркас × этажи</span><span class="pill ask">Вопрос</span></div>
+        <h3>Объём шаблона на весь дом не должен копироваться на каждый этаж. Верно?</h3>
+        <p>Шаблон каркаса часто написан на <b>весь дом</b> — например 600 м³ бетона. Когда делаем каркас отдельно на 12 этажей, эти 600 м³ копируются <b>на каждый</b> этаж: в плане 12 × 600. Бюджет взрывается.</p>
+        <p>Плюс: этап «нужен этаж» ещё можно создать без этажа — система ругается только при утверждении, не сразу.</p>
+        <p class="src">Откуда: всплыло, когда делали дерево «каркас × этаж». Шаблон в проекте — на здание, не на этаж.</p>
+        <div class="boxes">
+          <span class="box">☐ Делить объём дома на этажи</span>
+          <span class="box">☐ В шаблоне сразу писать объём одного этажа</span>
+          <span class="box">☐ Оставить как есть, поправим руками</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- QUESTIONS 2 -->
+    <section class="page">
+      <div class="head">
+        <span class="brand">xBuild · статус ТЗ</span>
+        <span class="sec">Часть C · вопросы 6–10</span>
+      </div>
+      <h2>Ещё вопросы</h2>
+
+      <div class="q">
+        <div class="q-top"><span class="q-id">Ж1 · журнал vs Excel</span><span class="pill ask">Вопрос</span></div>
+        <h3>Журнал сейчас проще вашего Excel. Этого достаточно?</h3>
+        <p>Что есть: этаж, квартира, группы «1-этап / 2-этап», виды работ, 0/50/100, Битган, закрытие назоратчи.</p>
+        <p>Чего нет как на листе «6-Дом»: вся цветная матрица сразу, много колонок пачкой, отдельный вид на весь дом одним взглядом как в файле. Группу колонки пишут текстом: чтобы попасть в «1-Этап», название нужно набрать <b>точно так</b>.</p>
+        <p class="src">Откуда: новый ТЗ пункт 2. Сделали рабочий журнал, не копию Excel один в один.</p>
+        <div class="boxes">
+          <span class="box">☐ Хватает, работаем так</span>
+          <span class="box">☐ Нужна сетка как Excel 6-Дом</span>
+          <span class="box">☐ Позже, после обкатки</span>
+        </div>
+      </div>
+
+      <div class="q">
+        <div class="q-top"><span class="q-id">Ж2 · наряд и смета</span><span class="pill ask">Вопрос</span></div>
+        <h3>Наряд должен сам выбирать этап сметы или человек указывает руками?</h3>
+        <p>Сейчас система пишет меҳнат в смету, <b>угадывая этап по похожему названию</b>. Если в журнале «Акфа», а в смете этап назван иначе — может попасть не туда или не попасть.</p>
+        <p class="src">Откуда: всплыло, когда связывали наряд → меҳнат. В ТЗ цепочка есть, точный ключ «эта работа журнала = этот этап сметы» не расписан.</p>
+        <div class="boxes">
+          <span class="box">☐ Нарядчик сам выбирает этап сметы</span>
+          <span class="box">☐ Справочник работ заранее привязан к смете</span>
+          <span class="box">☐ Пока угадывать по названию нормально</span>
+        </div>
+      </div>
+
+      <div class="q">
+        <div class="q-top"><span class="q-id">Н1 · два договора бригады</span><span class="pill skip">Не делали</span></div>
+        <h3>Нужны ли в этой версии два документа: черновик 100 м² и жёсткий после наряда?</h3>
+        <p>Пункт 6 нового ТЗ. Бухгалтер сейчас видит факт в меҳнат и в маош. Отдельных DOCX «первый договор / второй договор» на работу бригады нет. Шаблоны продажи квартир не трогали.</p>
+        <div class="boxes">
+          <span class="box">☐ Да, делать в этой версии</span>
+          <span class="box">☐ Нет, хватает наряда + маош</span>
+          <span class="box">☐ Позже</span>
+        </div>
+      </div>
+
+      <div class="q">
+        <div class="q-top"><span class="q-id">Н2 · подтверждение прораба</span><span class="pill skip">Не делали</span></div>
+        <h3>Прораб больше не подтверждает работу перед зарплатой. Оставляем так?</h3>
+        <p>Старый ТЗ: уста отметил → прораб подтвердил → бухгалтерия. Новый ТЗ: назоратчи закрыл → нарядчик замерил → зарплата. В превью — как в новом. Очереди прораба нет.</p>
+        <div class="boxes">
+          <span class="box">☐ Да, как в новом ТЗ</span>
+          <span class="box">☐ Нужна ещё галка прораба</span>
+          <span class="box">☐ Позже обсудим</span>
+        </div>
+      </div>
+
+      <div class="q">
+        <div class="q-top"><span class="q-id">Н3 · Уста или Бригада</span><span class="pill skip">Не делали</span></div>
+        <h3>Переименовывать «Усталар» в «Бригады»?</h3>
+        <p>Старый ТЗ просил везде слово «Бригада». В программе меню и роль — «Уста». Люди на объекте так и говорят. Не переименовывали, чтобы не путать с новым ТЗ.</p>
+        <div class="boxes">
+          <span class="box">☐ Оставить «Уста»</span>
+          <span class="box">☐ Переименовать в «Бригада»</span>
+          <span class="box">☐ Позже</span>
+        </div>
+      </div>
+
+      <div class="note" style="margin-top:12px">
+        <b>Не спрашиваем на этой встрече, если нет времени:</b>
+        скорость экрана сметы на очень большом доме; служебные индексы базы.
+        Это не правила бизнеса — чиним, если начнёт тормозить.
+      </div>
+    </section>
+
+    <!-- DECISIONS SHEET -->
+    <section class="page">
+      <div class="head">
+        <span class="brand">xBuild · статус ТЗ</span>
+        <span class="sec">Лист решений</span>
+      </div>
+      <h2>Что унести с встречи</h2>
+      <p>Один лист. Заполните на встрече — этого достаточно, чтобы не спорить потом «мы вроде договорились».</p>
+
+      <table>
+        <thead>
+          <tr><th>Код</th><th>Решение</th><th>Да</th><th>Нет</th><th>Позже</th><th>Комментарий</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>Д1</td><td>Две сметы склеить в одну</td><td class="tick">☐</td><td class="tick">☐</td><td class="tick">☐</td><td></td></tr>
+          <tr><td>Д2</td><td>Отдельный шаблон подвала / паркинга</td><td class="tick">☐</td><td class="tick">☐</td><td class="tick">☐</td><td></td></tr>
+          <tr><td>Д3</td><td>Правка плана не снимает утверждение молча</td><td class="tick">☐</td><td class="tick">☐</td><td class="tick">☐</td><td></td></tr>
+          <tr><td>Д4</td><td>Прораб может ставить этаж этапу</td><td class="tick">☐</td><td class="tick">☐</td><td class="tick">☐</td><td></td></tr>
+          <tr><td>Д5</td><td>Не копировать объём всего дома на каждый этаж</td><td class="tick">☐</td><td class="tick">☐</td><td class="tick">☐</td><td></td></tr>
+          <tr><td>Ж1</td><td>Журнал как сейчас достаточен (не копия Excel)</td><td class="tick">☐</td><td class="tick">☐</td><td class="tick">☐</td><td></td></tr>
+          <tr><td>Ж2</td><td>Нарядчик сам указывает этап сметы</td><td class="tick">☐</td><td class="tick">☐</td><td class="tick">☐</td><td></td></tr>
+          <tr><td>Н1</td><td>Два договора бригады в этой версии</td><td class="tick">☐</td><td class="tick">☐</td><td class="tick">☐</td><td></td></tr>
+          <tr><td>Н2</td><td>Зарплата без подтверждения прораба (как новый ТЗ)</td><td class="tick">☐</td><td class="tick">☐</td><td class="tick">☐</td><td></td></tr>
+          <tr><td>Н3</td><td>Оставить слово «Уста», не «Бригада»</td><td class="tick">☐</td><td class="tick">☐</td><td class="tick">☐</td><td></td></tr>
+        </tbody>
+      </table>
+
+      <h3>Зафиксировано и не переоткрываем, пока сами не скажете</h3>
+      <ul class="tight">
+        <li>Сифат назоратчиси — отдельный логин, не кадровая «Назоратчи».</li>
+        <li>Уста не закрывает работу как «готово».</li>
+        <li>Деньги — только после замера нарядчика.</li>
+        <li>0/50/100 в журнале квартир и 0/50/100 в смете этапов — два разных места.</li>
+        <li>Прораб: смета, склад, бюджет. Не ежедневное «да, сделано».</li>
+      </ul>
+
+      <div class="two" style="margin-top:14px">
+        <div class="card">
+          <h3>Дата встречи</h3>
+          <p>____________________</p>
+          <p class="small">Кто был: ____________________________</p>
+        </div>
+        <div class="card">
+          <h3>Следующий шаг после галок</h3>
+          <p>Берём только то, где стоит «да». «Позже» в код не идёт.</p>
+          <p class="small" style="margin:0">Документ: 20.08.2026 · xBuild · оба ТЗ в одном превью</p>
+        </div>
+      </div>
+    </section>
+
+  </div>
+</body>
+</html>
