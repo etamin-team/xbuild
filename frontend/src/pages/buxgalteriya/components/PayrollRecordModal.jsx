@@ -112,7 +112,7 @@ export function PayrollRecordModal({ isOpen, onClose, employees, onSave, isSavin
           <div className="flex items-start gap-2.5">
             <FileText size={16} className="mt-0.5 shrink-0 text-blue-600" />
             <p className="text-xs leading-relaxed text-blue-800">
-              Бир ходим учун маош яратади. Режадаги ва тўланган ёзувлар бухгалтерия бўлимида сақланади.
+              Бу форма HRM ходимлари учун янги маош ёзуви. Наряддан келган қаторни тўлаш учун жадвалдаги «Тўлаш» тугмасини босинг.
             </p>
           </div>
         </div>
@@ -132,7 +132,9 @@ export function PayrollRecordModal({ isOpen, onClose, employees, onSave, isSavin
             ))}
           </SelectField>
           {employees.length === 0 && (
-            <p className="mt-1.5 text-xs text-amber-600">Фаол ходимлар мавжуд эмас.</p>
+            <p className="mt-1.5 text-xs text-amber-600">
+              Фаол ходимлар йўқ. Улар HRM → Ходимларда яратилади. Наряд маоши учун бу форма керак эмас.
+            </p>
           )}
         </div>
 

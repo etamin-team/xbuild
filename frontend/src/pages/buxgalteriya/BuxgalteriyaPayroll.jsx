@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { Plus, Search, Wallet, X } from 'lucide-react';
+import { Plus, Search, Wallet, X, Check } from 'lucide-react';
 import api from '../../api';
 import { PageWrapper } from '../../components/layout/PageWrapper';
 import { PageSkeleton } from '../../components/common/Skeleton';
@@ -149,6 +149,18 @@ export default function BuxgalteriyaPayroll() {
     },
   });
 
+  const markPaidMut = useMutation({
+    mutationFn: (id) => api.post(`/buxgalteriya/payroll/${id}/mark-paid`),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['buxgalteriya-payroll'] });
+      qc.invalidateQueries({ queryKey: ['buxgalteriya-payroll-summary'] });
+      notify.success('Тўлов қайд этилди');
+    },
+    onError: (error) => {
+      notify.error(error?.message || 'Тўловни қайд этиб бўлмади');
+    },
+  });
+
   const handleSave = (form) => {
     if (!form.employeeId) throw new Error('Ходимни танланг');
 
@@ -253,12 +265,13 @@ export default function BuxgalteriyaPayroll() {
                   <th className="px-4 py-3 text-left font-semibold">Усул</th>
                   <th className="px-4 py-3 text-left font-semibold">Ҳолат</th>
                   <th className="px-4 py-3 text-left font-semibold">Изоҳ</th>
+                  <th className="px-4 py-3 text-right font-semibold">Амал</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
                 {records.length === 0 ? (
                   <tr>
-                    <td colSpan={7} className="px-6 py-10 text-center text-sm text-slate-400">
+                    <td colSpan={8} className="px-6 py-10 text-center text-sm text-slate-400">
                       <div className="flex justify-center">
                         <EmptyState
                           icon={Wallet}
@@ -288,6 +301,19 @@ export default function BuxgalteriyaPayroll() {
                             <span>{naryadDisplayNote(record)}</span>
                           </span>
                         ) : (record.notes || '—')}
+                      </td>
+                      <td className="px-4 py-3 text-right">
+                        {record.status !== 'paid' && (
+                          <Button
+                            size="sm"
+                            variant="success"
+                            icon={<Check size={13} />}
+                            loading={markPaidMut.isPending && markPaidMut.variables === record.id}
+                            onClick={() => markPaidMut.mutate(record.id)}
+                          >
+                            Тўлаш
+                          </Button>
+                        )}
                       </td>
                     </tr>
                   ))
