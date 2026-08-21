@@ -165,10 +165,12 @@ router.post('/:id/mark-paid', requireBuxgalteriyaWrite, async (req, res, next) =
     if (!existing) return notFound(res);
     existing.status = 'paid';
     existing.paidAt = existing.paidAt || existing.paymentDate || new Date();
-    if (req.body.paymentDate) existing.paymentDate = req.body.paymentDate;
-    if (req.body.paymentMethod) existing.paymentMethod = req.body.paymentMethod;
+    if (!existing.paymentDate) existing.paymentDate = existing.paidAt;
+    const body = req.body || {};
+    if (body.paymentDate) existing.paymentDate = body.paymentDate;
+    if (body.paymentMethod) existing.paymentMethod = body.paymentMethod;
     await existing.save();
-    return success(res, existing, 'Paid');
+    return success(res, existing.toObject(), 'Paid');
   } catch (err) { next(err); }
 });
 

@@ -150,9 +150,9 @@ export default function BuxgalteriyaPayroll() {
   });
 
   const markPaidMut = useMutation({
-    mutationFn: (id) => api.post(`/buxgalteriya/payroll/${id}/mark-paid`),
+    mutationFn: (id) => api.post(`/buxgalteriya/payroll/${id}/mark-paid`, {}),
     onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ['buxgalteriya-payroll'] });
+      qc.invalidateQueries({ queryKey: ['buxgalteriya-payroll', queryParams] });
       qc.invalidateQueries({ queryKey: ['buxgalteriya-payroll-summary'] });
       notify.success('Тўлов қайд этилди');
     },
@@ -183,7 +183,7 @@ export default function BuxgalteriyaPayroll() {
       title="Бухгалтерия маоши"
       subtitle="Маош тўловлари — режада ва тўланган"
       actions={(
-        <Button onClick={() => setModalOpen(true)} icon={<Plus size={15} />}>
+        <Button type="button" onClick={() => setModalOpen(true)} icon={<Plus size={15} />}>
           Маош ёзуви
         </Button>
       )}
@@ -205,6 +205,11 @@ export default function BuxgalteriyaPayroll() {
           </p>
         </div>
       </div>
+
+      <p className="rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-600">
+        Наряддан келган қаторни тўлаш учун ўнг томондаги <b>Тўлаш</b> ни босинг. Янги ходим яратиш шарт эмас — бу аллақачон ўлчов бўйича маош.
+        «Маош ёзуви» фақат HRM ходимлари учун.
+      </p>
 
       <div className="flex flex-wrap items-center gap-2">
         {STATUS_FILTERS.map((option) => (
@@ -305,6 +310,7 @@ export default function BuxgalteriyaPayroll() {
                       <td className="px-4 py-3 text-right">
                         {record.status !== 'paid' && (
                           <Button
+                            type="button"
                             size="sm"
                             variant="success"
                             icon={<Check size={13} />}
