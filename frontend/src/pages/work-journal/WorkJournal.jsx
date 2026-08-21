@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { LayoutGrid, Plus } from 'lucide-react';
+import { ChevronDown, LayoutGrid, Loader2, Plus } from 'lucide-react';
 import toast from 'react-hot-toast';
 import api from '../../api';
 import { PageWrapper } from '../../components/layout/PageWrapper';
@@ -31,6 +31,86 @@ function etapNumber(name) {
 
 function cellKey(aptId, typeId) {
   return `${aptId}:${typeId}`;
+}
+
+function EtapPicker({ etaps, value, onChange, onAdd, adding }) {
+  const [open, setOpen] = useState(false);
+  const boxRef = useRef(null);
+  const ordered = useMemo(
+    () => [...(etaps || [])].sort((a, b) => {
+      const na = etapNumber(a.name);
+      const nb = etapNumber(b.name);
+      if (na !== nb) return na - nb;
+      return (Number(a.sortOrder) || 0) - (Number(b.sortOrder) || 0);
+    }),
+    [etaps],
+  );
+
+  useEffect(() => {
+    const hide = (e) => {
+      if (boxRef.current && !boxRef.current.contains(e.target)) setOpen(false);
+    };
+    document.addEventListener('mousedown', hide);
+    return () => document.removeEventListener('mousedown', hide);
+  }, []);
+
+  return (
+    <div ref={boxRef} className="relative">
+      <button
+        type="button"
+        className="input flex items-center justify-between text-left"
+        onClick={() => setOpen((v) => !v)}
+      >
+        <span className={value ? 'text-slate-900' : 'text-slate-400'}>
+          {value || 'Этапни танланг'}
+        </span>
+        <ChevronDown size={16} className={cn('shrink-0 text-slate-400 transition-transform', open && 'rotate-180')} />
+      </button>
+      {open && (
+        <div className="mt-1 flex w-full flex-col overflow-hidden rounded-lg border border-slate-200 bg-white shadow-lg">
+          <div className="shrink-0 border-b border-slate-100 bg-white">
+            <button
+              type="button"
+              disabled={adding}
+              onClick={onAdd}
+              className="flex w-full items-center justify-center gap-1.5 bg-blue-600 px-3 py-2.5 text-sm font-semibold text-white hover:bg-blue-700 disabled:opacity-60"
+            >
+              {adding ? <Loader2 size={14} className="animate-spin" /> : <Plus size={14} />}
+              Этап қўшиш
+            </button>
+            <button
+              type="button"
+              onClick={() => { onChange(''); setOpen(false); }}
+              className={cn(
+                'w-full px-3 py-2 text-left text-sm',
+                !value ? 'bg-slate-50 font-medium text-slate-700' : 'text-slate-500 hover:bg-slate-50',
+              )}
+            >
+              Этапни танланг
+            </button>
+          </div>
+          <div className="max-h-36 overflow-y-auto">
+            {ordered.map((etap) => {
+              const active = value === etap.name;
+              return (
+                <button
+                  key={etap._id}
+                  type="button"
+                  onClick={() => { onChange(etap.name); setOpen(false); }}
+                  className={cn(
+                    'w-full px-3 py-2 text-left text-sm',
+                    active ? 'bg-blue-50 font-medium text-blue-700' : 'text-slate-800 hover:bg-slate-50',
+                  )}
+                >
+                  {etap.name}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
+    </div>
+  );
 }
 
 function personName(p) {
@@ -475,14 +555,6 @@ export default function WorkJournal() {
             >
               Қўшиш
             </Button>
-            <Button
-              type="button"
-              icon={<Plus size={14} />}
-              loading={etapMut.isPending}
-              onClick={() => etapMut.mutate()}
-            >
-              Этап қўшиш
-            </Button>
           </>
         }
       >
@@ -492,16 +564,13 @@ export default function WorkJournal() {
           </p>
           <div>
             <label className="label">Этап</label>
-            <select
-              className="input"
+            <EtapPicker
+              etaps={etaps}
               value={typeForm.groupName}
-              onChange={(e) => setTypeForm((s) => ({ ...s, groupName: e.target.value }))}
-            >
-              <option value="">Этапни танланг</option>
-              {[...etaps].sort((a, b) => etapNumber(a.name) - etapNumber(b.name)).map((etap) => (
-                <option key={etap._id} value={etap.name}>{etap.name}</option>
-              ))}
-            </select>
+              onChange={(groupName) => setTypeForm((s) => ({ ...s, groupName }))}
+              onAdd={() => etapMut.mutate()}
+              adding={etapMut.isPending}
+            />
           </div>
           <div>
             <label className="label">Меҳнат (смета)</label>
