@@ -74,6 +74,107 @@ function pickStage(stages, floorNumber) {
   );
 }
 
+function ratePreviewFromLoaded({ stages, floorSmeta, workTypeName, preferredUnit, floorNumber }) {
+  const stage = pickStage(stages, floorNumber);
+  if (!stage) {
+    return {
+      unitPrice: 0,
+      matched: false,
+      source: null,
+      itemDescription: null,
+      stageName: null,
+      stageId: null,
+    };
+  }
+  const otherItems = (stages || [])
+    .filter((s) => String(s._id) !== String(stage._id))
+    .flatMap((s) => s.smetaItems || []);
+  const rate = pickLaborRate({
+    floorItems: floorSmeta?.items,
+    stageItems: stage.smetaItems,
+    otherItems,
+    workTypeName,
+    preferredUnit,
+  });
+  return {
+    unitPrice: Number(rate.item?.unitPrice) || 0,
+    matched: Boolean(rate.item),
+    source: rate.source,
+    itemDescription: rate.item?.description || null,
+    stageName: stage.name || null,
+    stageId: stage._id || null,
+  };
+}
+
+async function previewRatesForCells(tenantId, cells) {
+  if (!cells?.length) return new Map();
+  const projectIds = [...new Set(cells.map((c) => String(c.projectId?._id || c.projectId)).filter((id) => id && id !== 'undefined'))];
+  const [stages, floorSmetas] = await Promise.all([
+    Stage.find({ tenantId, projectId: { $in: projectIds } }).lean(),
+    FloorSmeta.find({ tenantId, projectId: { $in: projectIds } }).lean(),
+  ]);
+  const stagesByProject = new Map();
+  stages.forEach((stage) => {
+    const key = String(stage.projectId);
+    if (!stagesByProject.has(key)) stagesByProject.set(key, []);
+    stagesByProject.get(key).push(stage);
+  });
+  const floorByKey = new Map();
+  floorSmetas.forEach((row) => {
+    floorByKey.set(`${row.projectId}:${row.floorNumber}`, row);
+  });
+
+  const out = new Map();
+  cells.forEach((cell) => {
+    const projectId = String(cell.projectId?._id || cell.projectId);
+    const floorNumber = cell.apartmentId?.floor ?? cell.apartment?.floor ?? cell.floorNumber;
+    const workType = cell.workTypeId && typeof cell.workTypeId === 'object' ? cell.workTypeId : cell.workType;
+    out.set(String(cell._id), ratePreviewFromLoaded({
+      stages: stagesByProject.get(projectId) || [],
+      floorSmeta: floorByKey.get(`${projectId}:${floorNumber}`) || null,
+      workTypeName: workType?.name,
+      preferredUnit: workType?.unit || cell.naryadUnit,
+      floorNumber,
+    }));
+  });
+  return out;
+}
+
+async function returnNaryadLabor({ tenantId, cell }) {
+  const payroll = await BuxgalteriyaPayroll.findOne({ tenantId, naryadCellId: cell._id });
+  if (payroll?.status === 'paid') {
+    const err = new Error('Бухгалтер тўлаб бўлган — ўлчовни бекор қилиб бўлмайди');
+    err.status = 409;
+    throw err;
+  }
+
+  const expense = await StageExpense.findOne({ tenantId, naryadCellId: cell._id });
+  if (!cell.naryadAt && !expense) {
+    const err = new Error('Бу иш ҳали ўлчанмаган');
+    err.status = 400;
+    throw err;
+  }
+
+  if (payroll) await BuxgalteriyaPayroll.deleteOne({ _id: payroll._id, tenantId });
+  if (expense) {
+    await StageExpense.deleteOne({ _id: expense._id, tenantId });
+    await syncStageBudgetFromExpenses(expense.stageId, tenantId);
+  }
+
+  const updated = await WorkJournalCell.findOneAndUpdate(
+    { _id: cell._id, tenantId },
+    { $set: { naryadQty: null, naryadUnit: 'м²', naryadAt: null, naryadBy: null } },
+    { new: true }
+  );
+
+  return {
+    cell: updated || cell,
+    payrollDeleted: Boolean(payroll),
+    expenseDeleted: Boolean(expense),
+    amount: expense?.amount || 0,
+  };
+}
+
 async function syncStageBudgetFromExpenses(stageId, tenantId) {
   const expenses = await StageExpense.find({ stageId, tenantId }).lean();
   const cats = { materials: 0, labor: 0, equipment: 0, logistics: 0, admin: 0 };
@@ -282,5 +383,7 @@ module.exports = {
   LABOR_FROM_NARYAD_ONLY,
   naryadSourceNote,
   writeNaryadLabor,
+  returnNaryadLabor,
+  previewRatesForCells,
   syncStageBudgetFromExpenses,
 };

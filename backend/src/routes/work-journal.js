@@ -10,8 +10,9 @@ const Project = require('../models/Project');
 const User = require('../models/User');
 const { DEFAULT_WORK_TYPES } = require('../utils/workJournalDefaults');
 const { assignedBlockIds, canAccessBlock, isBlockScopedRole } = require('../utils/blockScope');
-const { writeNaryadLabor } = require('../services/naryadLabor');
+const { writeNaryadLabor, returnNaryadLabor, previewRatesForCells } = require('../services/naryadLabor');
 const StageExpense = require('../models/StageExpense');
+const BuxgalteriyaPayroll = require('../models/BuxgalteriyaPayroll');
 const { success, created, error, forbidden, notFound } = require('../utils/response');
 
 router.use(authenticate);
@@ -347,6 +348,8 @@ router.get('/naryad', authorize(...NARYAD_ROLES), async (req, res, next) => {
       .sort({ closedAt: -1 })
       .lean();
 
+    const rates = await previewRatesForCells(req.tenantId, items);
+
     return success(res, items.map((c) => ({
       _id: c._id,
       project: c.projectId,
@@ -358,7 +361,67 @@ router.get('/naryad', authorize(...NARYAD_ROLES), async (req, res, next) => {
       inspectorPercent: c.inspectorPercent,
       closedAt: c.closedAt,
       closedBy: personPayload(c.closedBy),
+      rate: rates.get(String(c._id)) || null,
     })));
+  } catch (err) { next(err); }
+});
+
+router.get('/naryad/measured', authorize(...NARYAD_ROLES), async (req, res, next) => {
+  try {
+    const filter = {
+      tenantId: req.tenantId,
+      closedAt: { $ne: null },
+      naryadAt: { $ne: null },
+    };
+    if (req.query.projectId) {
+      const loaded = await loadBlock(req, req.query.projectId);
+      if (loaded.err) return error(res, loaded.err, loaded.status || 400);
+      filter.projectId = loaded.project._id;
+    } else if (isBlockScopedRole(req.user.role)) {
+      const ids = assignedBlockIds(req.user);
+      filter.projectId = { $in: ids.length ? ids : ['000000000000000000000000'] };
+    }
+
+    const items = await WorkJournalCell.find(filter)
+      .populate('projectId', 'name blockName')
+      .populate('apartmentId', 'number floor area')
+      .populate('workTypeId', 'name groupName unit')
+      .populate('naryadBy', 'firstName lastName role')
+      .sort({ naryadAt: -1 })
+      .limit(200)
+      .lean();
+
+    const cellIds = items.map((c) => c._id);
+    const [expenses, payrolls] = await Promise.all([
+      StageExpense.find({ tenantId: req.tenantId, naryadCellId: { $in: cellIds } })
+        .select('naryadCellId qty unit unitPrice amount description')
+        .lean(),
+      BuxgalteriyaPayroll.find({ tenantId: req.tenantId, naryadCellId: { $in: cellIds } })
+        .select('naryadCellId status amount employeeName')
+        .lean(),
+    ]);
+    const expenseByCell = new Map(expenses.map((e) => [String(e.naryadCellId), e]));
+    const payrollByCell = new Map(payrolls.map((p) => [String(p.naryadCellId), p]));
+
+    return success(res, items.map((c) => {
+      const expense = expenseByCell.get(String(c._id));
+      const payroll = payrollByCell.get(String(c._id));
+      return {
+        _id: c._id,
+        project: c.projectId,
+        apartment: c.apartmentId,
+        workType: c.workTypeId,
+        floorNumber: c.floorNumber,
+        unit: c.naryadUnit || c.workTypeId?.unit || 'м²',
+        naryadQty: c.naryadQty,
+        naryadAt: c.naryadAt,
+        naryadBy: personPayload(c.naryadBy),
+        unitPrice: expense?.unitPrice ?? 0,
+        amount: expense?.amount ?? 0,
+        payrollStatus: payroll?.status || (expense?.amount > 0 ? 'missing' : 'none'),
+        canReturn: payroll?.status !== 'paid',
+      };
+    }));
   } catch (err) { next(err); }
 });
 
@@ -406,6 +469,25 @@ router.post('/naryad/:cellId', authorize(...NARYAD_ROLES), async (req, res, next
       : result.payroll
       ? 'Ўлчов сақланди — меҳнат ва маош ёзилди'
       : 'Ўлчов сақланди — сметада нарх йўқ, маош ёзилмади');
+  } catch (err) {
+    if (err.status) return error(res, err.message, err.status);
+    next(err);
+  }
+});
+
+router.post('/naryad/:cellId/return', authorize(...NARYAD_ROLES), async (req, res, next) => {
+  try {
+    const cell = await WorkJournalCell.findOne({ _id: req.params.cellId, tenantId: req.tenantId });
+    if (!cell) return notFound(res, 'Ёпилган иш топилмади');
+    if (!canAccessBlock(req.user, cell.projectId)) return forbidden(res, 'Бу блокка рухсат йўқ');
+
+    const result = await returnNaryadLabor({ tenantId: req.tenantId, cell });
+    return success(res, {
+      _id: result.cell._id,
+      naryadAt: result.cell.naryadAt,
+      payrollDeleted: result.payrollDeleted,
+      expenseDeleted: result.expenseDeleted,
+    }, 'Ўлчов бекор қилинди — қатор яна нарядга қайтди');
   } catch (err) {
     if (err.status) return error(res, err.message, err.status);
     next(err);
