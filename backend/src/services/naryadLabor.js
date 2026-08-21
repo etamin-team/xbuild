@@ -399,6 +399,9 @@ async function collectMehnatOptions(tenantId, projectId) {
     const name = String(item.description || '').trim();
     if (!name) return;
     const unit = String(item.unit || 'м²').trim() || 'м²';
+    const unitNorm = normalizeName(unit);
+    const journalUnit = unitNorm === 'м²' || unitNorm === 'м2' || unitNorm === 'м' || unitNorm === 'дона' || unitNorm === 'шт';
+    if (!journalUnit) return;
     const key = `${normalizeName(name)}|${normalizeName(unit)}`;
     const prev = byKey.get(key);
     if (!prev || unitPrice > prev.unitPrice) {
