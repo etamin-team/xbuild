@@ -10,9 +10,10 @@ const Project = require('../models/Project');
 const User = require('../models/User');
 const { DEFAULT_WORK_TYPES } = require('../utils/workJournalDefaults');
 const { assignedBlockIds, canAccessBlock, isBlockScopedRole } = require('../utils/blockScope');
-const { writeNaryadLabor, returnNaryadLabor, previewRatesForCells } = require('../services/naryadLabor');
+const { writeNaryadLabor, returnNaryadLabor, previewRatesForCells, collectMehnatOptions } = require('../services/naryadLabor');
 const StageExpense = require('../models/StageExpense');
 const BuxgalteriyaPayroll = require('../models/BuxgalteriyaPayroll');
+const WorkJournalEtap = require('../models/WorkJournalEtap');
 const { success, created, error, forbidden, notFound } = require('../utils/response');
 
 router.use(authenticate);
@@ -32,6 +33,32 @@ function personPayload(u) {
     lastName: u.lastName,
     role: u.role,
   };
+}
+
+const DEFAULT_ETAPS = ['1-Этап', '2-Этап', '3-Этап'];
+
+async function ensureDefaultEtaps(tenantId, userId) {
+  const existing = await WorkJournalEtap.find({ tenantId }).lean();
+  const names = new Set(existing.map((row) => row.name));
+  const fromTypes = await WorkType.distinct('groupName', { tenantId, isActive: true });
+  let order = existing.reduce((max, row) => Math.max(max, Number(row.sortOrder) || 0), 0);
+  const toAdd = [];
+  for (const name of [...DEFAULT_ETAPS, ...fromTypes]) {
+    const trimmed = String(name || '').trim();
+    if (!trimmed || names.has(trimmed)) continue;
+    names.add(trimmed);
+    order += 10;
+    toAdd.push({ tenantId, name: trimmed, sortOrder: order, createdBy: userId });
+  }
+  if (toAdd.length) await WorkJournalEtap.insertMany(toAdd);
+}
+
+function nextEtapName(etaps) {
+  const nums = (etaps || []).map((row) => {
+    const match = String(row.name || '').match(/(\d+)/);
+    return match ? Number(match[1]) : 0;
+  });
+  return `${Math.max(0, ...nums) + 1}-Этап`;
 }
 
 async function ensureDefaultWorkTypes(tenantId, userId) {
@@ -108,19 +135,54 @@ router.post('/types', authorize(...MANAGE_TYPE_ROLES), async (req, res, next) =>
   try {
     const name = String(req.body.name || '').trim();
     const groupName = String(req.body.groupName || '').trim();
+    const projectId = req.body.projectId;
     if (!name || !groupName) return error(res, 'Ном ва этап керак', 400);
+    if (!projectId) return error(res, 'Блокни танланг', 400);
+    const loaded = await loadBlock(req, projectId);
+    if (loaded.err) return error(res, loaded.err, loaded.status || 400);
+
+    await ensureDefaultEtaps(req.tenantId, req.user._id);
+    const etap = await WorkJournalEtap.findOne({ tenantId: req.tenantId, name: groupName }).lean();
+    if (!etap) return error(res, 'Аввал этапни танланг ёки қўшинг', 400);
+
+    const options = await collectMehnatOptions(req.tenantId, loaded.project._id);
+    const picked = options.find((row) => row.name === name);
+    if (!picked) {
+      return error(res, 'Бу иш смета меҳнатида йўқ. Аввал сметага меҳнат қаторини қўшинг.', 400);
+    }
+
     const max = await WorkType.findOne({ tenantId: req.tenantId }).sort({ sortOrder: -1 }).select('sortOrder').lean();
     const doc = await WorkType.create({
       tenantId: req.tenantId,
-      name,
-      groupName,
-      unit: String(req.body.unit || 'м²').trim() || 'м²',
+      name: picked.name,
+      groupName: etap.name,
+      unit: picked.unit,
       sortOrder: Number(req.body.sortOrder) || ((max?.sortOrder || 0) + 10),
       createdBy: req.user._id,
     });
     return created(res, doc, 'Иш тури қўшилди');
   } catch (err) {
     if (err.code === 11000) return error(res, 'Бу иш тури аллақачон бор', 409);
+    next(err);
+  }
+});
+
+router.post('/etaps', authorize(...MANAGE_TYPE_ROLES), async (req, res, next) => {
+  try {
+    await ensureDefaultEtaps(req.tenantId, req.user._id);
+    const existing = await WorkJournalEtap.find({ tenantId: req.tenantId }).sort({ sortOrder: 1 }).lean();
+    const requested = String(req.body.name || '').trim();
+    const name = requested || nextEtapName(existing);
+    const maxOrder = existing.reduce((max, row) => Math.max(max, Number(row.sortOrder) || 0), 0);
+    const doc = await WorkJournalEtap.create({
+      tenantId: req.tenantId,
+      name,
+      sortOrder: maxOrder + 10,
+      createdBy: req.user._id,
+    });
+    return created(res, doc, 'Этап қўшилди');
+  } catch (err) {
+    if (err.code === 11000) return error(res, 'Бу этап аллақачон бор', 409);
     next(err);
   }
 });
@@ -145,8 +207,9 @@ router.get('/', authorize(...VIEW_ROLES), async (req, res, next) => {
     if (loaded.err) return error(res, loaded.err, loaded.status || 400);
 
     await ensureDefaultWorkTypes(req.tenantId, req.user._id);
+    await ensureDefaultEtaps(req.tenantId, req.user._id);
 
-    const [workTypes, apartments, cells, rows, people] = await Promise.all([
+    const [workTypes, apartments, cells, rows, people, etaps, mehnatOptions] = await Promise.all([
       WorkType.find({ tenantId: req.tenantId, isActive: true }).sort({ sortOrder: 1, name: 1 }).lean(),
       Apartment.find({ tenantId: req.tenantId, projectId }).select('number floor entrance area').sort({ floor: 1, number: 1 }).lean(),
       WorkJournalCell.find({ tenantId: req.tenantId, projectId }).lean(),
@@ -159,6 +222,8 @@ router.get('/', authorize(...VIEW_ROLES), async (req, res, next) => {
         isActive: true,
         role: { $in: ['usta', 'quality_inspector'] },
       }).select('firstName lastName role assignedBlocks').lean(),
+      WorkJournalEtap.find({ tenantId: req.tenantId }).sort({ sortOrder: 1, name: 1 }).lean(),
+      collectMehnatOptions(req.tenantId, loaded.project._id),
     ]);
 
     const cellMap = {};
@@ -193,7 +258,12 @@ router.get('/', authorize(...VIEW_ROLES), async (req, res, next) => {
         name: loaded.project.name,
         blockName: loaded.project.blockName,
         floors: loaded.project.floors,
+        podvalFloors: loaded.project.podvalFloors,
+        parkingFloors: loaded.project.parkingFloors,
+        basementFloors: loaded.project.basementFloors,
       },
+      etaps: etaps.map((row) => ({ _id: row._id, name: row.name, sortOrder: row.sortOrder })),
+      mehnatOptions,
       workTypes,
       apartments,
       cells: cellMap,

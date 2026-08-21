@@ -9,10 +9,16 @@ import { Modal } from '../../components/common/Modal';
 import { EmptyState } from '../../components/common/EmptyState';
 import { PageSkeleton } from '../../components/common/Skeleton';
 import { useAuthStore } from '../../store/authStore';
-import { floorLabel } from '../../components/common/qrLabel';
+import { floorLabelFor } from '../../components/common/qrLabel';
+import { formatCurrency } from '../../utils/format';
 import { cn } from '../../utils/cn';
 
 const PERCENTS = [0, 50, 100];
+const COL_W = 220;
+const FLOOR_W = 168;
+const APT_W = 148;
+const PEOPLE_W = 220;
+const ROW_H = 76;
 
 function cellKey(aptId, typeId) {
   return `${aptId}:${typeId}`;
@@ -25,15 +31,15 @@ function personName(p) {
 
 function CellFace({ cell }) {
   if (cell?.closedAt) {
-    return <span className="text-[11px] font-bold text-emerald-700">Битган</span>;
+    return <span className="text-sm font-bold text-emerald-700">Битган</span>;
   }
   const u = cell?.ustaPercent;
   const n = cell?.inspectorPercent;
   if (u == null && n == null) {
-    return <span className="text-slate-300">—</span>;
+    return <span className="text-lg text-slate-300">—</span>;
   }
   return (
-    <div className="leading-tight text-[10px] text-slate-600">
+    <div className="leading-tight text-xs text-slate-600">
       <div>У {u == null ? '—' : `${u}%`}</div>
       <div>Н {n == null ? '—' : `${n}%`}</div>
     </div>
@@ -85,7 +91,7 @@ export default function WorkJournal() {
   const [projectId, setProjectId] = useState('');
   const [openCell, setOpenCell] = useState(null);
   const [showTypeModal, setShowTypeModal] = useState(false);
-  const [typeForm, setTypeForm] = useState({ name: '', groupName: '1-Этап', unit: 'м²' });
+  const [typeForm, setTypeForm] = useState({ name: '', groupName: '' });
   const popRef = useRef(null);
 
   const { data: blocks = [], isLoading: blocksLoading } = useQuery({
@@ -134,10 +140,19 @@ export default function WorkJournal() {
     onSuccess: () => {
       toast.success('Иш тури қўшилди');
       setShowTypeModal(false);
-      setTypeForm({ name: '', groupName: '1-Этап', unit: 'м²' });
+      setTypeForm({ name: '', groupName: journal?.etaps?.[0]?.name || '' });
       invalidate();
     },
     onError: (e) => toast.error(e?.message || 'Қўшиб бўлмади'),
+  });
+
+  const etapMut = useMutation({
+    mutationFn: () => api.post('/work-journal/etaps', {}),
+    onSuccess: (res) => {
+      toast.success(res?.message || 'Этап қўшилди');
+      invalidate();
+    },
+    onError: (e) => toast.error(e?.message || 'Этап қўшилмади'),
   });
 
   useEffect(() => {
@@ -148,14 +163,40 @@ export default function WorkJournal() {
     return () => document.removeEventListener('mousedown', hide);
   }, []);
 
+  const etaps = journal?.etaps || [];
+  const workTypes = journal?.workTypes || [];
+  const mehnatOptions = journal?.mehnatOptions || [];
+
   const groups = useMemo(() => {
-    const map = new Map();
-    for (const t of journal?.workTypes || []) {
-      if (!map.has(t.groupName)) map.set(t.groupName, []);
-      map.get(t.groupName).push(t);
+    const used = new Set();
+    const list = [];
+    for (const etap of etaps) {
+      const types = workTypes.filter((t) => t.groupName === etap.name);
+      types.forEach((t) => used.add(t._id));
+      list.push([etap.name, types]);
     }
-    return [...map.entries()];
-  }, [journal]);
+    const leftover = workTypes.filter((t) => !used.has(t._id));
+    if (leftover.length) {
+      const byGroup = new Map();
+      leftover.forEach((t) => {
+        const key = t.groupName || 'Бошқа';
+        if (!byGroup.has(key)) byGroup.set(key, []);
+        byGroup.get(key).push(t);
+      });
+      byGroup.forEach((types, name) => list.push([name, types]));
+    }
+    return list;
+  }, [etaps, workTypes]);
+
+  const takenNames = useMemo(() => new Set(workTypes.map((t) => t.name)), [workTypes]);
+  const availableMehnat = mehnatOptions.filter((row) => !takenNames.has(row.name));
+  const selectedMehnat = mehnatOptions.find((row) => row.name === typeForm.name) || null;
+
+  useEffect(() => {
+    if (!typeForm.groupName && etaps[0]?.name) {
+      setTypeForm((s) => ({ ...s, groupName: etaps[0].name }));
+    }
+  }, [etaps, typeForm.groupName]);
 
   const pickPercent = (apartmentId, workTypeId, field, percent) => {
     percentMut.mutate({ projectId, apartmentId, workTypeId, field, percent });
@@ -180,13 +221,20 @@ export default function WorkJournal() {
   return (
     <PageWrapper
       title="Иш жараёни"
-      subtitle="Қават + хонадон × иш тури. Ёпиш учун сметада шу ном билан меҳнат нархи бўлиши шарт."
+      subtitle="Қават ва хонадон — шу блокдан. Иш турини смета меҳнатидан танлайсиз, қўлда ёзмайсиз."
       actions={canManageTypes ? (
-        <Button size="sm" icon={<Plus size={14} />} onClick={() => setShowTypeModal(true)}>Иш тури</Button>
+        <div className="flex flex-wrap gap-2">
+          <Button type="button" size="sm" variant="secondary" icon={<Plus size={14} />} loading={etapMut.isPending} onClick={() => etapMut.mutate()}>
+            Этап
+          </Button>
+          <Button type="button" size="sm" icon={<Plus size={14} />} onClick={() => setShowTypeModal(true)}>
+            Иш тури
+          </Button>
+        </div>
       ) : null}
     >
       <div className="flex flex-wrap items-center gap-3">
-        <label className="text-xs font-semibold text-slate-500">Блок</label>
+        <label className="text-sm font-semibold text-slate-500">Блок</label>
         <select
           className="input max-w-xs"
           value={projectId}
@@ -198,7 +246,7 @@ export default function WorkJournal() {
             </option>
           ))}
         </select>
-        <p className="text-[11px] text-slate-400">У = уста, Н = сифат назоратчиси. Битган = ёпилган (нарядчик).</p>
+        <p className="text-xs text-slate-400">У = уста, Н = сифат назоратчиси. Битган = ёпилган (нарядчик). Кўп этап бўлса жадвални чап-ўнг суринг.</p>
       </div>
 
       {isLoading || !journal ? (
@@ -211,30 +259,38 @@ export default function WorkJournal() {
           className="min-h-[20rem]"
         />
       ) : (
-        <div className="overflow-auto rounded-2xl border border-slate-200 bg-white">
-          <table className="min-w-max border-collapse text-left">
+        <div className="min-h-[70vh] overflow-auto rounded-2xl border border-slate-200 bg-white">
+          <table className="border-collapse text-left" style={{ minWidth: FLOOR_W + APT_W + PEOPLE_W * 2 + Math.max(groups.reduce((n, [, types]) => n + Math.max(types.length, 1), 0), 1) * COL_W }}>
             <thead>
               <tr className="bg-slate-50">
-                <th rowSpan={2} className="sticky left-0 z-20 border-b border-r border-slate-200 bg-slate-50 px-3 py-2 text-[11px] font-bold text-slate-500">Қават</th>
-                <th rowSpan={2} className="sticky left-[72px] z-20 border-b border-r border-slate-200 bg-slate-50 px-3 py-2 text-[11px] font-bold text-slate-500">Хонадон</th>
-                <th rowSpan={2} className="border-b border-r border-slate-200 px-3 py-2 text-[11px] font-bold text-slate-500">Уста</th>
-                <th rowSpan={2} className="border-b border-r border-slate-200 px-3 py-2 text-[11px] font-bold text-slate-500">Назоратчи</th>
+                <th rowSpan={2} className="sticky z-20 border-b border-r border-slate-200 bg-slate-50 px-4 py-4 text-sm font-bold text-slate-500" style={{ left: 0, minWidth: FLOOR_W, width: FLOOR_W }}>Қават</th>
+                <th rowSpan={2} className="sticky z-20 border-b border-r border-slate-200 bg-slate-50 px-4 py-4 text-sm font-bold text-slate-500" style={{ left: FLOOR_W, minWidth: APT_W, width: APT_W }}>Хонадон</th>
+                <th rowSpan={2} className="border-b border-r border-slate-200 px-4 py-4 text-sm font-bold text-slate-500" style={{ minWidth: PEOPLE_W, width: PEOPLE_W }}>Уста</th>
+                <th rowSpan={2} className="border-b border-r border-slate-200 px-4 py-4 text-sm font-bold text-slate-500" style={{ minWidth: PEOPLE_W, width: PEOPLE_W }}>Назоратчи</th>
                 {groups.map(([group, types]) => (
                   <th
                     key={group}
-                    colSpan={types.length}
-                    className="border-b border-l border-slate-200 px-2 py-1.5 text-center text-[11px] font-bold text-slate-700"
+                    colSpan={Math.max(types.length, 1)}
+                    className="border-b border-l border-slate-200 px-3 py-3 text-center text-sm font-bold text-slate-800"
                   >
                     {group}
                   </th>
                 ))}
               </tr>
               <tr className="bg-slate-50">
-                {groups.flatMap(([, types]) => types).map((t) => (
-                  <th key={t._id} className="border-b border-l border-slate-200 px-1.5 py-2 text-center text-[10px] font-semibold text-slate-500 max-w-[88px]">
-                    <span className="line-clamp-2">{t.name}</span>
-                    <span className="mt-0.5 block text-[9px] font-medium normal-case tracking-normal text-slate-400">{t.unit || 'м²'}</span>
-                  </th>
+                {groups.flatMap(([group, types]) => (
+                  types.length
+                    ? types.map((t) => (
+                      <th key={t._id} className="border-b border-l border-slate-200 px-3 py-3 text-center text-sm font-semibold text-slate-600" style={{ minWidth: COL_W, width: COL_W }}>
+                        <span className="block leading-snug">{t.name}</span>
+                        <span className="mt-1 block text-xs font-medium text-slate-400">{t.unit || 'м²'}</span>
+                      </th>
+                    ))
+                    : [(
+                      <th key={`${group}-empty`} className="border-b border-l border-slate-200 px-3 py-3 text-center text-xs font-medium text-slate-400" style={{ minWidth: COL_W, width: COL_W }}>
+                        Иш тури йўқ
+                      </th>
+                    )]
                 ))}
               </tr>
             </thead>
@@ -243,16 +299,16 @@ export default function WorkJournal() {
                 const row = journal.rows?.[apt._id] || {};
                 return (
                   <tr key={apt._id} className="hover:bg-slate-50/80">
-                    <td className="sticky left-0 z-10 border-b border-r border-slate-100 bg-white px-3 py-1.5 text-xs font-semibold text-slate-600 whitespace-nowrap">
-                      {floorLabel(apt.floor)}
+                    <td className="sticky z-10 border-b border-r border-slate-100 bg-white px-4 text-base font-semibold text-slate-700 whitespace-nowrap" style={{ left: 0, minWidth: FLOOR_W, height: ROW_H }}>
+                      {floorLabelFor(journal.project, apt.floor)}
                     </td>
-                    <td className="sticky left-[72px] z-10 border-b border-r border-slate-100 bg-white px-3 py-1.5 text-xs font-bold text-slate-800 whitespace-nowrap">
+                    <td className="sticky z-10 border-b border-r border-slate-100 bg-white px-4 text-lg font-bold text-slate-900 whitespace-nowrap" style={{ left: FLOOR_W, minWidth: APT_W, height: ROW_H }}>
                       {apt.number}
                     </td>
-                    <td className="border-b border-r border-slate-100 px-2 py-1">
+                    <td className="border-b border-r border-slate-100 px-3" style={{ minWidth: PEOPLE_W }}>
                       {canAssign ? (
                         <select
-                          className="w-36 rounded-md border border-slate-200 bg-white px-1 py-1 text-[11px]"
+                          className="w-full rounded-lg border border-slate-200 bg-white px-2 py-2 text-sm"
                           value={row.seniorUsta?._id || ''}
                           onChange={(e) => rowMut.mutate({
                             projectId,
@@ -267,13 +323,13 @@ export default function WorkJournal() {
                           ))}
                         </select>
                       ) : (
-                        <span className="text-[11px] text-slate-600">{personName(row.seniorUsta)}</span>
+                        <span className="text-sm text-slate-600">{personName(row.seniorUsta)}</span>
                       )}
                     </td>
-                    <td className="border-b border-r border-slate-100 px-2 py-1">
+                    <td className="border-b border-r border-slate-100 px-3" style={{ minWidth: PEOPLE_W }}>
                       {canAssign ? (
                         <select
-                          className="w-36 rounded-md border border-slate-200 bg-white px-1 py-1 text-[11px]"
+                          className="w-full rounded-lg border border-slate-200 bg-white px-2 py-2 text-sm"
                           value={row.inspector?._id || ''}
                           onChange={(e) => rowMut.mutate({
                             projectId,
@@ -288,79 +344,88 @@ export default function WorkJournal() {
                           ))}
                         </select>
                       ) : (
-                        <span className="text-[11px] text-slate-600">{personName(row.inspector)}</span>
+                        <span className="text-sm text-slate-600">{personName(row.inspector)}</span>
                       )}
                     </td>
-                    {(journal.workTypes || []).map((t) => {
-                      const key = cellKey(apt._id, t._id);
-                      const cell = journal.cells?.[key];
-                      const isOpen = openCell?.apt === apt._id && openCell?.type === t._id;
-                      const locked = Boolean(cell?.closedAt);
-                      return (
-                        <td key={t._id} className="relative border-b border-l border-slate-100 p-0">
-                          <button
-                            type="button"
-                            disabled={percentMut.isPending || closeMut.isPending}
-                            onClick={() => setOpenCell(isOpen ? null : { apt: apt._id, type: t._id })}
-                            className={cn(
-                              'flex h-12 w-[88px] items-center justify-center px-1 text-center',
-                              locked ? 'bg-emerald-50' : 'hover:bg-blue-50',
-                            )}
-                          >
-                            <CellFace cell={cell} />
-                          </button>
-                          {isOpen && (
-                            <div
-                              ref={popRef}
-                              className="absolute left-1/2 top-full z-30 w-56 -translate-x-1/2 rounded-xl border border-slate-200 bg-white p-3 shadow-xl"
+                    {groups.flatMap(([group, types]) => {
+                      const cols = types.length ? types : [{ _id: `${group}-empty`, empty: true }];
+                      return cols.map((t) => {
+                        if (t.empty) {
+                          return (
+                            <td key={t._id} className="border-b border-l border-slate-100 bg-slate-50/40" style={{ minWidth: COL_W, height: ROW_H }} />
+                          );
+                        }
+                        const key = cellKey(apt._id, t._id);
+                        const cell = journal.cells?.[key];
+                        const isOpen = openCell?.apt === apt._id && openCell?.type === t._id;
+                        const locked = Boolean(cell?.closedAt);
+                        return (
+                          <td key={t._id} className="relative border-b border-l border-slate-100 p-0" style={{ minWidth: COL_W }}>
+                            <button
+                              type="button"
+                              disabled={percentMut.isPending || closeMut.isPending}
+                              onClick={() => setOpenCell(isOpen ? null : { apt: apt._id, type: t._id })}
+                              className={cn(
+                                'flex w-full items-center justify-center px-2 text-center',
+                                locked ? 'bg-emerald-50' : 'hover:bg-blue-50',
+                              )}
+                              style={{ height: ROW_H }}
                             >
-                              <p className="mb-2 text-[11px] font-semibold text-slate-700">{t.name} · {apt.number}</p>
-                              {(isUsta || ['admin', 'super_admin'].includes(role)) && (
-                                <PercentPicker
-                                  label="Уста %"
-                                  value={cell?.ustaPercent}
-                                  disabled={locked}
-                                  onPick={(p) => pickPercent(apt._id, t._id, 'usta', p)}
-                                />
-                              )}
-                              {(isInspector || ['admin', 'super_admin'].includes(role)) && (
-                                <div className="mt-2">
+                              <CellFace cell={cell} />
+                            </button>
+                            {isOpen && (
+                              <div
+                                ref={popRef}
+                                className="absolute left-1/2 top-full z-30 w-56 -translate-x-1/2 rounded-xl border border-slate-200 bg-white p-3 shadow-xl"
+                              >
+                                <p className="mb-2 text-[11px] font-semibold text-slate-700">{t.name} · {apt.number}</p>
+                                {(isUsta || ['admin', 'super_admin'].includes(role)) && (
                                   <PercentPicker
-                                    label="Назоратчи %"
-                                    value={cell?.inspectorPercent}
+                                    label="Уста %"
+                                    value={cell?.ustaPercent}
                                     disabled={locked}
-                                    onPick={(p) => pickPercent(apt._id, t._id, 'inspector', p)}
+                                    onPick={(p) => pickPercent(apt._id, t._id, 'usta', p)}
                                   />
-                                </div>
-                              )}
-                              {!isUsta && !isInspector && !['admin', 'super_admin'].includes(role) && (
-                                <p className="text-[11px] text-slate-500">Фақат кўриш</p>
-                              )}
-                              {canClose && !locked && (
-                                <Button
-                                  size="sm"
-                                  className="mt-3 w-full"
-                                  disabled={cell?.ustaPercent !== 100 || cell?.inspectorPercent !== 100}
-                                  loading={closeMut.isPending}
-                                  onClick={() => closeMut.mutate({
-                                    projectId,
-                                    apartmentId: apt._id,
-                                    workTypeId: t._id,
-                                  })}
-                                >
-                                  Иш битган — ёпиш
-                                </Button>
-                              )}
-                              {isUsta && (
-                                <p className="mt-2 text-[10px] text-slate-400">Уста ёпиш тугмасини боса олмайди.</p>
-                              )}
-                              {locked && (
-                                <p className="mt-2 text-[10px] font-semibold text-emerald-700">Ёпилган. Нарядчик кўради.</p>
-                              )}
-                            </div>
-                          )}
-                        </td>
-                      );
+                                )}
+                                {(isInspector || ['admin', 'super_admin'].includes(role)) && (
+                                  <div className="mt-2">
+                                    <PercentPicker
+                                      label="Назоратчи %"
+                                      value={cell?.inspectorPercent}
+                                      disabled={locked}
+                                      onPick={(p) => pickPercent(apt._id, t._id, 'inspector', p)}
+                                    />
+                                  </div>
+                                )}
+                                {!isUsta && !isInspector && !['admin', 'super_admin'].includes(role) && (
+                                  <p className="text-[11px] text-slate-500">Фақат кўриш</p>
+                                )}
+                                {canClose && !locked && (
+                                  <Button
+                                    size="sm"
+                                    className="mt-3 w-full"
+                                    disabled={cell?.ustaPercent !== 100 || cell?.inspectorPercent !== 100}
+                                    loading={closeMut.isPending}
+                                    onClick={() => closeMut.mutate({
+                                      projectId,
+                                      apartmentId: apt._id,
+                                      workTypeId: t._id,
+                                    })}
+                                  >
+                                    Иш битган — ёпиш
+                                  </Button>
+                                )}
+                                {isUsta && (
+                                  <p className="mt-2 text-[10px] text-slate-400">Уста ёпиш тугмасини боса олмайди.</p>
+                                )}
+                                {locked && (
+                                  <p className="mt-2 text-[10px] font-semibold text-emerald-700">Ёпилган. Нарядчик кўради.</p>
+                                )}
+                              </div>
+                            )}
+                          </td>
+                        );
+                      });
                     })}
                   </tr>
                 );
@@ -373,14 +438,19 @@ export default function WorkJournal() {
       <Modal
         isOpen={showTypeModal}
         onClose={() => setShowTypeModal(false)}
-        title="Янги иш тури"
+        title="Иш турини танлаш"
         footer={
           <>
-            <Button variant="secondary" onClick={() => setShowTypeModal(false)}>Бекор</Button>
+            <Button type="button" variant="secondary" onClick={() => setShowTypeModal(false)}>Бекор</Button>
             <Button
+              type="button"
               loading={typeMut.isPending}
-              onClick={() => typeMut.mutate(typeForm)}
-              disabled={!typeForm.name.trim()}
+              onClick={() => typeMut.mutate({
+                projectId,
+                name: typeForm.name,
+                groupName: typeForm.groupName,
+              })}
+              disabled={!typeForm.name || !typeForm.groupName}
             >
               Қўшиш
             </Button>
@@ -389,36 +459,44 @@ export default function WorkJournal() {
       >
         <div className="space-y-3">
           <p className="rounded-lg bg-slate-50 px-3 py-2 text-xs text-slate-600">
-            Бу ном сметадаги меҳнат қатори билан бир хил бўлиши керак. Сметада ставка бўлмаса, назоратчи ёпиб, нарядчик ўлчай олмайди.
+            Ном қўлда ёзилмайди. Аввал сметада меҳнат бўлиши керак — шу ерда фақат танлайсиз.
           </p>
           <div>
             <label className="label">Этап</label>
-            <input
+            <select
               className="input"
               value={typeForm.groupName}
               onChange={(e) => setTypeForm((s) => ({ ...s, groupName: e.target.value }))}
-              placeholder="1-Этап"
-            />
+            >
+              <option value="">Этапни танланг</option>
+              {etaps.map((etap) => (
+                <option key={etap._id} value={etap.name}>{etap.name}</option>
+              ))}
+            </select>
           </div>
           <div>
-            <label className="label">Иш номи</label>
-            <input
+            <label className="label">Меҳнат (смета)</label>
+            <select
               className="input"
               value={typeForm.name}
               onChange={(e) => setTypeForm((s) => ({ ...s, name: e.target.value }))}
-              placeholder="Акфа ромлар"
-            />
+            >
+              <option value="">Ишни танланг</option>
+              {availableMehnat.map((row) => (
+                <option key={row.key} value={row.name}>
+                  {row.name} · {row.unit} · {formatCurrency(row.unitPrice)}
+                </option>
+              ))}
+            </select>
+            {!availableMehnat.length && (
+              <p className="mt-1.5 text-xs text-amber-700">Сметада янги меҳнат қатори йўқ ёки ҳаммаси аллақачон танланган.</p>
+            )}
           </div>
-          <div>
-            <label className="label">Ўлчов бирлиги</label>
-            <input
-              className="input"
-              value={typeForm.unit}
-              onChange={(e) => setTypeForm((s) => ({ ...s, unit: e.target.value }))}
-              placeholder="м², м, дона"
-            />
-            <p className="mt-1 text-[11px] text-slate-400">Нарядчик шу бирликда ҳажм ёзади. Материал (мешок) эмас.</p>
-          </div>
+          {selectedMehnat && (
+            <p className="text-xs text-slate-500">
+              Бирлик: <b>{selectedMehnat.unit}</b>. Наряд шу бирликда ўлчайди.
+            </p>
+          )}
         </div>
       </Modal>
     </PageWrapper>

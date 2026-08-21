@@ -386,11 +386,40 @@ async function writeNaryadLabor({ tenantId, user, cell, qty, apartment, workType
   };
 }
 
+async function collectMehnatOptions(tenantId, projectId) {
+  const [floors, stages] = await Promise.all([
+    FloorSmeta.find({ tenantId, projectId }).select('floorNumber items').lean(),
+    Stage.find({ tenantId, projectId }).select('name floorNumber smetaItems').lean(),
+  ]);
+  const byKey = new Map();
+  const consider = (item, source, extra) => {
+    if (item?.category !== 'labor') return;
+    const unitPrice = Number(item.unitPrice) || 0;
+    if (!(unitPrice > 0)) return;
+    const name = String(item.description || '').trim();
+    if (!name) return;
+    const unit = String(item.unit || 'м²').trim() || 'м²';
+    const key = `${normalizeName(name)}|${normalizeName(unit)}`;
+    const prev = byKey.get(key);
+    if (!prev || unitPrice > prev.unitPrice) {
+      byKey.set(key, { key, name, unit, unitPrice, source, ...extra });
+    }
+  };
+  (floors || []).forEach((floor) => {
+    (floor.items || []).forEach((item) => consider(item, 'floor-smeta', { floorNumber: floor.floorNumber }));
+  });
+  (stages || []).forEach((stage) => {
+    (stage.smetaItems || []).forEach((item) => consider(item, 'stage-smeta', { stageName: stage.name }));
+  });
+  return [...byKey.values()].sort((a, b) => a.name.localeCompare(b.name, 'ru'));
+}
+
 module.exports = {
   LABOR_FROM_NARYAD_ONLY,
   naryadSourceNote,
   writeNaryadLabor,
   returnNaryadLabor,
   previewRatesForCells,
+  collectMehnatOptions,
   syncStageBudgetFromExpenses,
 };
