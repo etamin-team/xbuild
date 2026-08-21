@@ -7,6 +7,9 @@ const {
 } = require('../middleware/buxgalteriya');
 const BuxgalteriyaPayroll = require('../models/BuxgalteriyaPayroll');
 const HrmEmployee = require('../models/HrmEmployee');
+require('../models/WorkJournalCell');
+require('../models/WorkType');
+require('../models/Apartment');
 const { success, created, notFound, paginated } = require('../utils/response');
 
 router.use(authenticate, requireBuxgalteriyaRead);
@@ -36,6 +39,14 @@ router.get('/', async (req, res, next) => {
     const [data, total] = await Promise.all([
       BuxgalteriyaPayroll.find(filter)
         .populate('employeeId', 'firstName lastName employeeCode position')
+        .populate({
+          path: 'naryadCellId',
+          select: 'naryadQty naryadUnit workTypeId apartmentId',
+          populate: [
+            { path: 'workTypeId', select: 'name unit' },
+            { path: 'apartmentId', select: 'number floor' },
+          ],
+        })
         .sort({ paymentDate: -1, createdAt: -1 })
         .skip((page - 1) * limit)
         .limit(Number(limit)),

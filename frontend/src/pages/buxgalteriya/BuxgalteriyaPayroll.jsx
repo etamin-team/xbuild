@@ -60,6 +60,22 @@ function toISODate(value) {
   return new Date(value).toISOString().slice(0, 10);
 }
 
+function naryadWorkLabel(record) {
+  const cell = record.naryadCell;
+  if (!cell || typeof cell !== 'object') return '';
+  const work = cell.workTypeId?.name || cell.workType?.name || '';
+  return String(work).trim();
+}
+
+function naryadDisplayNote(record) {
+  const notes = String(record.notes || '').trim();
+  const work = naryadWorkLabel(record);
+  if (!work) return notes || '—';
+  if (notes && notes.toLowerCase().includes(work.toLowerCase())) return notes;
+  if (!notes) return `Наряд: ${work}`;
+  return notes.replace(/^Наряд:\s*/i, `Наряд: ${work} · `);
+}
+
 export default function BuxgalteriyaPayroll() {
   const notify = useNotify();
   const qc = useQueryClient();
@@ -115,7 +131,8 @@ export default function BuxgalteriyaPayroll() {
         period: record.period,
         paymentMethod: record.paymentMethod,
         notes: record.notes,
-        naryadCellId: record.naryadCellId,
+        naryadCellId: record.naryadCellId?._id || record.naryadCellId,
+        naryadCell: record.naryadCellId && typeof record.naryadCellId === 'object' ? record.naryadCellId : null,
       };
     });
   }, [payrollData]);
@@ -268,7 +285,7 @@ export default function BuxgalteriyaPayroll() {
                         {record.naryadCellId ? (
                           <span className="inline-flex items-center gap-1">
                             <span className="rounded bg-violet-50 px-1.5 py-0.5 text-[10px] font-semibold text-violet-700">Наряд</span>
-                            <span>{record.notes || '—'}</span>
+                            <span>{naryadDisplayNote(record)}</span>
                           </span>
                         ) : (record.notes || '—')}
                       </td>

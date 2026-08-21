@@ -20,6 +20,17 @@ function personName(user) {
   return `${user.firstName || ''} ${user.lastName || ''}`.trim();
 }
 
+function naryadSourceNote({ workName, qty, unit, aptNo, blockName }) {
+  const bits = [];
+  const work = String(workName || '').trim();
+  if (work) bits.push(work);
+  if (qty != null && unit) bits.push(`${qty} ${unit}`);
+  bits.push(`хонадон ${aptNo || '—'}`);
+  const block = String(blockName || '').trim();
+  if (block) bits.push(block);
+  return `Наряд: ${bits.join(' · ')}`;
+}
+
 function matchLaborItem(items, workTypeName, preferredUnit) {
   const list = (items || []).filter((item) => item?.category === 'labor' && Number(item.unitPrice) > 0);
   if (!list.length) return null;
@@ -191,7 +202,13 @@ async function writeNaryadLabor({ tenantId, user, cell, qty, apartment, workType
   const workName = workType?.name || 'Иш';
   const ustaName = personName(row?.seniorUstaId);
   const employeeName = ustaName || workName;
-  const sourceNote = `Наряд: ${qty} ${unit} · хонадон ${aptNo}${blockName ? ` · ${blockName}` : ''}`;
+  const sourceNote = naryadSourceNote({
+    workName,
+    qty,
+    unit,
+    aptNo,
+    blockName,
+  });
   const rateNote = amount > 0
     ? ''
     : ' · сметада нарх топилмади — маош ёзилмади';
@@ -263,6 +280,7 @@ async function writeNaryadLabor({ tenantId, user, cell, qty, apartment, workType
 
 module.exports = {
   LABOR_FROM_NARYAD_ONLY,
+  naryadSourceNote,
   writeNaryadLabor,
   syncStageBudgetFromExpenses,
 };
