@@ -159,6 +159,8 @@ export default function WorkJournal() {
     mutationFn: () => api.post('/work-journal/etaps', {}),
     onSuccess: (res) => {
       toast.success(res?.message || 'Этап қўшилди');
+      const name = res?.data?.name;
+      if (name) setTypeForm((s) => ({ ...s, groupName: name }));
       invalidate();
     },
     onError: (e) => toast.error(e?.message || 'Этап қўшилмади'),
@@ -247,14 +249,9 @@ export default function WorkJournal() {
       title="Иш жараёни"
       subtitle="Қават ва хонадон — шу блокдан. Сметани сақлаш устун қўшмайди: иш турини смета меҳнатидан танлайсиз."
       actions={canManageTypes ? (
-        <div className="flex flex-wrap gap-2">
-          <Button type="button" size="sm" variant="secondary" icon={<Plus size={14} />} loading={etapMut.isPending} onClick={() => etapMut.mutate()}>
-            Этап
-          </Button>
-          <Button type="button" size="sm" icon={<Plus size={14} />} onClick={() => setShowTypeModal(true)}>
-            Иш тури
-          </Button>
-        </div>
+        <Button type="button" size="sm" icon={<Plus size={14} />} onClick={() => setShowTypeModal(true)}>
+          Иш тури
+        </Button>
       ) : null}
     >
       <div className="flex flex-wrap items-center gap-3">
@@ -477,6 +474,14 @@ export default function WorkJournal() {
               disabled={!typeForm.name || !typeForm.groupName}
             >
               Қўшиш
+            </Button>
+            <Button
+              type="button"
+              icon={<Plus size={14} />}
+              loading={etapMut.isPending}
+              onClick={() => etapMut.mutate()}
+            >
+              Этап қўшиш
             </Button>
           </>
         }
