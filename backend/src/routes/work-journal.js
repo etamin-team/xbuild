@@ -137,6 +137,17 @@ router.get('/blocks', authorize(...VIEW_ROLES, 'naryadchik'), async (req, res, n
   } catch (err) { next(err); }
 });
 
+router.get('/mehnat-options', authorize(...VIEW_ROLES), async (req, res, next) => {
+  try {
+    const projectId = req.query.projectId;
+    if (!projectId) return error(res, 'projectId керак', 400);
+    const loaded = await loadBlock(req, projectId);
+    if (loaded.err) return error(res, loaded.err, loaded.status || 400);
+    const options = await collectMehnatOptions(req.tenantId, loaded.project._id);
+    return success(res, options);
+  } catch (err) { next(err); }
+});
+
 router.get('/types', authorize(...VIEW_ROLES, 'naryadchik'), async (req, res, next) => {
   try {
     await ensureDefaultWorkTypes(req.tenantId, req.user._id);
@@ -224,7 +235,7 @@ router.get('/', authorize(...VIEW_ROLES), async (req, res, next) => {
     await ensureDefaultWorkTypes(req.tenantId, req.user._id);
     await ensureDefaultEtaps(req.tenantId, req.user._id);
 
-    const [workTypes, apartments, cells, rows, people, etaps, mehnatOptions] = await Promise.all([
+    const [workTypes, apartments, cells, rows, people, etaps] = await Promise.all([
       WorkType.find({ tenantId: req.tenantId, isActive: true }).sort({ sortOrder: 1, name: 1 }).lean(),
       Apartment.find({ tenantId: req.tenantId, projectId }).select('number floor entrance area').sort({ floor: 1, number: 1 }).lean(),
       WorkJournalCell.find({ tenantId: req.tenantId, projectId }).lean(),
@@ -238,7 +249,6 @@ router.get('/', authorize(...VIEW_ROLES), async (req, res, next) => {
         role: { $in: ['usta', 'quality_inspector'] },
       }).select('firstName lastName role assignedBlocks').lean(),
       WorkJournalEtap.find({ tenantId: req.tenantId }).sort({ sortOrder: 1, name: 1 }).lean(),
-      collectMehnatOptions(req.tenantId, loaded.project._id),
     ]);
 
     const cellMap = {};
@@ -278,7 +288,6 @@ router.get('/', authorize(...VIEW_ROLES), async (req, res, next) => {
         basementFloors: loaded.project.basementFloors,
       },
       etaps: sortEtaps(etaps).map((row) => ({ _id: row._id, name: row.name, sortOrder: row.sortOrder })),
-      mehnatOptions,
       workTypes,
       apartments,
       cells: cellMap,

@@ -9,6 +9,7 @@ import { Modal } from '../../components/common/Modal';
 import { EmptyState } from '../../components/common/EmptyState';
 import { PageSkeleton } from '../../components/common/Skeleton';
 import { useAuthStore } from '../../store/authStore';
+import { Combobox } from '../../components/common/Combobox';
 import { floorLabelFor } from '../../components/common/qrLabel';
 import { formatCurrency } from '../../utils/format';
 import { cn } from '../../utils/cn';
@@ -118,6 +119,20 @@ function personName(p) {
   return `${p.firstName || ''} ${p.lastName || ''}`.trim() || '—';
 }
 
+function findPerson(list, id) {
+  if (!id) return null;
+  return (list || []).find((u) => String(u._id) === String(id)) || null;
+}
+
+function writeJournalCache(qc, projectId, updater) {
+  qc.setQueryData(['work-journal', projectId], (old) => {
+    if (!old) return old;
+    const journal = old.data ? old.data : old;
+    const next = updater(journal);
+    return old.data ? { ...old, data: next } : next;
+  });
+}
+
 function CellFace({ cell }) {
   if (cell?.closedAt) {
     return <span className="text-sm font-bold text-emerald-700">Битган</span>;
@@ -198,9 +213,20 @@ export default function WorkJournal() {
     queryFn: () => api.get(`/work-journal?projectId=${projectId}`),
     select: (r) => r.data,
     enabled: Boolean(projectId),
+    placeholderData: (prev) => prev,
   });
 
-  const invalidate = () => qc.invalidateQueries({ queryKey: ['work-journal', projectId] });
+  const { data: mehnatOptions = [] } = useQuery({
+    queryKey: ['work-journal-mehnat', projectId],
+    queryFn: () => api.get(`/work-journal/mehnat-options?projectId=${projectId}`),
+    select: (r) => r.data || [],
+    enabled: Boolean(projectId) && showTypeModal,
+  });
+
+  const invalidate = () => {
+    qc.invalidateQueries({ queryKey: ['work-journal', projectId] });
+    qc.invalidateQueries({ queryKey: ['work-journal-mehnat', projectId] });
+  };
 
   const percentMut = useMutation({
     mutationFn: (body) => api.patch('/work-journal/cells', body),
@@ -220,8 +246,39 @@ export default function WorkJournal() {
 
   const rowMut = useMutation({
     mutationFn: (body) => api.patch('/work-journal/rows', body),
-    onSuccess: invalidate,
-    onError: (e) => toast.error(e?.message || 'Сақланмади'),
+    onMutate: async (body) => {
+      await qc.cancelQueries({ queryKey: ['work-journal', projectId] });
+      const prev = qc.getQueryData(['work-journal', projectId]);
+      const people = prev?.data?.people || prev?.people || {};
+      writeJournalCache(qc, projectId, (journal) => ({
+        ...journal,
+        rows: {
+          ...(journal.rows || {}),
+          [body.apartmentId]: {
+            seniorUsta: findPerson(people.ustas, body.seniorUstaId),
+            inspector: findPerson(people.inspectors, body.inspectorId),
+          },
+        },
+      }));
+      return { prev };
+    },
+    onSuccess: (res, body) => {
+      if (res?.data) {
+        writeJournalCache(qc, projectId, (journal) => ({
+          ...journal,
+          rows: {
+            ...(journal.rows || {}),
+            [body.apartmentId]: res.data,
+          },
+        }));
+      }
+      qc.invalidateQueries({ queryKey: ['projects-grouped'] });
+      qc.invalidateQueries({ queryKey: ['project'] });
+    },
+    onError: (e, _body, ctx) => {
+      if (ctx?.prev) qc.setQueryData(['work-journal', projectId], ctx.prev);
+      toast.error(e?.message || 'Сақланмади');
+    },
   });
 
   const typeMut = useMutation({
@@ -256,7 +313,6 @@ export default function WorkJournal() {
 
   const etaps = journal?.etaps || [];
   const workTypes = journal?.workTypes || [];
-  const mehnatOptions = journal?.mehnatOptions || [];
 
   const groups = useMemo(() => {
     const used = new Set();
@@ -347,7 +403,7 @@ export default function WorkJournal() {
             </option>
           ))}
         </select>
-        <p className="text-xs text-slate-400">У = уста, Н = сифат назоратчиси. Битган = ёпилган (нарядчик). Кўп этап бўлса жадвални чап-ўнг суринг.</p>
+        <p className="text-xs text-slate-400">У = уста, Н = сифат назоратчиси. Битган = ёпилган (нарядчик). Қават/хонадон — шу блокнинг CRM квартираси; Объектлардаги банд/бўш ҳам шу ердан.</p>
       </div>
 
       {isLoading || !journal ? (
@@ -408,42 +464,40 @@ export default function WorkJournal() {
                     </td>
                     <td className="border-b border-r border-slate-100 px-3" style={{ minWidth: PEOPLE_W }}>
                       {canAssign ? (
-                        <select
-                          className="w-full rounded-lg border border-slate-200 bg-white px-2 py-2 text-sm"
+                        <Combobox
                           value={row.seniorUsta?._id || ''}
-                          onChange={(e) => rowMut.mutate({
+                          onChange={(id) => rowMut.mutate({
                             projectId,
                             apartmentId: apt._id,
-                            seniorUstaId: e.target.value || null,
+                            seniorUstaId: id || null,
                             inspectorId: row.inspector?._id || null,
                           })}
-                        >
-                          <option value="">—</option>
-                          {(journal.people?.ustas || []).map((u) => (
-                            <option key={u._id} value={u._id}>{personName(u)}</option>
-                          ))}
-                        </select>
+                          options={journal.people?.ustas || []}
+                          optionLabel={personName}
+                          placeholder="—"
+                          searchPlaceholder="Устани қидириш..."
+                          className="min-w-0"
+                        />
                       ) : (
                         <span className="text-sm text-slate-600">{personName(row.seniorUsta)}</span>
                       )}
                     </td>
                     <td className="border-b border-r border-slate-100 px-3" style={{ minWidth: PEOPLE_W }}>
                       {canAssign ? (
-                        <select
-                          className="w-full rounded-lg border border-slate-200 bg-white px-2 py-2 text-sm"
+                        <Combobox
                           value={row.inspector?._id || ''}
-                          onChange={(e) => rowMut.mutate({
+                          onChange={(id) => rowMut.mutate({
                             projectId,
                             apartmentId: apt._id,
                             seniorUstaId: row.seniorUsta?._id || null,
-                            inspectorId: e.target.value || null,
+                            inspectorId: id || null,
                           })}
-                        >
-                          <option value="">—</option>
-                          {(journal.people?.inspectors || []).map((u) => (
-                            <option key={u._id} value={u._id}>{personName(u)}</option>
-                          ))}
-                        </select>
+                          options={journal.people?.inspectors || []}
+                          optionLabel={personName}
+                          placeholder="—"
+                          searchPlaceholder="Назоратчини қидириш..."
+                          className="min-w-0"
+                        />
                       ) : (
                         <span className="text-sm text-slate-600">{personName(row.inspector)}</span>
                       )}
