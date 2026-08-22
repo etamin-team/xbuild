@@ -15,6 +15,8 @@ import { formatCurrency } from '../../utils/format';
 import { cn } from '../../utils/cn';
 
 const PERCENTS = [0, 50, 100];
+const JOURNAL_UNITS = ['м²', 'м', 'дона', 'шт', 'та'];
+const EMPTY_TYPE_FORM = { name: '', groupName: '', unit: 'м²', source: 'smeta' };
 const COL_W = 220;
 const FLOOR_W = 168;
 const APT_W = 148;
@@ -195,7 +197,7 @@ export default function WorkJournal() {
   const [projectId, setProjectId] = useState('');
   const [openCell, setOpenCell] = useState(null);
   const [showTypeModal, setShowTypeModal] = useState(false);
-  const [typeForm, setTypeForm] = useState({ name: '', groupName: '' });
+  const [typeForm, setTypeForm] = useState(EMPTY_TYPE_FORM);
   const popRef = useRef(null);
 
   const { data: blocks = [], isLoading: blocksLoading } = useQuery({
@@ -286,7 +288,7 @@ export default function WorkJournal() {
     onSuccess: () => {
       toast.success('Иш тури қўшилди');
       setShowTypeModal(false);
-      setTypeForm({ name: '', groupName: journal?.etaps?.[0]?.name || '' });
+      setTypeForm({ ...EMPTY_TYPE_FORM, groupName: journal?.etaps?.[0]?.name || '' });
       invalidate();
     },
     onError: (e) => toast.error(e?.message || 'Қўшиб бўлмади'),
@@ -383,9 +385,17 @@ export default function WorkJournal() {
   return (
     <PageWrapper
       title="Иш жараёни"
-      subtitle="Қават ва хонадон — шу блокдан. Сметани сақлаш устун қўшмайди: иш турини смета меҳнатидан танлайсиз."
+      subtitle="Қават ва хонадон — шу блокдан. Устунни сметадан танлаш ёки қўлда ёзиш мумкин — смета ўзи қўшмайди."
       actions={canManageTypes ? (
-        <Button type="button" size="sm" icon={<Plus size={14} />} onClick={() => setShowTypeModal(true)}>
+        <Button
+          type="button"
+          size="sm"
+          icon={<Plus size={14} />}
+          onClick={() => {
+            setShowTypeModal(true);
+            qc.invalidateQueries({ queryKey: ['work-journal-mehnat', projectId] });
+          }}
+        >
           Иш тури
         </Button>
       ) : null}
@@ -593,7 +603,7 @@ export default function WorkJournal() {
       <Modal
         isOpen={showTypeModal}
         onClose={() => setShowTypeModal(false)}
-        title="Иш турини танлаш"
+        title="Иш турини қўшиш"
         footer={
           <>
             <Button type="button" variant="secondary" onClick={() => setShowTypeModal(false)}>Бекор</Button>
@@ -604,8 +614,9 @@ export default function WorkJournal() {
                 projectId,
                 name: typeForm.name,
                 groupName: typeForm.groupName,
+                unit: typeForm.unit,
               })}
-              disabled={!typeForm.name || !typeForm.groupName}
+              disabled={!typeForm.name.trim() || !typeForm.groupName}
             >
               Қўшиш
             </Button>
@@ -614,7 +625,7 @@ export default function WorkJournal() {
       >
         <div className="space-y-3">
           <p className="rounded-lg bg-slate-50 px-3 py-2 text-xs text-slate-600">
-            Сметани сақлаш ва тасдиқлаш журналга устун қўшмайди. Аввал сметада меҳнат бўлиши керак — шу ерда фақат танлайсиз.
+            Журнал сметадан автоматик тўлмайди. Ишни сметадан танлаш ёки қўлда ёзиш мумкин.
           </p>
           <div>
             <label className="label">Этап</label>
@@ -626,38 +637,94 @@ export default function WorkJournal() {
               adding={etapMut.isPending}
             />
           </div>
-          <div>
-            <label className="label">Меҳнат (смета)</label>
-            <select
-              className="input"
-              value={typeForm.name}
-              onChange={(e) => setTypeForm((s) => ({ ...s, name: e.target.value }))}
+          <div className="grid grid-cols-2 gap-2">
+            <button
+              type="button"
+              className={cn(
+                'rounded-lg border px-3 py-2 text-sm font-semibold',
+                typeForm.source === 'smeta'
+                  ? 'border-blue-600 bg-blue-50 text-blue-700'
+                  : 'border-slate-200 bg-white text-slate-600',
+              )}
+              onClick={() => setTypeForm((s) => ({ ...s, source: 'smeta', name: '', unit: 'м²' }))}
             >
-              <option value="">Ишни танланг</option>
-              {mehnatOptions.map((row) => {
-                const taken = takenKeys.has(row.nameKey || nameKey(row.name));
-                return (
-                  <option key={row.key} value={row.name} disabled={taken}>
-                    {row.name} · {row.unit} · {formatCurrency(row.unitPrice)}{taken ? ' — жадвалда бор' : ''}
-                  </option>
-                );
-              })}
-            </select>
-            {!mehnatOptions.length && (
-              <p className="mt-1.5 text-xs text-amber-700">Сметада меҳнат қатори йўқ. Аввал сметага меҳнат қўшинг (нарх &gt; 0).</p>
-            )}
-            {mehnatOptions.length > 0 && !availableMehnat.length && (
-              <p className="mt-1.5 text-xs text-amber-700">Ҳамма смета меҳнати аллақачон жадвалда. Янги устун учун сметага янги меҳнат қатори қўшинг.</p>
-            )}
-            {usedInTable.length > 0 && (
-              <p className="mt-1.5 text-xs text-slate-500">
-                Жадвалда бор: {usedInTable.join(', ')}
-              </p>
-            )}
+              Сметадан
+            </button>
+            <button
+              type="button"
+              className={cn(
+                'rounded-lg border px-3 py-2 text-sm font-semibold',
+                typeForm.source === 'manual'
+                  ? 'border-blue-600 bg-blue-50 text-blue-700'
+                  : 'border-slate-200 bg-white text-slate-600',
+              )}
+              onClick={() => setTypeForm((s) => ({ ...s, source: 'manual', name: '', unit: s.unit || 'м²' }))}
+            >
+              Қўлда
+            </button>
           </div>
-          {selectedMehnat && (
+          {typeForm.source === 'smeta' ? (
+            <div>
+              <label className="label">Меҳнат (смета)</label>
+              <Combobox
+                value={selectedMehnat?.key || ''}
+                onChange={(key) => {
+                  const row = mehnatOptions.find((item) => item.key === key);
+                  if (!row || takenKeys.has(row.nameKey || nameKey(row.name))) return;
+                  setTypeForm((s) => ({ ...s, name: row.name, unit: row.unit || 'м²' }));
+                }}
+                options={mehnatOptions}
+                optionId={(row) => row.key}
+                optionLabel={(row) => `${row.name} · ${row.unit}`}
+                optionSubLabel={(row) => (
+                  takenKeys.has(row.nameKey || nameKey(row.name))
+                    ? 'жадвалда бор'
+                    : formatCurrency(row.unitPrice)
+                )}
+                placeholder="Ишни танланг"
+                searchPlaceholder="Меҳнатни қидириш..."
+                emptyMessage="Сметада меҳнат йўқ"
+              />
+              {!mehnatOptions.length && (
+                <p className="mt-1.5 text-xs text-slate-500">Сметада меҳнат йўқ — «Қўлда» орқали ёзинг.</p>
+              )}
+              {mehnatOptions.length > 0 && !availableMehnat.length && (
+                <p className="mt-1.5 text-xs text-slate-500">Сметадагилар жадвалда бор. Янги номни «Қўлда» ёзинг.</p>
+              )}
+            </div>
+          ) : (
+            <div className="space-y-3">
+              <div>
+                <label className="label">Иш номи</label>
+                <input
+                  className="input"
+                  value={typeForm.name}
+                  onChange={(e) => setTypeForm((s) => ({ ...s, name: e.target.value }))}
+                  placeholder="Масалан, Ламинат"
+                />
+              </div>
+              <div>
+                <label className="label">Бирлик</label>
+                <select
+                  className="input"
+                  value={typeForm.unit}
+                  onChange={(e) => setTypeForm((s) => ({ ...s, unit: e.target.value }))}
+                >
+                  {JOURNAL_UNITS.map((unit) => (
+                    <option key={unit} value={unit}>{unit}</option>
+                  ))}
+                </select>
+              </div>
+            </div>
+          )}
+          {usedInTable.length > 0 && (
             <p className="text-xs text-slate-500">
-              Бирлик: <b>{selectedMehnat.unit}</b>. Наряд шу бирликда ўлчайди.
+              Жадвалда бор: {usedInTable.join(', ')}
+            </p>
+          )}
+          {typeForm.name && (
+            <p className="text-xs text-slate-500">
+              Бирлик: <b>{typeForm.unit || selectedMehnat?.unit || 'м²'}</b>
             </p>
           )}
         </div>

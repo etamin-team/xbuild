@@ -10,7 +10,7 @@ const Project = require('../models/Project');
 const User = require('../models/User');
 const { DEFAULT_WORK_TYPES } = require('../utils/workJournalDefaults');
 const { assignedBlockIds, canAccessBlock, isBlockScopedRole } = require('../utils/blockScope');
-const { writeNaryadLabor, returnNaryadLabor, previewRatesForCells, collectMehnatOptions, normalizeName } = require('../services/naryadLabor');
+const { writeNaryadLabor, returnNaryadLabor, previewRatesForCells, collectMehnatOptions, normalizeName, isJournalMehnatUnit } = require('../services/naryadLabor');
 const StageExpense = require('../models/StageExpense');
 const BuxgalteriyaPayroll = require('../models/BuxgalteriyaPayroll');
 const WorkJournalEtap = require('../models/WorkJournalEtap');
@@ -173,16 +173,17 @@ router.post('/types', authorize(...MANAGE_TYPE_ROLES), async (req, res, next) =>
     const options = await collectMehnatOptions(req.tenantId, loaded.project._id);
     const nameKey = normalizeName(name);
     const picked = options.find((row) => row.name === name || row.nameKey === nameKey);
-    if (!picked) {
-      return error(res, 'Бу иш смета меҳнатида йўқ. Аввал сметага меҳнат қаторини қўшинг.', 400);
+    const unit = String(req.body.unit || picked?.unit || 'м²').trim() || 'м²';
+    if (!isJournalMehnatUnit(unit)) {
+      return error(res, 'Бирлик м², м, дона, шт ёки та бўлиши керак', 400);
     }
 
     const max = await WorkType.findOne({ tenantId: req.tenantId }).sort({ sortOrder: -1 }).select('sortOrder').lean();
     const doc = await WorkType.create({
       tenantId: req.tenantId,
-      name: picked.name,
+      name: picked?.name || name,
       groupName: etap.name,
-      unit: picked.unit,
+      unit,
       sortOrder: Number(req.body.sortOrder) || ((max?.sortOrder || 0) + 10),
       createdBy: req.user._id,
     });
