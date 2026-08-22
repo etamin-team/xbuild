@@ -427,7 +427,6 @@ export default function Warehouse() {
       const payload = res?.data;
       if (operationType === 'supplier_return') {
         setShowOperationModal(false);
-        setMovementFilter('return');
         setReturnResult({
           message: res?.message || 'Таъминотчига қайтарилди',
           materialName: payload?.materialSnapshot?.name || '',
