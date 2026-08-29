@@ -8,6 +8,7 @@ const workJournalCellSchema = new mongoose.Schema({
   floorNumber:       { type: Number, default: null },
   ustaPercent:       { type: Number, default: null },
   inspectorPercent:  { type: Number, default: null },
+  percentChangedAt:  { type: Date, default: null },
   closedAt:          { type: Date, default: null },
   closedBy:          { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
   naryadQty:         { type: Number, default: null },

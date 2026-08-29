@@ -11,17 +11,16 @@ import { PageSkeleton } from '../../components/common/Skeleton';
 import { useAuthStore } from '../../store/authStore';
 import { Combobox } from '../../components/common/Combobox';
 import { floorLabelFor } from '../../components/common/qrLabel';
-import { formatCurrency } from '../../utils/format';
+import { formatCurrency, formatDate } from '../../utils/format';
 import { cn } from '../../utils/cn';
 
 const PERCENTS = [0, 50, 100];
 const JOURNAL_UNITS = ['м²', 'м', 'дона', 'шт', 'та'];
 const EMPTY_TYPE_FORM = { name: '', groupName: '', unit: 'м²', source: 'smeta' };
-const COL_W = 220;
+const COL_W = 96;
 const FLOOR_W = 168;
-const APT_W = 148;
-const PEOPLE_W = 220;
-const ROW_H = 76;
+const APT_W = 64;
+const ROW_H = 52;
 
 function nameKey(value) {
   return String(value || '').trim().toLowerCase().replace(/\s+/g, ' ');
@@ -121,11 +120,6 @@ function personName(p) {
   return `${p.firstName || ''} ${p.lastName || ''}`.trim() || '—';
 }
 
-function findPerson(list, id) {
-  if (!id) return null;
-  return (list || []).find((u) => String(u._id) === String(id)) || null;
-}
-
 function writeJournalCache(qc, projectId, updater) {
   qc.setQueryData(['work-journal', projectId], (old) => {
     if (!old) return old;
@@ -135,19 +129,48 @@ function writeJournalCache(qc, projectId, updater) {
   });
 }
 
+function cellTone(cell) {
+  if (cell?.naryadAt) return 'bg-emerald-700 text-white';
+  if (cell?.closedAt) return 'bg-emerald-100 text-emerald-800';
+  const u = cell?.ustaPercent;
+  const n = cell?.inspectorPercent;
+  if ((u != null && u > 0) || (n != null && n > 0)) return 'bg-amber-100 text-amber-900';
+  return 'bg-red-50 text-red-700';
+}
+
 function CellFace({ cell }) {
+  if (cell?.naryadAt) {
+    return (
+      <div className="leading-tight">
+        <span className="text-xs font-bold">Ўлчанган</span>
+        {cell.percentChangedAt && (
+          <span className="mt-0.5 block text-[9px] opacity-80">{formatDate(cell.percentChangedAt)}</span>
+        )}
+      </div>
+    );
+  }
   if (cell?.closedAt) {
-    return <span className="text-sm font-bold text-emerald-700">Битган</span>;
+    return (
+      <div className="leading-tight">
+        <span className="text-xs font-bold">Битган</span>
+        {cell.percentChangedAt && (
+          <span className="mt-0.5 block text-[9px] text-emerald-700/80">{formatDate(cell.percentChangedAt)}</span>
+        )}
+      </div>
+    );
   }
   const u = cell?.ustaPercent;
   const n = cell?.inspectorPercent;
   if (u == null && n == null) {
-    return <span className="text-lg text-slate-300">—</span>;
+    return <span className="text-sm font-semibold">—</span>;
   }
   return (
-    <div className="leading-tight text-xs text-slate-600">
-      <div>У {u == null ? '—' : `${u}%`}</div>
-      <div>Н {n == null ? '—' : `${n}%`}</div>
+    <div className="leading-tight">
+      <div className="text-[11px] font-semibold">У {u == null ? '—' : `${u}%`}</div>
+      <div className="text-[11px] font-semibold">Н {n == null ? '—' : `${n}%`}</div>
+      {cell?.percentChangedAt && (
+        <div className="mt-0.5 text-[9px] opacity-70">{formatDate(cell.percentChangedAt)}</div>
+      )}
     </div>
   );
 }
@@ -239,48 +262,28 @@ export default function WorkJournal() {
   const closeMut = useMutation({
     mutationFn: (body) => api.post('/work-journal/cells/close', body),
     onSuccess: () => {
-      toast.success('Иш ёпилди — нарядчиликка ўтди');
+      toast.success('Иш ёпилди. Нарядчилик бутун этап ёпилганда кўради');
       setOpenCell(null);
       invalidate();
     },
     onError: (e) => toast.error(e?.message || 'Ёпиб бўлмади'),
   });
 
-  const rowMut = useMutation({
-    mutationFn: (body) => api.patch('/work-journal/rows', body),
-    onMutate: async (body) => {
-      await qc.cancelQueries({ queryKey: ['work-journal', projectId] });
-      const prev = qc.getQueryData(['work-journal', projectId]);
-      const people = prev?.data?.people || prev?.people || {};
-      writeJournalCache(qc, projectId, (journal) => ({
-        ...journal,
-        rows: {
-          ...(journal.rows || {}),
-          [body.apartmentId]: {
-            seniorUsta: findPerson(people.ustas, body.seniorUstaId),
-            inspector: findPerson(people.inspectors, body.inspectorId),
-          },
-        },
-      }));
-      return { prev };
-    },
-    onSuccess: (res, body) => {
-      if (res?.data) {
+  const floorMut = useMutation({
+    mutationFn: (body) => api.patch('/work-journal/floors', body),
+    onSuccess: (res) => {
+      const nextRows = res?.data?.rows;
+      if (nextRows) {
         writeJournalCache(qc, projectId, (journal) => ({
           ...journal,
-          rows: {
-            ...(journal.rows || {}),
-            [body.apartmentId]: res.data,
-          },
+          rows: { ...(journal.rows || {}), ...nextRows },
         }));
       }
       qc.invalidateQueries({ queryKey: ['projects-grouped'] });
       qc.invalidateQueries({ queryKey: ['project'] });
+      qc.invalidateQueries({ queryKey: ['work-journal', projectId] });
     },
-    onError: (e, _body, ctx) => {
-      if (ctx?.prev) qc.setQueryData(['work-journal', projectId], ctx.prev);
-      toast.error(e?.message || 'Сақланмади');
-    },
+    onError: (e) => toast.error(e?.message || 'Қават бириктирилмади'),
   });
 
   const typeMut = useMutation({
@@ -348,6 +351,24 @@ export default function WorkJournal() {
     });
   }, [etaps, workTypes]);
 
+  const floorGroups = useMemo(() => {
+    const apts = journal?.apartments || [];
+    const rows = journal?.rows || {};
+    const map = new Map();
+    for (const apt of apts) {
+      const floor = apt.floor;
+      if (!map.has(floor)) {
+        map.set(floor, { floor, apts: [], seniorUsta: null, inspector: null });
+      }
+      const group = map.get(floor);
+      group.apts.push(apt);
+      const row = rows[apt._id] || {};
+      if (row.seniorUsta) group.seniorUsta = row.seniorUsta;
+      if (row.inspector) group.inspector = row.inspector;
+    }
+    return [...map.values()];
+  }, [journal]);
+
   const takenKeys = useMemo(
     () => new Set(workTypes.map((t) => nameKey(t.name))),
     [workTypes],
@@ -385,7 +406,7 @@ export default function WorkJournal() {
   return (
     <PageWrapper
       title="Иш жараёни"
-      subtitle="Қават ва хонадон — шу блокдан. Устунни сметадан танлаш ёки қўлда ёзиш мумкин — смета ўзи қўшмайди."
+      subtitle="Қаватга уста ва назоратчини бир марта қўясиз — хонадонлар ўзи олади. Устунни сметадан танлаш ёки қўлда ёзиш мумкин."
       actions={canManageTypes ? (
         <Button
           type="button"
@@ -413,7 +434,7 @@ export default function WorkJournal() {
             </option>
           ))}
         </select>
-        <p className="text-xs text-slate-400">У = уста, Н = сифат назоратчиси. Битган = ёпилган (нарядчик). Қават/хонадон — шу блокнинг CRM квартираси; Объектлардаги банд/бўш ҳам шу ердан.</p>
+        <p className="text-xs text-slate-400">Қизил — бошланмаган. Сариқ — жараёнда. Оч яшил — ёпилган. Тўқ яшил — наряд ўлчаган. У = уста, Н = назоратчи.</p>
       </div>
 
       {isLoading || !journal ? (
@@ -421,19 +442,19 @@ export default function WorkJournal() {
       ) : !journal.apartments?.length ? (
         <EmptyState
           icon={LayoutGrid}
-          title="Хонадонлар йўқ"
-          description="Бу блокда квартиралар йўқ. CRM → Квартиралар орқали қўшинг — журнал Excelдагидек қаторларга ажралади."
+          title={isUsta || isInspector ? 'Бириктирилган хонадон йўқ' : 'Хонадонлар йўқ'}
+          description={isUsta || isInspector
+            ? 'Сизга ҳали қават бириктирилмаган. Админ ёки прараб Иш жараёнида қаватга уста/назоратчини қўйсин.'
+            : 'Бу блокда квартиралар йўқ. CRM → Квартиралар орқали қўшинг — журнал Excelдагидек қаторларга ажралади.'}
           className="min-h-[20rem]"
         />
       ) : (
         <div className="min-h-[70vh] overflow-auto rounded-2xl border border-slate-200 bg-white">
-          <table className="border-collapse text-left" style={{ minWidth: FLOOR_W + APT_W + PEOPLE_W * 2 + Math.max(groups.reduce((n, [, types]) => n + Math.max(types.length, 1), 0), 1) * COL_W }}>
+          <table className="border-collapse text-left" style={{ minWidth: FLOOR_W + APT_W + Math.max(groups.reduce((n, [, types]) => n + Math.max(types.length, 1), 0), 1) * COL_W }}>
             <thead>
               <tr className="bg-slate-50">
-                <th rowSpan={2} className="sticky z-20 border-b border-r border-slate-200 bg-slate-50 px-4 py-4 text-sm font-bold text-slate-500" style={{ left: 0, minWidth: FLOOR_W, width: FLOOR_W }}>Қават</th>
-                <th rowSpan={2} className="sticky z-20 border-b border-r border-slate-200 bg-slate-50 px-4 py-4 text-sm font-bold text-slate-500" style={{ left: FLOOR_W, minWidth: APT_W, width: APT_W }}>Хонадон</th>
-                <th rowSpan={2} className="border-b border-r border-slate-200 px-4 py-4 text-sm font-bold text-slate-500" style={{ minWidth: PEOPLE_W, width: PEOPLE_W }}>Уста</th>
-                <th rowSpan={2} className="border-b border-r border-slate-200 px-4 py-4 text-sm font-bold text-slate-500" style={{ minWidth: PEOPLE_W, width: PEOPLE_W }}>Назоратчи</th>
+                <th rowSpan={2} className="sticky z-20 border-b border-r border-slate-200 bg-slate-50 px-2 py-2 text-[11px] font-bold uppercase tracking-wide text-slate-500" style={{ left: 0, minWidth: FLOOR_W, width: FLOOR_W }}>Қават</th>
+                <th rowSpan={2} className="sticky z-20 border-b border-r border-slate-200 bg-slate-50 px-2 py-2 text-[11px] font-bold uppercase tracking-wide text-slate-500" style={{ left: FLOOR_W, minWidth: APT_W, width: APT_W }}>Хонадон</th>
                 {groups.map(([group, types]) => (
                   <th
                     key={group}
@@ -448,13 +469,13 @@ export default function WorkJournal() {
                 {groups.flatMap(([group, types]) => (
                   types.length
                     ? types.map((t) => (
-                      <th key={t._id} className="border-b border-l border-slate-200 px-3 py-3 text-center text-sm font-semibold text-slate-600" style={{ minWidth: COL_W, width: COL_W }}>
+                      <th key={t._id} className="border-b border-l border-slate-200 px-1.5 py-1.5 text-center text-[11px] font-semibold leading-tight text-slate-600" style={{ minWidth: COL_W, width: COL_W }}>
                         <span className="block leading-snug">{t.name}</span>
-                        <span className="mt-1 block text-xs font-medium text-slate-400">{t.unit || 'м²'}</span>
+                        <span className="mt-0.5 block text-[10px] font-medium text-slate-400">{t.unit || 'м²'}</span>
                       </th>
                     ))
                     : [(
-                      <th key={`${group}-empty`} className="border-b border-l border-slate-200 px-3 py-3 text-center text-xs font-medium text-slate-400" style={{ minWidth: COL_W, width: COL_W }}>
+                      <th key={`${group}-empty`} className="border-b border-l border-slate-200 px-1.5 py-1.5 text-center text-[10px] font-medium text-slate-400" style={{ minWidth: COL_W, width: COL_W }}>
                         Иш тури йўқ
                       </th>
                     )]
@@ -462,58 +483,68 @@ export default function WorkJournal() {
               </tr>
             </thead>
             <tbody>
-              {journal.apartments.map((apt) => {
-                const row = journal.rows?.[apt._id] || {};
+              {floorGroups.map((group) => group.apts.map((apt, idx) => {
+                const assigned = !!(group.seniorUsta?._id && group.inspector?._id);
                 return (
                   <tr key={apt._id} className="hover:bg-slate-50/80">
-                    <td className="sticky z-10 border-b border-r border-slate-100 bg-white px-4 text-base font-semibold text-slate-700 whitespace-nowrap" style={{ left: 0, minWidth: FLOOR_W, height: ROW_H }}>
-                      {floorLabelFor(journal.project, apt.floor)}
-                    </td>
-                    <td className="sticky z-10 border-b border-r border-slate-100 bg-white px-4 text-lg font-bold text-slate-900 whitespace-nowrap" style={{ left: FLOOR_W, minWidth: APT_W, height: ROW_H }}>
+                    {idx === 0 && (
+                      <td
+                        rowSpan={group.apts.length}
+                        className="sticky z-10 border-b border-r border-slate-100 bg-white px-2 py-2 align-top"
+                        style={{ left: 0, minWidth: FLOOR_W, width: FLOOR_W }}
+                      >
+                        <div className="mb-1.5 text-xs font-semibold text-slate-800">
+                          {floorLabelFor(journal.project, group.floor)}
+                        </div>
+                        <div className="space-y-1.5">
+                          <div>
+                            <div className="mb-0.5 text-[9px] font-semibold uppercase tracking-wide text-slate-400">Уста</div>
+                            {canAssign ? (
+                              <Combobox
+                                value={group.seniorUsta?._id || ''}
+                                onChange={(id) => floorMut.mutate({
+                                  projectId,
+                                  floorNumber: group.floor,
+                                  seniorUstaId: id || null,
+                                })}
+                                options={journal.people?.ustas || []}
+                                optionLabel={personName}
+                                placeholder="—"
+                                searchPlaceholder="Устани қидириш..."
+                                className="min-w-0"
+                              />
+                            ) : (
+                              <span className="text-[11px] text-slate-600">{personName(group.seniorUsta)}</span>
+                            )}
+                          </div>
+                          <div>
+                            <div className="mb-0.5 text-[9px] font-semibold uppercase tracking-wide text-slate-400">Назоратчи</div>
+                            {canAssign ? (
+                              <Combobox
+                                value={group.inspector?._id || ''}
+                                onChange={(id) => floorMut.mutate({
+                                  projectId,
+                                  floorNumber: group.floor,
+                                  inspectorId: id || null,
+                                })}
+                                options={journal.people?.inspectors || []}
+                                optionLabel={personName}
+                                placeholder="—"
+                                searchPlaceholder="Назоратчини қидириш..."
+                                className="min-w-0"
+                              />
+                            ) : (
+                              <span className="text-[11px] text-slate-600">{personName(group.inspector)}</span>
+                            )}
+                          </div>
+                        </div>
+                      </td>
+                    )}
+                    <td className="sticky z-10 border-b border-r border-slate-100 bg-white px-2 text-sm font-bold text-slate-900 whitespace-nowrap" style={{ left: FLOOR_W, minWidth: APT_W, height: ROW_H }}>
                       {apt.number}
                     </td>
-                    <td className="border-b border-r border-slate-100 px-3" style={{ minWidth: PEOPLE_W }}>
-                      {canAssign ? (
-                        <Combobox
-                          value={row.seniorUsta?._id || ''}
-                          onChange={(id) => rowMut.mutate({
-                            projectId,
-                            apartmentId: apt._id,
-                            seniorUstaId: id || null,
-                            inspectorId: row.inspector?._id || null,
-                          })}
-                          options={journal.people?.ustas || []}
-                          optionLabel={personName}
-                          placeholder="—"
-                          searchPlaceholder="Устани қидириш..."
-                          className="min-w-0"
-                        />
-                      ) : (
-                        <span className="text-sm text-slate-600">{personName(row.seniorUsta)}</span>
-                      )}
-                    </td>
-                    <td className="border-b border-r border-slate-100 px-3" style={{ minWidth: PEOPLE_W }}>
-                      {canAssign ? (
-                        <Combobox
-                          value={row.inspector?._id || ''}
-                          onChange={(id) => rowMut.mutate({
-                            projectId,
-                            apartmentId: apt._id,
-                            seniorUstaId: row.seniorUsta?._id || null,
-                            inspectorId: id || null,
-                          })}
-                          options={journal.people?.inspectors || []}
-                          optionLabel={personName}
-                          placeholder="—"
-                          searchPlaceholder="Назоратчини қидириш..."
-                          className="min-w-0"
-                        />
-                      ) : (
-                        <span className="text-sm text-slate-600">{personName(row.inspector)}</span>
-                      )}
-                    </td>
-                    {groups.flatMap(([group, types]) => {
-                      const cols = types.length ? types : [{ _id: `${group}-empty`, empty: true }];
+                    {groups.flatMap(([groupName, types]) => {
+                      const cols = types.length ? types : [{ _id: `${groupName}-empty`, empty: true }];
                       return cols.map((t) => {
                         if (t.empty) {
                           return (
@@ -531,8 +562,9 @@ export default function WorkJournal() {
                               disabled={percentMut.isPending || closeMut.isPending}
                               onClick={() => setOpenCell(isOpen ? null : { apt: apt._id, type: t._id })}
                               className={cn(
-                                'flex w-full items-center justify-center px-2 text-center',
-                                locked ? 'bg-emerald-50' : 'hover:bg-blue-50',
+                                'flex w-full items-center justify-center px-1 text-center',
+                                cellTone(cell),
+                                !locked && 'hover:brightness-95',
                               )}
                               style={{ height: ROW_H }}
                             >
@@ -544,47 +576,53 @@ export default function WorkJournal() {
                                 className="absolute left-1/2 top-full z-30 w-56 -translate-x-1/2 rounded-xl border border-slate-200 bg-white p-3 shadow-xl"
                               >
                                 <p className="mb-2 text-[11px] font-semibold text-slate-700">{t.name} · {apt.number}</p>
-                                {(isUsta || ['admin', 'super_admin'].includes(role)) && (
-                                  <PercentPicker
-                                    label="Уста %"
-                                    value={cell?.ustaPercent}
-                                    disabled={locked}
-                                    onPick={(p) => pickPercent(apt._id, t._id, 'usta', p)}
-                                  />
-                                )}
-                                {(isInspector || ['admin', 'super_admin'].includes(role)) && (
-                                  <div className="mt-2">
-                                    <PercentPicker
-                                      label="Назоратчи %"
-                                      value={cell?.inspectorPercent}
-                                      disabled={locked}
-                                      onPick={(p) => pickPercent(apt._id, t._id, 'inspector', p)}
-                                    />
-                                  </div>
-                                )}
-                                {!isUsta && !isInspector && !['admin', 'super_admin'].includes(role) && (
-                                  <p className="text-[11px] text-slate-500">Фақат кўриш</p>
-                                )}
-                                {canClose && !locked && (
-                                  <Button
-                                    size="sm"
-                                    className="mt-3 w-full"
-                                    disabled={cell?.ustaPercent !== 100 || cell?.inspectorPercent !== 100}
-                                    loading={closeMut.isPending}
-                                    onClick={() => closeMut.mutate({
-                                      projectId,
-                                      apartmentId: apt._id,
-                                      workTypeId: t._id,
-                                    })}
-                                  >
-                                    Иш битган — ёпиш
-                                  </Button>
-                                )}
-                                {isUsta && (
-                                  <p className="mt-2 text-[10px] text-slate-400">Уста ёпиш тугмасини боса олмайди.</p>
-                                )}
-                                {locked && (
-                                  <p className="mt-2 text-[10px] font-semibold text-emerald-700">Ёпилган. Нарядчик кўради.</p>
+                                {!assigned ? (
+                                  <p className="text-[11px] text-amber-700">Аввал қаватга уста ва назоратчини қўйинг. Шундан кейин фоиз ёзилади.</p>
+                                ) : (
+                                  <>
+                                    {(isUsta || ['admin', 'super_admin'].includes(role)) && (
+                                      <PercentPicker
+                                        label="Уста %"
+                                        value={cell?.ustaPercent}
+                                        disabled={locked}
+                                        onPick={(p) => pickPercent(apt._id, t._id, 'usta', p)}
+                                      />
+                                    )}
+                                    {(isInspector || ['admin', 'super_admin'].includes(role)) && (
+                                      <div className="mt-2">
+                                        <PercentPicker
+                                          label="Назоратчи %"
+                                          value={cell?.inspectorPercent}
+                                          disabled={locked}
+                                          onPick={(p) => pickPercent(apt._id, t._id, 'inspector', p)}
+                                        />
+                                      </div>
+                                    )}
+                                    {!isUsta && !isInspector && !['admin', 'super_admin'].includes(role) && (
+                                      <p className="text-[11px] text-slate-500">Фақат кўриш</p>
+                                    )}
+                                    {canClose && !locked && (
+                                      <Button
+                                        size="sm"
+                                        className="mt-3 w-full"
+                                        disabled={cell?.ustaPercent !== 100 || cell?.inspectorPercent !== 100}
+                                        loading={closeMut.isPending}
+                                        onClick={() => closeMut.mutate({
+                                          projectId,
+                                          apartmentId: apt._id,
+                                          workTypeId: t._id,
+                                        })}
+                                      >
+                                        Иш битган — ёпиш
+                                      </Button>
+                                    )}
+                                    {isUsta && (
+                                      <p className="mt-2 text-[10px] text-slate-400">Уста ёпиш тугмасини боса олмайди.</p>
+                                    )}
+                                    {locked && (
+                                      <p className="mt-2 text-[10px] font-semibold text-emerald-700">Ёпилган. Нарядчик кўради.</p>
+                                    )}
+                                  </>
                                 )}
                               </div>
                             )}
@@ -594,7 +632,7 @@ export default function WorkJournal() {
                     })}
                   </tr>
                 );
-              })}
+              }))}
             </tbody>
           </table>
         </div>

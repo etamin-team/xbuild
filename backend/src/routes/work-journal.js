@@ -35,6 +35,56 @@ function personPayload(u) {
   };
 }
 
+function userIdOf(value) {
+  if (!value) return '';
+  if (typeof value === 'object') return String(value._id || value.id || '');
+  return String(value);
+}
+
+async function assertRowAssignment(req, apartmentId, field) {
+  const role = req.user.role;
+  if (['admin', 'super_admin', 'foreman'].includes(role)) return null;
+  const row = await WorkJournalRow.findOne({ tenantId: req.tenantId, apartmentId }).lean();
+  if (role === 'usta' && field === 'usta') {
+    if (userIdOf(row?.seniorUstaId) !== String(req.user._id)) {
+      return 'Аввал шу қаватга устани бириктиринг';
+    }
+  }
+  if (role === 'quality_inspector' && field === 'inspector') {
+    if (userIdOf(row?.inspectorId) !== String(req.user._id)) {
+      return 'Аввал шу қаватга назоратчини бириктиринг';
+    }
+  }
+  return null;
+}
+
+async function filterNaryadByClosedEtap(tenantId, items) {
+  if (!items.length) return items;
+  const types = await WorkType.find({ tenantId, isActive: true }).select('_id groupName').lean();
+  const idsByGroup = new Map();
+  for (const t of types) {
+    const group = t.groupName || 'Бошқа';
+    if (!idsByGroup.has(group)) idsByGroup.set(group, []);
+    idsByGroup.get(group).push(String(t._id));
+  }
+  const aptIds = [...new Set(items.map((c) => String(c.apartmentId?._id || c.apartmentId)).filter(Boolean))];
+  const allCells = await WorkJournalCell.find({
+    tenantId,
+    apartmentId: { $in: aptIds },
+  }).select('apartmentId workTypeId closedAt').lean();
+  const closed = new Set(
+    allCells
+      .filter((c) => c.closedAt)
+      .map((c) => `${c.apartmentId}:${c.workTypeId}`),
+  );
+  return items.filter((c) => {
+    const group = c.workTypeId?.groupName || 'Бошқа';
+    const typeIds = idsByGroup.get(group) || [String(c.workTypeId?._id || c.workTypeId)];
+    const aptId = String(c.apartmentId?._id || c.apartmentId);
+    return typeIds.every((id) => closed.has(`${aptId}:${id}`));
+  });
+}
+
 const DEFAULT_ETAPS = ['1-Этап', '2-Этап', '3-Этап'];
 
 async function ensureDefaultEtaps(tenantId, userId) {
@@ -262,6 +312,7 @@ router.get('/', authorize(...VIEW_ROLES), async (req, res, next) => {
         closedBy: cell.closedBy,
         naryadAt: cell.naryadAt,
         naryadQty: cell.naryadQty,
+        percentChangedAt: cell.percentChangedAt || null,
       };
     }
 
@@ -278,6 +329,13 @@ router.get('/', authorize(...VIEW_ROLES), async (req, res, next) => {
       return !ids.length || ids.includes(String(projectId));
     };
 
+    let visibleApts = apartments;
+    if (req.user.role === 'usta') {
+      visibleApts = apartments.filter((apt) => userIdOf(rowMap[String(apt._id)]?.seniorUsta) === String(req.user._id));
+    } else if (req.user.role === 'quality_inspector') {
+      visibleApts = apartments.filter((apt) => userIdOf(rowMap[String(apt._id)]?.inspector) === String(req.user._id));
+    }
+
     return success(res, {
       project: {
         _id: loaded.project._id,
@@ -290,7 +348,7 @@ router.get('/', authorize(...VIEW_ROLES), async (req, res, next) => {
       },
       etaps: sortEtaps(etaps).map((row) => ({ _id: row._id, name: row.name, sortOrder: row.sortOrder })),
       workTypes,
-      apartments,
+      apartments: visibleApts,
       cells: cellMap,
       rows: rowMap,
       people: {
@@ -330,6 +388,46 @@ router.patch('/rows', authorize(...ASSIGN_ROW_ROLES), async (req, res, next) => 
   } catch (err) { next(err); }
 });
 
+router.patch('/floors', authorize(...ASSIGN_ROW_ROLES), async (req, res, next) => {
+  try {
+    const { projectId, floorNumber, seniorUstaId, inspectorId } = req.body;
+    const loaded = await loadBlock(req, projectId);
+    if (loaded.err) return error(res, loaded.err, loaded.status || 400);
+    const floor = Number(floorNumber);
+    if (!Number.isFinite(floor)) return error(res, 'Қават керак', 400);
+    const hasUsta = Object.prototype.hasOwnProperty.call(req.body, 'seniorUstaId');
+    const hasInspector = Object.prototype.hasOwnProperty.call(req.body, 'inspectorId');
+    if (!hasUsta && !hasInspector) return error(res, 'Уста ёки назоратчи керак', 400);
+
+    const apts = await Apartment.find({ tenantId: req.tenantId, projectId, floor }).select('_id').lean();
+    if (!apts.length) return error(res, 'Бу қаватда хонадон йўқ', 404);
+
+    const rows = {};
+    for (const apt of apts) {
+      const set = {
+        tenantId: req.tenantId,
+        projectId,
+        apartmentId: apt._id,
+      };
+      if (hasUsta) set.seniorUstaId = seniorUstaId || null;
+      if (hasInspector) set.inspectorId = inspectorId || null;
+      const row = await WorkJournalRow.findOneAndUpdate(
+        { tenantId: req.tenantId, apartmentId: apt._id },
+        { $set: set },
+        { new: true, upsert: true, setDefaultsOnInsert: true },
+      )
+        .populate('seniorUstaId', 'firstName lastName role')
+        .populate('inspectorId', 'firstName lastName role');
+      rows[String(apt._id)] = {
+        seniorUsta: personPayload(row.seniorUstaId),
+        inspector: personPayload(row.inspectorId),
+      };
+    }
+
+    return success(res, { floor, rows });
+  } catch (err) { next(err); }
+});
+
 router.patch('/cells', authorize(...VIEW_ROLES), async (req, res, next) => {
   try {
     const { projectId, apartmentId, workTypeId, field, percent } = req.body;
@@ -354,10 +452,19 @@ router.patch('/cells', authorize(...VIEW_ROLES), async (req, res, next) => {
     if (!apt) return error(res, 'Хонадон топилмади', 404);
     if (!workType) return error(res, 'Иш тури топилмади', 404);
 
+    const row = await WorkJournalRow.findOne({ tenantId: req.tenantId, apartmentId }).lean();
+    if (!userIdOf(row?.seniorUstaId) || !userIdOf(row?.inspectorId)) {
+      return error(res, 'Аввал қаватга уста ва назоратчини бириктиринг', 400);
+    }
+
+    const blocked = await assertRowAssignment(req, apartmentId, field);
+    if (blocked) return forbidden(res, blocked);
+
     let cell = await WorkJournalCell.findOne({ tenantId: req.tenantId, apartmentId, workTypeId });
     if (cell?.closedAt) return error(res, 'Иш ёпилган — фоизни ўзгартириб бўлмайди', 409);
 
     const set = field === 'usta' ? { ustaPercent: parsed } : { inspectorPercent: parsed };
+    set.percentChangedAt = new Date();
     cell = await WorkJournalCell.findOneAndUpdate(
       { tenantId: req.tenantId, apartmentId, workTypeId },
       {
@@ -377,6 +484,7 @@ router.patch('/cells', authorize(...VIEW_ROLES), async (req, res, next) => {
       _id: cell._id,
       ustaPercent: cell.ustaPercent,
       inspectorPercent: cell.inspectorPercent,
+      percentChangedAt: cell.percentChangedAt,
       closedAt: cell.closedAt,
       closedBy: cell.closedBy,
     });
@@ -428,7 +536,7 @@ router.post('/cells/close', authorize(...CLOSE_ROLES), async (req, res, next) =>
       inspectorPercent: cell.inspectorPercent,
       closedAt: cell.closedAt,
       closedBy: cell.closedBy,
-    }, 'Иш ёпилди — нарядчиликка ўтди');
+    }, 'Иш ёпилди — бутун этап ёпилганда нарядчиликка ўтади');
   } catch (err) { next(err); }
 });
 
@@ -464,8 +572,9 @@ router.get('/naryad', authorize(...NARYAD_ROLES), async (req, res, next) => {
       .lean();
 
     const rates = await previewRatesForCells(req.tenantId, items);
+    const ready = await filterNaryadByClosedEtap(req.tenantId, items);
 
-    return success(res, items.map((c) => ({
+    return success(res, ready.map((c) => ({
       _id: c._id,
       project: c.projectId,
       apartment: c.apartmentId,
@@ -558,6 +667,14 @@ router.post('/naryad/:cellId', authorize(...NARYAD_ROLES), async (req, res, next
       WorkType.findOne({ _id: cell.workTypeId, tenantId: req.tenantId }).lean(),
       Project.findOne({ _id: cell.projectId, tenantId: req.tenantId }).select('name blockName').lean(),
     ]);
+
+    const etapReady = await filterNaryadByClosedEtap(req.tenantId, [{
+      apartmentId: cell.apartmentId,
+      workTypeId: workType,
+    }]);
+    if (!etapReady.length) {
+      return error(res, 'Аввал шу хонадондаги бутун этапни ёпинг', 400);
+    }
 
     const result = await writeNaryadLabor({
       tenantId: req.tenantId,
