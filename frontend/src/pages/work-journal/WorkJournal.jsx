@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Link } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Check, ChevronDown, LayoutGrid, Loader2, Plus } from 'lucide-react';
+import { ChevronDown, LayoutGrid, Loader2, Plus } from 'lucide-react';
 import toast from 'react-hot-toast';
 import api from '../../api';
 import { PageWrapper } from '../../components/layout/PageWrapper';
@@ -131,83 +130,6 @@ function blockUstaNames(journal) {
     .map(personName)
     .filter((n) => n && n !== '—');
   return names.length ? names.join(', ') : '—';
-}
-
-function JournalRoute({ hasUsta, hasInspectors, floorsReady }) {
-  const steps = [
-    {
-      n: 1,
-      done: hasUsta,
-      to: '/ustas',
-      title: 'Устани блокка',
-      text: 'Қурилиш → Усталар. Яратинг, шу блокни белгиланг. Журналда қидирилмайди — исми ўзи чиқади.',
-    },
-    {
-      n: 2,
-      done: hasInspectors,
-      to: '/users',
-      title: 'Назоратчини блокка',
-      text: 'Тизим → Фойдаланувчилар. Рол «Сифат назоратчиси», шу блокни белгиланг.',
-    },
-    {
-      n: 3,
-      done: floorsReady,
-      title: 'Назоратчини қаватга',
-      text: 'Жадвал чапида ҳар қаватда «Назоратчи»ни танланг.',
-    },
-    {
-      n: 4,
-      done: hasUsta && floorsReady,
-      title: 'Фоиз',
-      text: 'Қизил катакни босинг. 0 / 50 / 100 ёзилади.',
-    },
-  ];
-  return (
-    <div className="rounded-2xl border border-slate-200 bg-white px-4 py-3">
-      <p className="mb-2 text-[10px] font-bold uppercase tracking-wide text-slate-400">Қандай қилинади</p>
-      <ol className="grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
-        {steps.map((s) => (
-          <li
-            key={s.n}
-            className={cn(
-              'rounded-xl border px-3 py-2',
-              s.done ? 'border-emerald-200 bg-emerald-50/70' : 'border-amber-200 bg-amber-50/60',
-            )}
-          >
-            <div className="mb-1 flex items-center gap-1.5">
-              <span className={cn(
-                'flex h-5 w-5 items-center justify-center rounded-full text-[10px] font-bold',
-                s.done ? 'bg-emerald-600 text-white' : 'bg-amber-500 text-white',
-              )}
-              >
-                {s.done ? <Check size={12} /> : s.n}
-              </span>
-              <span className="text-xs font-bold text-slate-800">{s.title}</span>
-            </div>
-            <p className="text-[11px] leading-snug text-slate-600">{s.text}</p>
-            {s.to && !s.done && (
-              <Link to={s.to} className="mt-1 inline-block text-[11px] font-semibold text-blue-600 hover:underline">
-                Очиш →
-              </Link>
-            )}
-          </li>
-        ))}
-      </ol>
-    </div>
-  );
-}
-
-function missingAssignText({ hasBlockUsta, hasInspectors, inspectorId }) {
-  if (!hasBlockUsta) {
-    return '1-қадам: Қурилиш → Усталар. Устани яратинг ва шу блокни белгиланг.';
-  }
-  if (!hasInspectors) {
-    return '2-қадам: Тизим → Фойдаланувчилар. Рол «Сифат назоратчиси», шу блокни белгиланг.';
-  }
-  if (!inspectorId) {
-    return '3-қадам: Чапда қаватдаги «Назоратчи»дан одамни танланг. Шундан кейин фоиз ёзилади.';
-  }
-  return '';
 }
 
 function writeJournalCache(qc, projectId, zone, updater) {
@@ -605,18 +527,6 @@ export default function WorkJournal() {
         <p className="text-xs text-slate-400">Қизил — бошланмаган. Сариқ — жараёнда. Оч яшил — ёпилган. Тўқ яшил — наряд ўлчаган. У = уста, Н = назоратчи.</p>
       </div>
 
-      {canAssign && journal && String(journal.project?._id) === String(projectId) && (
-        <div className="mt-3">
-          <JournalRoute
-            hasUsta={(journal.people?.ustas || []).length > 0}
-            hasInspectors={(journal.people?.inspectors || []).length > 0}
-            floorsReady={isCorridor
-              ? Boolean(floorGroups[0]?.inspector?._id)
-              : floorGroups.length > 0 && floorGroups.every((g) => g.inspector?._id)}
-          />
-        </div>
-      )}
-
       {isLoading || !journal ? (
         <PageSkeleton filters={false} />
       ) : (!isCorridor && !journal.apartments?.length) || (isCorridor && !floorGroups.length) ? (
@@ -649,10 +559,8 @@ export default function WorkJournal() {
                     })}
                     options={journal.people?.inspectors || []}
                     optionLabel={personName}
-                    placeholder="Назоратчини танланг"
+                    placeholder="—"
                     searchPlaceholder="Назоратчини қидириш..."
-                    emptyMessage="Аввал Фойдаланувчиларда сифат назоратчисини шу блокка бириктиринг"
-                    className={!floorGroups[0]?.inspector?._id ? 'ring-2 ring-amber-400 rounded-lg' : undefined}
                   />
                 ) : (
                   <span className="text-sm text-slate-700">{personName(floorGroups[0]?.inspector)}</span>
@@ -727,10 +635,9 @@ export default function WorkJournal() {
                                 })}
                                 options={journal.people?.inspectors || []}
                                 optionLabel={personName}
-                                placeholder="Назоратчини танланг"
+                                placeholder="—"
                                 searchPlaceholder="Назоратчини қидириш..."
-                                emptyMessage="Аввал Фойдаланувчиларда сифат назоратчисини шу блокка бириктиринг"
-                                className={cn('min-w-0', !group.inspector?._id && 'ring-2 ring-amber-400 rounded-lg')}
+                                className="min-w-0"
                               />
                             ) : (
                               <span className="text-[11px] text-slate-600">{personName(group.inspector)}</span>
@@ -784,13 +691,7 @@ export default function WorkJournal() {
                                   {t.name} · {isCorridor ? floorLabelFor(journal.project, group.floor) : apt.number}
                                 </p>
                                 {!assigned ? (
-                                  <p className="text-[11px] text-amber-700">
-                                    {missingAssignText({
-                                      hasBlockUsta,
-                                      hasInspectors: (journal.people?.inspectors || []).length > 0,
-                                      inspectorId,
-                                    })}
-                                  </p>
+                                  <p className="text-[11px] text-amber-700">Қаватга назоратчини қўйинг. Шундан кейин фоиз ёзилади.</p>
                                 ) : (
                                   <>
                                     {(isUsta || ['admin', 'super_admin'].includes(role)) && (
