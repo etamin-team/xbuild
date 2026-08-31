@@ -125,8 +125,7 @@ function personName(p) {
   return `${p.firstName || ''} ${p.lastName || ''}`.trim() || '—';
 }
 
-function ustaOnBlock(assigned, journal) {
-  if (assigned?._id) return personName(assigned);
+function blockUstaNames(journal) {
   const names = (journal?.people?.ustas || [])
     .map(personName)
     .filter((n) => n && n !== '—');
@@ -475,7 +474,7 @@ export default function WorkJournal() {
   return (
     <PageWrapper
       title="Иш жараёни"
-      subtitle="Уста блокдан келади — журналда қидирилмайди. Назоратчини қаватга қўясиз. Ички / ташқи / коридор."
+      subtitle="Уста блокка бириктирилади — шу ерда кўринади. Назоратчини қаватга қўясиз."
       actions={canManageTypes ? (
         <Button
           type="button"
@@ -519,6 +518,12 @@ export default function WorkJournal() {
             </button>
           ))}
         </div>
+        {journal && String(journal.project?._id) === String(projectId) && (
+          <div className="flex min-w-[160px] items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 py-1.5">
+            <span className="text-[10px] font-semibold uppercase tracking-wide text-slate-400">Уста</span>
+            <span className="text-sm font-semibold text-slate-800">{blockUstaNames(journal)}</span>
+          </div>
+        )}
         <p className="text-xs text-slate-400">Қизил — бошланмаган. Сариқ — жараёнда. Оч яшил — ёпилган. Тўқ яшил — наряд ўлчаган. У = уста, Н = назоратчи.</p>
       </div>
 
@@ -541,11 +546,7 @@ export default function WorkJournal() {
         <div className="space-y-3">
           {isCorridor && (
             <div className="flex flex-wrap items-end gap-4 rounded-2xl border border-slate-200 bg-white px-4 py-3">
-              <p className="text-xs font-semibold text-slate-500">Коридор 1–{floorGroups.length} қават — битта уста</p>
-              <div className="min-w-[180px]">
-                <div className="mb-0.5 text-[9px] font-semibold uppercase tracking-wide text-slate-400">Уста</div>
-                <span className="text-sm font-medium text-slate-800">{ustaOnBlock(floorGroups[0]?.seniorUsta, journal)}</span>
-              </div>
+              <p className="text-xs font-semibold text-slate-500">Коридор 1–{floorGroups.length} қават</p>
               <div className="min-w-[180px]">
                 <div className="mb-0.5 text-[9px] font-semibold uppercase tracking-wide text-slate-400">Назоратчи</div>
                 {canAssign ? (
@@ -604,7 +605,9 @@ export default function WorkJournal() {
             </thead>
             <tbody>
               {floorGroups.map((group) => group.apts.map((apt, idx) => {
-                const assigned = !!(group.seniorUsta?._id && group.inspector?._id);
+                const hasBlockUsta = (journal.people?.ustas || []).length > 0;
+                const inspectorId = isCorridor ? floorGroups[0]?.inspector?._id : group.inspector?._id;
+                const assigned = !!(hasBlockUsta && inspectorId);
                 const rowKey = isCorridor ? `c:${group.floor}` : apt._id;
                 return (
                   <tr key={apt._id} className="hover:bg-slate-50/80">
@@ -619,10 +622,6 @@ export default function WorkJournal() {
                         </div>
                         {!isCorridor && (
                         <div className="space-y-1.5">
-                          <div>
-                            <div className="mb-0.5 text-[9px] font-semibold uppercase tracking-wide text-slate-400">Уста</div>
-                            <span className="text-[11px] font-medium text-slate-700">{ustaOnBlock(group.seniorUsta, journal)}</span>
-                          </div>
                           <div>
                             <div className="mb-0.5 text-[9px] font-semibold uppercase tracking-wide text-slate-400">Назоратчи</div>
                             {canAssign ? (
@@ -692,7 +691,7 @@ export default function WorkJournal() {
                                   {t.name} · {isCorridor ? floorLabelFor(journal.project, group.floor) : apt.number}
                                 </p>
                                 {!assigned ? (
-                                  <p className="text-[11px] text-amber-700">Аввал қаватга уста ва назоратчини қўйинг. Шундан кейин фоиз ёзилади.</p>
+                                  <p className="text-[11px] text-amber-700">Аввал блокка устани бириктиринг ва қаватга назоратчини қўйинг. Шундан кейин фоиз ёзилади.</p>
                                 ) : (
                                   <>
                                     {(isUsta || ['admin', 'super_admin'].includes(role)) && (

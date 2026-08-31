@@ -119,13 +119,23 @@ async function loadFloorPeople(tenantId, projectId, zone, floorNumber) {
   return { seniorUstaId: null, inspectorId: null, source: null };
 }
 
+async function blockHasAssignedUsta(tenantId, projectId) {
+  const n = await User.countDocuments({
+    tenantId,
+    isActive: true,
+    role: 'usta',
+    assignedBlocks: projectId,
+  });
+  return n > 0;
+}
+
 async function assertZoneAssignment(req, { projectId, zone, floorNumber, field }) {
   const role = req.user.role;
   if (['admin', 'super_admin', 'foreman'].includes(role)) return null;
   const people = await loadFloorPeople(req.tenantId, projectId, zone, floorNumber);
   if (role === 'usta' && field === 'usta') {
-    if (userIdOf(people.seniorUstaId) !== String(req.user._id)) {
-      return 'Аввал шу қаватга устани бириктиринг';
+    if (!inJournalPicker(req.user, projectId)) {
+      return 'Бу блокка уста бириктирилмаган';
     }
   }
   if (role === 'quality_inspector' && field === 'inspector') {
@@ -474,10 +484,14 @@ router.get('/', authorize(...VIEW_ROLES), async (req, res, next) => {
 
     if (zone === 'koridor') {
       visibleApts = [];
-      if (req.user.role === 'usta' || req.user.role === 'quality_inspector') {
+      if (req.user.role === 'usta') {
+        if (!inJournalPicker(req.user, projectId)) corridorFloors = [];
+      } else if (req.user.role === 'quality_inspector') {
         if (!matchesUser(assignForFloor(null))) corridorFloors = [];
       }
-    } else if (req.user.role === 'usta' || req.user.role === 'quality_inspector') {
+    } else if (req.user.role === 'usta') {
+      if (!inJournalPicker(req.user, projectId)) visibleApts = [];
+    } else if (req.user.role === 'quality_inspector') {
       visibleApts = apartments.filter((apt) => matchesUser(assignForFloor(apt.floor)));
     }
 
@@ -500,7 +514,6 @@ router.get('/', authorize(...VIEW_ROLES), async (req, res, next) => {
       if (!list.some((u) => String(u._id) === String(person._id))) list.push(person);
     };
     for (const assign of Object.values(floorAssigns)) {
-      mergePerson(ustas, assign.seniorUsta);
       mergePerson(inspectors, assign.inspector);
     }
 
@@ -713,8 +726,9 @@ router.patch('/cells', authorize(...VIEW_ROLES), async (req, res, next) => {
       const blocked = await assertZoneAssignment(req, { projectId, zone, floorNumber: null, field });
       if (blocked) return forbidden(res, blocked);
       const people = await loadFloorPeople(req.tenantId, projectId, zone, null);
-      if (!userIdOf(people.seniorUstaId) || !userIdOf(people.inspectorId)) {
-        return error(res, 'Аввал коридорга уста ва назоратчини бириктиринг', 400);
+      const hasUsta = userIdOf(people.seniorUstaId) || await blockHasAssignedUsta(req.tenantId, projectId);
+      if (!hasUsta || !userIdOf(people.inspectorId)) {
+        return error(res, 'Аввал блокка устани ва коридорга назоратчини бириктиринг', 400);
       }
       cellFilter = { tenantId: req.tenantId, projectId, corridorFloor: floor, workTypeId };
       setOnInsert = {
@@ -732,8 +746,9 @@ router.patch('/cells', authorize(...VIEW_ROLES), async (req, res, next) => {
       const blocked = await assertZoneAssignment(req, { projectId, zone, floorNumber: floor, field });
       if (blocked) return forbidden(res, blocked);
       const people = await loadFloorPeople(req.tenantId, projectId, zone, floor);
-      if (!userIdOf(people.seniorUstaId) || !userIdOf(people.inspectorId)) {
-        return error(res, 'Аввал қаватга уста ва назоратчини бириктиринг', 400);
+      const hasUsta = userIdOf(people.seniorUstaId) || await blockHasAssignedUsta(req.tenantId, projectId);
+      if (!hasUsta || !userIdOf(people.inspectorId)) {
+        return error(res, 'Аввал блокка устани ва қаватга назоратчини бириктиринг', 400);
       }
       cellFilter = { tenantId: req.tenantId, apartmentId: apt._id, workTypeId };
       setOnInsert = {
