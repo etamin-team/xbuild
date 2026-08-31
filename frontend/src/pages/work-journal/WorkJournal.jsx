@@ -652,6 +652,7 @@ export default function WorkJournal() {
                     placeholder="Назоратчини танланг"
                     searchPlaceholder="Назоратчини қидириш..."
                     emptyMessage="Аввал Фойдаланувчиларда сифат назоратчисини шу блокка бириктиринг"
+                    className={!floorGroups[0]?.inspector?._id ? 'ring-2 ring-amber-400 rounded-lg' : undefined}
                   />
                 ) : (
                   <span className="text-sm text-slate-700">{personName(floorGroups[0]?.inspector)}</span>
