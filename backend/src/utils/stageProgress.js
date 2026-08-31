@@ -3,7 +3,9 @@ const Custody = require('../models/Custody');
 const Stage = require('../models/Stage');
 const StageExpense = require('../models/StageExpense');
 const FloorSmeta = require('../models/FloorSmeta');
-const { matchSmetaItems, itemLimitPct, DEFAULT_LIMIT_PCT } = require('./floorLimit');
+const {
+  matchSmetaItems, itemLimitPct, DEFAULT_LIMIT_PCT, qtyCapDecision,
+} = require('./floorLimit');
 
 const SMETA_QTY_CAP = DEFAULT_LIMIT_PCT / 100;
 const LABOR_STEPS = new Set([0, 50, 100]);
@@ -219,51 +221,47 @@ async function attachStagesProgress(stages, tenantId) {
 async function checkSmetaQtyCap({
   tenantId, projectId, floorNumber, materialId, addQty, user,
 }) {
-  if (user && ['admin', 'super_admin'].includes(user.role)) return null;
-  if (!projectId || !materialId || !(addQty > 0)) return null;
+  if (!projectId || !materialId || !(addQty > 0)) return { ok: true };
 
-  const floorFilter = (floorNumber === null || floorNumber === undefined || floorNumber === '')
-    ? { $in: [null] }
+  const isAdmin = !!(user && ['admin', 'super_admin'].includes(user.role));
+  const numericFloor = (floorNumber === null || floorNumber === undefined || floorNumber === '')
+    ? null
     : Number(floorNumber);
+  const floorFilter = numericFloor == null ? { $in: [null] } : numericFloor;
 
-  const stages = await Stage.find({
-    tenantId,
-    projectId,
-    floorNumber: floorFilter,
-    'smetaItems.materialId': materialId,
-  }).select('smetaItems floorNumber projectId').lean();
+  const [stages, floorSmeta] = await Promise.all([
+    Stage.find({
+      tenantId,
+      projectId,
+      floorNumber: floorFilter,
+      'smetaItems.materialId': materialId,
+    }).select('smetaItems').lean(),
+    numericFloor == null
+      ? null
+      : FloorSmeta.findOne({ tenantId, projectId, floorNumber: numericFloor }).select('items limitPct').lean(),
+  ]);
 
-  let planQty = 0;
+  let stagePlan = 0;
+  let materialName = '';
   for (const st of stages) {
     for (const it of st.smetaItems || []) {
       if ((it.category || '') !== 'materials') continue;
       if (asMaterialId(it.materialId) !== String(materialId)) continue;
-      planQty += Number(it.qty) || 0;
+      stagePlan += Number(it.qty) || 0;
+      if (!materialName) materialName = it.description || it.name || '';
     }
   }
-  if (!(planQty > 0)) return null;
 
-  let materialName = '';
-  for (const st of stages) {
-    for (const it of st.smetaItems || []) {
-      if (asMaterialId(it.materialId) !== String(materialId)) continue;
-      materialName = it.description || it.name || '';
-      break;
-    }
-    if (materialName) break;
-  }
-
-  const numericFloor = (floorNumber === null || floorNumber === undefined || floorNumber === '')
-    ? null
-    : Number(floorNumber);
-  const floorSmeta = numericFloor == null
-    ? null
-    : await FloorSmeta.findOne({ tenantId, projectId, floorNumber: numericFloor }).select('items limitPct').lean();
-  const matched = floorSmeta ? matchSmetaItems(floorSmeta, { materialId, materialName }) : [];
+  let matched = floorSmeta ? matchSmetaItems(floorSmeta, { materialId, materialName }) : [];
+  const floorPlan = matched.reduce((s, it) => {
+    if ((it.category || 'materials') !== 'materials') return s;
+    return s + (Number(it.qty) || 0);
+  }, 0);
+  const planQty = floorPlan > 0 ? floorPlan : stagePlan;
   const capPct = matched.length
     ? itemLimitPct(matched[0], floorSmeta?.limitPct || DEFAULT_LIMIT_PCT)
     : DEFAULT_LIMIT_PCT;
-  const cap = capPct / 100;
+  const name = (matched[0] && (matched[0].description || matched[0].name)) || materialName || '';
 
   const used = (await Custody.aggregate([
     {
@@ -274,21 +272,15 @@ async function checkSmetaQtyCap({
         closedReason: 'transferred',
         itemId: new mongoose.Types.ObjectId(String(materialId)),
         transferredToBlock: new mongoose.Types.ObjectId(String(projectId)),
-        transferredToFloor: (floorNumber === null || floorNumber === undefined || floorNumber === '')
-          ? null
-          : Number(floorNumber),
+        transferredToFloor: numericFloor,
       },
     },
     { $group: { _id: null, qty: { $sum: '$quantity' } } },
   ]))[0]?.qty || 0;
 
-  const maxQty = planQty * cap;
-  const projected = used + addQty;
-  if (projected <= maxQty + 1e-9) return null;
-
-  const left = Math.max(0, Math.round((maxQty - used) * 1000) / 1000);
-  return `Смета қатори лимити ${capPct}%: режа ${planQty}, максимум ${Math.round(maxQty * 1000) / 1000}, `
-    + `жойда ${used}, қўшилмоқда ${addQty}. Қолган рухсат: ${left}.`;
+  return qtyCapDecision({
+    planQty, usedQty: used, addQty, capPct, isAdmin, name,
+  });
 }
 
 async function siteReturnBalance({ tenantId, projectId, floorNumber, materialId }) {

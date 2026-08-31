@@ -1225,9 +1225,10 @@ router.post('/transfer-to-block', async (req, res, next) => {
       prev.addQty += Number(c.quantity) || 0;
       qtyAdds.set(key, prev);
     }
+    const qtyWarnings = [];
     for (const row of qtyAdds.values()) {
       // eslint-disable-next-line no-await-in-loop
-      const qtyMsg = await checkSmetaQtyCap({
+      const decision = await checkSmetaQtyCap({
         tenantId: req.tenantId,
         projectId: block._id,
         floorNumber: row.floorNumber,
@@ -1235,7 +1236,11 @@ router.post('/transfer-to-block', async (req, res, next) => {
         addQty: row.addQty,
         user: req.user,
       });
-      if (qtyMsg) return error(res, qtyMsg, 403);
+      if (typeof decision === 'string') return error(res, decision, 403);
+      if (decision && decision.ok === false) {
+        return error(res, decision.message || 'Смета миқдор лимитидан ошди', 403);
+      }
+      if (decision && decision.warning) qtyWarnings.push(decision.warning);
     }
 
     for (const c of active) {
@@ -1338,6 +1343,7 @@ router.post('/transfer-to-block', async (req, res, next) => {
       blockedCount: blocked.length,
       items: transferred,
       blocked,
+      qtyWarnings,
     }, `${block.name}${floorText} га ${transferred.length} та материал ўтказилди${blockedText}`);
   } catch (err) { next(err); }
 });

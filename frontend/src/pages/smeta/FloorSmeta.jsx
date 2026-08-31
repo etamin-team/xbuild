@@ -80,7 +80,22 @@ function normalizeLimitPctInput(raw) {
   return Math.min(500, Math.max(100, Math.round(n)));
 }
 
-// Traffic-light styling for floor spend vs its smeta limit (planned × 105% + increments).
+function extraFromLimitPct(raw) {
+  return Math.max(0, normalizeLimitPctInput(raw) - 100);
+}
+
+function limitPctFromExtra(raw) {
+  if (raw === '' || raw == null) return 105;
+  const n = Number(raw);
+  if (!Number.isFinite(n) || n < 0) return 105;
+  return normalizeLimitPctInput(100 + n);
+}
+
+function formatExtraLabel(raw) {
+  return `+${extraFromLimitPct(raw)}`;
+}
+
+// Traffic-light styling for floor spend vs its smeta extra band (default +5%).
 const ZONE = {
   ok:   { bar:'bg-emerald-500', text:'text-emerald-600', chip:'bg-emerald-100 text-emerald-700', card:'bg-emerald-50 border-emerald-200', dot:'bg-emerald-500', label:'Меъёрда' },
   warn: { bar:'bg-amber-500',   text:'text-amber-600',   chip:'bg-amber-100 text-amber-700',    card:'bg-amber-50 border-amber-200',   dot:'bg-amber-500',   label:'Лимитга яқин' },
@@ -270,8 +285,8 @@ function PlanForm({ floor, onSaved }) {
                   <th className="text-right px-3 py-2 text-[10px] font-bold text-slate-400 uppercase w-[110px]">Бирлик нарх</th>
                   <th className="text-right px-3 py-2 text-[10px] font-bold text-slate-400 uppercase w-[115px]">Жами</th>
                   {canApprove && (
-                    <th className="text-right px-3 py-2 text-[10px] font-bold text-violet-500 uppercase w-[72px]" title="Админ: позиция лимити % (105 = +5%)">
-                      Лимит %
+                    <th className="text-right px-3 py-2 text-[10px] font-bold text-violet-500 uppercase w-[80px]" title="Қўшимча % режа миқдоридан кейин. 5 = +5%. 100% да огоҳлантириш, бундан юқори — тўхтов.">
+                      Запас +
                     </th>
                   )}
                   <th className="w-6"/>
@@ -363,16 +378,17 @@ function PlanForm({ floor, onSaved }) {
                       {canApprove && (
                         <td className="px-2 py-1.5">
                           <div className="flex items-center gap-0.5 justify-end">
+                            <span className="text-[10px] font-semibold text-violet-500">+</span>
                             <input
                               type="number"
-                              min="100"
-                              max="500"
+                              min="0"
+                              max="400"
                               step="1"
-                              value={row.limitPct ?? 105}
-                              onChange={(e) => upd(row._key, { limitPct: e.target.value })}
+                              value={extraFromLimitPct(row.limitPct)}
+                              onChange={(e) => upd(row._key, { limitPct: String(limitPctFromExtra(e.target.value)) })}
                               disabled={rowLocked}
-                              className="w-14 text-xs border border-violet-200 rounded-lg px-1 py-1 focus:outline-none focus:ring-2 focus:ring-violet-200 text-right font-semibold text-violet-800 bg-violet-50/60"
-                              title="Масалан 105 = +5%, 110 = +10%"
+                              className="w-12 text-xs border border-violet-200 rounded-lg px-1 py-1 focus:outline-none focus:ring-2 focus:ring-violet-200 text-right font-semibold text-violet-800 bg-violet-50/60"
+                              title="Цемент +5, ёғоч +10 — режа миқдоридан қўшимча %"
                             />
                             <span className="text-[10px] text-violet-500">%</span>
                           </div>
@@ -403,7 +419,7 @@ function PlanForm({ floor, onSaved }) {
               ))}
               {isApproved && canApprove && (
                 <p className="text-[11px] text-violet-700 bg-violet-50 border border-violet-100 rounded-lg px-2.5 py-1">
-                  Тасдиқланган сметада фақат <strong>Лимит %</strong> ўзгартирилади (админ).
+                  Тасдиқланган сметада фақат <strong>Запас +</strong> ўзгартирилади (админ).
                 </p>
               )}
             </div>
@@ -562,7 +578,7 @@ function AnalysisTab({ floor, summary }) {
           </div>
           {floorRow && floorRow.planned > 0 && (
             <p className="text-[10px] text-slate-400 mt-1.5">
-              Лимит {floorRow.limitPct || 105}%: {fmtM(floorRow.allowed || 0)}
+              Запас {formatExtraLabel(floorRow.limitPct)}: {fmtM(floorRow.allowed || 0)}
               {floorRow.approvedExtra > 0 ? ` (+${fmtM(floorRow.approvedExtra)} ошириш)` : ''}
             </p>
           )}
@@ -604,7 +620,7 @@ function AnalysisTab({ floor, summary }) {
                 <th className="text-left px-4 py-2 text-[10px] font-bold text-slate-400 uppercase">Ўлчов</th>
                 <th className="text-right px-4 py-2 text-[10px] font-bold text-slate-400 uppercase">Нарх</th>
                 <th className="text-right px-4 py-2 text-[10px] font-bold text-slate-400 uppercase">Режа</th>
-                <th className="text-right px-4 py-2 text-[10px] font-bold text-violet-500 uppercase">Лимит %</th>
+                <th className="text-right px-4 py-2 text-[10px] font-bold text-violet-500 uppercase">Запас +</th>
                 <th className="text-right px-4 py-2 text-[10px] font-bold text-slate-400 uppercase">Рухсат</th>
               </tr>
             </thead>
@@ -621,7 +637,7 @@ function AnalysisTab({ floor, summary }) {
                     <td className="px-4 py-2 text-slate-400">{it.unit}</td>
                     <td className="px-4 py-2 text-right text-slate-600">{formatCurrency(it.unitPrice)}</td>
                     <td className="px-4 py-2 text-right font-bold text-slate-900">{formatCurrency(it.amount)}</td>
-                    <td className="px-4 py-2 text-right font-semibold text-violet-700">{pct}%</td>
+                    <td className="px-4 py-2 text-right font-semibold text-violet-700">{formatExtraLabel(pct)}</td>
                     <td className="px-4 py-2 text-right text-slate-700">{formatCurrency(lineAllowed)}</td>
                   </tr>
                 );
@@ -1142,7 +1158,7 @@ function FloorLimitPanel({ floor, row, canApprove }) {
       {zk === 'warn' && (
         <div className="flex items-start gap-2 px-3 py-2.5 mb-3 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-800">
           <AlertTriangle size={14} className="text-amber-500 shrink-0 mt-0.5" />
-          <span>Режадан ошди, лекин <strong>{limitPct}%</strong> лимит доирасида. Лимитга {formatCurrency(Math.max(0, remaining))} қолди.</span>
+          <span>Режадан ошди, лекин запас <strong>{formatExtraLabel(limitPct)}</strong> доирасида. Лимитга {formatCurrency(Math.max(0, remaining))} қолди.</span>
         </div>
       )}
 
@@ -1156,8 +1172,8 @@ function FloorLimitPanel({ floor, row, canApprove }) {
           <p className={`text-sm font-bold ${z.text}`}>{formatCurrency(directActual)}</p>
         </div>
         <div>
-          <p className="text-[10px] text-slate-400 mb-0.5" title="Позициялар лимит % йиғиндиси (мас. 105/110) + ошириш">
-            Рухсат лимит (~{limitPct}%{approvedExtra > 0 ? ' + ошириш' : ''})
+          <p className="text-[10px] text-slate-400 mb-0.5" title="Позициялар запаси (мас. +5/+10) + ошириш">
+            Рухсат (~{formatExtraLabel(limitPct)}{approvedExtra > 0 ? ' + ошириш' : ''})
           </p>
           <p className="text-sm font-bold text-slate-800">{formatCurrency(allowed)}</p>
         </div>
@@ -1176,7 +1192,7 @@ function FloorLimitPanel({ floor, row, canApprove }) {
       <div className="flex items-center justify-between mt-1">
         <span className="text-[9px] text-slate-400">0</span>
         <span className="text-[9px] text-slate-500 font-semibold">↑ режа 100%</span>
-        <span className="text-[9px] text-slate-400">лимит {limitPct}%</span>
+        <span className="text-[9px] text-slate-400">запас {formatExtraLabel(limitPct)}</span>
       </div>
 
       {approvedExtra > 0 && increments.length > 0 && (
