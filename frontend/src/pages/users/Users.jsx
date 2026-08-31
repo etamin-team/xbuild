@@ -91,6 +91,7 @@ export default function Users() {
     mutationFn: d => api.post('/users', { ...d, assignedBlocks: createBlockIds }),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['users'] });
+      qc.invalidateQueries({ queryKey: ['work-journal'] });
       toast.success('Фойдаланувчи яратилди');
       setShowCreate(false);
       createForm.reset();
@@ -103,6 +104,7 @@ export default function Users() {
     mutationFn: ({ id, data }) => api.put(`/users/${id}`, { ...data, assignedBlocks: editBlockIds }),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['users'] });
+      qc.invalidateQueries({ queryKey: ['work-journal'] });
       toast.success('Маълумотлар янгиланди');
       closeEdit();
     },
@@ -120,7 +122,10 @@ export default function Users() {
 
   const toggleActiveMut = useMutation({
     mutationFn: ({ id, isActive }) => api.put(`/users/${id}`, { isActive }),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['users'] }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['users'] });
+      qc.invalidateQueries({ queryKey: ['work-journal'] });
+    },
   });
 
   const openEdit = (u) => {

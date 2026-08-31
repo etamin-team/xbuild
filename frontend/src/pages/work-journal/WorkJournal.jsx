@@ -125,6 +125,13 @@ function personName(p) {
   return `${p.firstName || ''} ${p.lastName || ''}`.trim() || '—';
 }
 
+function withCurrentPerson(list, current) {
+  const opts = list || [];
+  if (!current?._id) return opts;
+  if (opts.some((u) => String(u._id) === String(current._id))) return opts;
+  return [current, ...opts];
+}
+
 function writeJournalCache(qc, projectId, zone, updater) {
   qc.setQueryData(['work-journal', projectId, zone], (old) => {
     if (!old) return old;
@@ -544,10 +551,11 @@ export default function WorkJournal() {
                       zone: 'koridor',
                       seniorUstaId: id || null,
                     })}
-                    options={journal.people?.ustas || []}
+                    options={withCurrentPerson(journal.people?.ustas, floorGroups[0]?.seniorUsta)}
                     optionLabel={personName}
                     placeholder="—"
                     searchPlaceholder="Устани қидириш..."
+                    emptyMessage="Бу блокка уста бириктирилмаган"
                   />
                 ) : (
                   <span className="text-sm text-slate-700">{personName(floorGroups[0]?.seniorUsta)}</span>
@@ -637,10 +645,11 @@ export default function WorkJournal() {
                                   floorNumber: group.floor,
                                   seniorUstaId: id || null,
                                 })}
-                                options={journal.people?.ustas || []}
+                                options={withCurrentPerson(journal.people?.ustas, group.seniorUsta)}
                                 optionLabel={personName}
                                 placeholder="—"
                                 searchPlaceholder="Устани қидириш..."
+                                emptyMessage="Бу блокка уста бириктирилмаган"
                                 className="min-w-0"
                               />
                             ) : (

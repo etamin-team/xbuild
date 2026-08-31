@@ -1,5 +1,6 @@
 const User = require('../models/User');
 const { success, created, paginated, error, notFound } = require('../utils/response');
+const { syncUstaAssignedBlocks } = require('../services/syncUstaJournal');
 
 function ustaBlockError(role, assignedBlocks) {
   if (role !== 'usta') return null;
@@ -51,6 +52,9 @@ const create = async (req, res, next) => {
 
     const user = new User({ ...req.body, tenantId: req.tenantId, passwordHash: req.body.password, createdBy: req.user._id });
     await user.save();
+    if (user.role === 'usta') {
+      await syncUstaAssignedBlocks(req.tenantId, user._id, [], user.assignedBlocks);
+    }
 
     return created(res, user, 'User created');
   } catch (err) { next(err); }
@@ -64,10 +68,11 @@ const update = async (req, res, next) => {
       delete updateData.password;
     }
 
+    const existing = await User.findOne({ _id: req.params.id, tenantId: req.tenantId })
+      .select('role assignedBlocks isActive').lean();
+    if (!existing) return notFound(res);
+
     if (updateData.assignedBlocks !== undefined || updateData.role === 'usta') {
-      const existing = await User.findOne({ _id: req.params.id, tenantId: req.tenantId })
-        .select('role assignedBlocks').lean();
-      if (!existing) return notFound(res);
       const role = updateData.role || existing.role;
       const assigned = updateData.assignedBlocks !== undefined
         ? updateData.assignedBlocks
@@ -82,6 +87,13 @@ const update = async (req, res, next) => {
       { new: true, runValidators: true }
     );
     if (!user) return notFound(res);
+    if (existing.role === 'usta' || user.role === 'usta') {
+      const wasActiveUsta = existing.role === 'usta' && existing.isActive !== false;
+      const isActiveUsta = user.role === 'usta' && user.isActive !== false;
+      const prev = wasActiveUsta ? existing.assignedBlocks : [];
+      const next = isActiveUsta ? user.assignedBlocks : [];
+      await syncUstaAssignedBlocks(req.tenantId, user._id, prev, next);
+    }
     return success(res, user, 'User updated');
   } catch (err) { next(err); }
 };
@@ -95,6 +107,9 @@ const remove = async (req, res, next) => {
       { new: true }
     );
     if (!user) return notFound(res);
+    if (user.role === 'usta') {
+      await syncUstaAssignedBlocks(req.tenantId, user._id, user.assignedBlocks, []);
+    }
     return success(res, null, 'User deactivated');
   } catch (err) { next(err); }
 };
