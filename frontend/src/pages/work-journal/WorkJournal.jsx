@@ -125,11 +125,12 @@ function personName(p) {
   return `${p.firstName || ''} ${p.lastName || ''}`.trim() || '—';
 }
 
-function withCurrentPerson(list, current) {
-  const opts = list || [];
-  if (!current?._id) return opts;
-  if (opts.some((u) => String(u._id) === String(current._id))) return opts;
-  return [current, ...opts];
+function ustaOnBlock(assigned, journal) {
+  if (assigned?._id) return personName(assigned);
+  const names = (journal?.people?.ustas || [])
+    .map(personName)
+    .filter((n) => n && n !== '—');
+  return names.length ? names.join(', ') : '—';
 }
 
 function writeJournalCache(qc, projectId, zone, updater) {
@@ -474,7 +475,7 @@ export default function WorkJournal() {
   return (
     <PageWrapper
       title="Иш жараёни"
-      subtitle="Қаватга уста ва назоратчини бир марта қўясиз. Ички / ташқи / коридор — уч хил жадвал, бир хил экран."
+      subtitle="Уста блокдан келади — журналда қидирилмайди. Назоратчини қаватга қўясиз. Ички / ташқи / коридор."
       actions={canManageTypes ? (
         <Button
           type="button"
@@ -530,7 +531,7 @@ export default function WorkJournal() {
             ? ((isUsta || isInspector) ? 'Бириктирилган коридор йўқ' : 'Қаватлар йўқ')
             : ((isUsta || isInspector) ? 'Бириктирилган хонадон йўқ' : 'Хонадонлар йўқ')}
           description={isUsta || isInspector
-            ? 'Сизга ҳали қават бириктирилмаган. Админ ёки прараб Иш жараёнида қаватга уста/назоратчини қўйсин.'
+            ? 'Сизга ҳали қават бириктирилмаган. Админ устани шу блокка Фойдаланувчилардан бириктирсин.'
             : isCorridor
               ? 'Бу блокда қават йўқ. Аввал объектга қават сонини қўйинг.'
               : 'Бу блокда квартиралар йўқ. CRM → Квартиралар орқали қўшинг — журнал Excelдагидек қаторларга ажралади.'}
@@ -543,23 +544,7 @@ export default function WorkJournal() {
               <p className="text-xs font-semibold text-slate-500">Коридор 1–{floorGroups.length} қават — битта уста</p>
               <div className="min-w-[180px]">
                 <div className="mb-0.5 text-[9px] font-semibold uppercase tracking-wide text-slate-400">Уста</div>
-                {canAssign ? (
-                  <Combobox
-                    value={floorGroups[0]?.seniorUsta?._id || ''}
-                    onChange={(id) => floorMut.mutate({
-                      projectId,
-                      zone: 'koridor',
-                      seniorUstaId: id || null,
-                    })}
-                    options={withCurrentPerson(journal.people?.ustas, floorGroups[0]?.seniorUsta)}
-                    optionLabel={personName}
-                    placeholder="—"
-                    searchPlaceholder="Устани қидириш..."
-                    emptyMessage="Бу блокка уста бириктирилмаган"
-                  />
-                ) : (
-                  <span className="text-sm text-slate-700">{personName(floorGroups[0]?.seniorUsta)}</span>
-                )}
+                <span className="text-sm font-medium text-slate-800">{ustaOnBlock(floorGroups[0]?.seniorUsta, journal)}</span>
               </div>
               <div className="min-w-[180px]">
                 <div className="mb-0.5 text-[9px] font-semibold uppercase tracking-wide text-slate-400">Назоратчи</div>
@@ -636,25 +621,7 @@ export default function WorkJournal() {
                         <div className="space-y-1.5">
                           <div>
                             <div className="mb-0.5 text-[9px] font-semibold uppercase tracking-wide text-slate-400">Уста</div>
-                            {canAssign ? (
-                              <Combobox
-                                value={group.seniorUsta?._id || ''}
-                                onChange={(id) => floorMut.mutate({
-                                  projectId,
-                                  zone,
-                                  floorNumber: group.floor,
-                                  seniorUstaId: id || null,
-                                })}
-                                options={withCurrentPerson(journal.people?.ustas, group.seniorUsta)}
-                                optionLabel={personName}
-                                placeholder="—"
-                                searchPlaceholder="Устани қидириш..."
-                                emptyMessage="Бу блокка уста бириктирилмаган"
-                                className="min-w-0"
-                              />
-                            ) : (
-                              <span className="text-[11px] text-slate-600">{personName(group.seniorUsta)}</span>
-                            )}
+                            <span className="text-[11px] font-medium text-slate-700">{ustaOnBlock(group.seniorUsta, journal)}</span>
                           </div>
                           <div>
                             <div className="mb-0.5 text-[9px] font-semibold uppercase tracking-wide text-slate-400">Назоратчи</div>
