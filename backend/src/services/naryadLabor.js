@@ -4,6 +4,7 @@ const FloorSmeta = require('../models/FloorSmeta');
 const BuxgalteriyaPayroll = require('../models/BuxgalteriyaPayroll');
 const WorkJournalRow = require('../models/WorkJournalRow');
 const WorkJournalCell = require('../models/WorkJournalCell');
+const WorkJournalZoneAssign = require('../models/WorkJournalZoneAssign');
 const { checkFloorLimitByStage } = require('../utils/floorLimit');
 
 const LABOR_FROM_NARYAD_ONLY = 'Меҳнат харажати фақат Наряд ўлчовидан ёзилади';
@@ -241,15 +242,23 @@ async function writeNaryadLabor({ tenantId, user, cell, qty, apartment, workType
     };
   }
 
-  const floorNumber = apartment?.floor ?? cell.floorNumber;
-  const [stages, floorSmeta, row] = await Promise.all([
+  const floorNumber = apartment?.floor ?? cell.corridorFloor ?? cell.floorNumber;
+  const [stages, floorSmeta, row, zoneAssign] = await Promise.all([
     Stage.find({ tenantId, projectId: cell.projectId }).lean(),
     floorNumber == null
       ? null
       : FloorSmeta.findOne({ tenantId, projectId: cell.projectId, floorNumber }).lean(),
-    WorkJournalRow.findOne({ tenantId, apartmentId: cell.apartmentId })
-      .populate('seniorUstaId', 'firstName lastName')
-      .lean(),
+    cell.apartmentId
+      ? WorkJournalRow.findOne({ tenantId, apartmentId: cell.apartmentId })
+        .populate('seniorUstaId', 'firstName lastName')
+        .lean()
+      : null,
+    WorkJournalZoneAssign.findOne({
+      tenantId,
+      projectId: cell.projectId,
+      zone: workType?.zone || (cell.corridorFloor != null ? 'koridor' : 'ichki'),
+      floorNumber: cell.corridorFloor != null ? null : floorNumber,
+    }).populate('seniorUstaId', 'firstName lastName').lean(),
   ]);
 
   const stage = pickStage(stages, floorNumber);
@@ -320,10 +329,10 @@ async function writeNaryadLabor({ tenantId, user, cell, qty, apartment, workType
     throw err;
   }
 
-  const aptNo = apartment?.number || '—';
+  const aptNo = apartment?.number || (cell.corridorFloor != null ? 'Коридор' : '—');
   const blockName = project?.name || project?.blockName || '';
   const workName = workType?.name || 'Иш';
-  const ustaName = personName(row?.seniorUstaId);
+  const ustaName = personName(zoneAssign?.seniorUstaId) || personName(row?.seniorUstaId);
   const employeeName = ustaName || workName;
   const sourceNote = naryadSourceNote({
     workName,

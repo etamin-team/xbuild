@@ -2,8 +2,10 @@ const mongoose = require('mongoose');
 const Custody = require('../models/Custody');
 const Stage = require('../models/Stage');
 const StageExpense = require('../models/StageExpense');
+const FloorSmeta = require('../models/FloorSmeta');
+const { matchSmetaItems, itemLimitPct, DEFAULT_LIMIT_PCT } = require('./floorLimit');
 
-const SMETA_QTY_CAP = 1.05;
+const SMETA_QTY_CAP = DEFAULT_LIMIT_PCT / 100;
 const LABOR_STEPS = new Set([0, 50, 100]);
 
 function normalizeLaborPct(value) {
@@ -241,6 +243,28 @@ async function checkSmetaQtyCap({
   }
   if (!(planQty > 0)) return null;
 
+  let materialName = '';
+  for (const st of stages) {
+    for (const it of st.smetaItems || []) {
+      if (asMaterialId(it.materialId) !== String(materialId)) continue;
+      materialName = it.description || it.name || '';
+      break;
+    }
+    if (materialName) break;
+  }
+
+  const numericFloor = (floorNumber === null || floorNumber === undefined || floorNumber === '')
+    ? null
+    : Number(floorNumber);
+  const floorSmeta = numericFloor == null
+    ? null
+    : await FloorSmeta.findOne({ tenantId, projectId, floorNumber: numericFloor }).select('items limitPct').lean();
+  const matched = floorSmeta ? matchSmetaItems(floorSmeta, { materialId, materialName }) : [];
+  const capPct = matched.length
+    ? itemLimitPct(matched[0], floorSmeta?.limitPct || DEFAULT_LIMIT_PCT)
+    : DEFAULT_LIMIT_PCT;
+  const cap = capPct / 100;
+
   const used = (await Custody.aggregate([
     {
       $match: {
@@ -258,12 +282,12 @@ async function checkSmetaQtyCap({
     { $group: { _id: null, qty: { $sum: '$quantity' } } },
   ]))[0]?.qty || 0;
 
-  const maxQty = planQty * SMETA_QTY_CAP;
+  const maxQty = planQty * cap;
   const projected = used + addQty;
   if (projected <= maxQty + 1e-9) return null;
 
   const left = Math.max(0, Math.round((maxQty - used) * 1000) / 1000);
-  return `Смета қатори лимити 105%: режа ${planQty}, максимум ${Math.round(maxQty * 1000) / 1000}, `
+  return `Смета қатори лимити ${capPct}%: режа ${planQty}, максимум ${Math.round(maxQty * 1000) / 1000}, `
     + `жойда ${used}, қўшилмоқда ${addQty}. Қолган рухсат: ${left}.`;
 }
 

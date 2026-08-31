@@ -3,7 +3,7 @@ const router = express.Router();
 const { authenticate, checkPermission } = require('../middleware/auth');
 const Apartment = require('../models/Apartment');
 const Sale = require('../models/Sale');
-const { success, created, paginated, notFound } = require('../utils/response');
+const { success, created, paginated, notFound, error } = require('../utils/response');
 const { sanitizeObjectIds } = require('../utils/objectIds');
 
 router.use(authenticate);
@@ -261,6 +261,84 @@ function parseStartNum(raw) {
 function makeNum(prefix, num, padLen) {
   return prefix + String(num).padStart(padLen, '0');
 }
+
+function shiftAptNumber(raw, delta) {
+  const str = String(raw || '').trim();
+  const m = str.match(/^(.*?)(\d+)$/);
+  if (!m) return null;
+  const prefix = m[1];
+  const digits = m[2];
+  const next = parseInt(digits, 10) + delta;
+  if (!Number.isFinite(next) || next < 0) return null;
+  return prefix + String(next).padStart(digits.length, '0');
+}
+
+router.post('/renumber', checkPermission('apartments', 'edit'), async (req, res, next) => {
+  try {
+    const projectId = req.body.projectId;
+    const floorFrom = Number(req.body.floorFrom);
+    const floorTo = Number(req.body.floorTo);
+    const delta = Number(req.body.delta);
+    if (!projectId) return error(res, 'projectId керак', 400);
+    if (!Number.isFinite(floorFrom) || !Number.isFinite(floorTo) || floorFrom > floorTo) {
+      return error(res, 'Қават оралиғи нотўғри', 400);
+    }
+    if (!Number.isInteger(delta) || delta === 0) {
+      return error(res, 'Силжиш бутун сон ва 0 бўлмаслиги керак', 400);
+    }
+
+    const apts = await Apartment.find({
+      tenantId: req.tenantId,
+      projectId,
+      floor: { $gte: floorFrom, $lte: floorTo },
+    }).sort({ floor: 1, number: 1 }).lean();
+    if (!apts.length) return error(res, 'Бу қаватларда хонадон йўқ', 404);
+
+    const planned = [];
+    for (const apt of apts) {
+      const next = shiftAptNumber(apt.number, delta);
+      if (!next) return error(res, `Рақамни силжитиб бўлмайди: ${apt.number}`, 400);
+      planned.push({ id: apt._id, from: apt.number, to: next, floor: apt.floor });
+    }
+
+    const nextNums = planned.map((p) => p.to);
+    if (new Set(nextNums).size !== nextNums.length) {
+      return error(res, 'Янги рақамлар ўзаро тўқнашади', 409);
+    }
+
+    const others = await Apartment.find({
+      tenantId: req.tenantId,
+      projectId,
+      _id: { $nin: planned.map((p) => p.id) },
+      number: { $in: nextNums },
+    }).select('number floor').lean();
+    if (others.length) {
+      return error(res, `Рақам банд: ${others.map((o) => o.number).join(', ')}`, 409);
+    }
+
+    const stamp = Date.now();
+    for (let i = 0; i < planned.length; i += 1) {
+      await Apartment.updateOne(
+        { _id: planned[i].id, tenantId: req.tenantId },
+        { $set: { number: `__tmp_${stamp}_${i}` } },
+      );
+    }
+    for (const row of planned) {
+      await Apartment.updateOne(
+        { _id: row.id, tenantId: req.tenantId },
+        { $set: { number: row.to } },
+      );
+    }
+
+    return success(res, {
+      count: planned.length,
+      floorFrom,
+      floorTo,
+      delta,
+      items: planned,
+    }, `${planned.length} хонадон рақами ўзгартирилди`);
+  } catch (err) { next(err); }
+});
 
 router.post('/bulk', checkPermission('apartments', 'create'), async (req, res, next) => {
   try {
