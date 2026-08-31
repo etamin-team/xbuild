@@ -143,11 +143,11 @@ function writeJournalCache(qc, projectId, zone, updater) {
 
 function cellTone(cell) {
   if (cell?.naryadAt) return 'bg-emerald-700 text-white';
-  if (cell?.closedAt) return 'bg-emerald-100 text-emerald-800';
+  if (cell?.closedAt) return 'bg-emerald-200 text-emerald-900';
   const u = cell?.ustaPercent;
   const n = cell?.inspectorPercent;
-  if ((u != null && u > 0) || (n != null && n > 0)) return 'bg-amber-100 text-amber-900';
-  return 'bg-red-50 text-red-700';
+  if ((u != null && u > 0) || (n != null && n > 0)) return 'bg-amber-200 text-amber-950';
+  return 'bg-red-200 text-red-900';
 }
 
 function CellFace({ cell }) {
