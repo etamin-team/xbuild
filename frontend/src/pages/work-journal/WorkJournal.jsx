@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ChevronDown, LayoutGrid, Loader2, Pencil, Plus } from 'lucide-react';
+import { ChevronDown, LayoutGrid, Loader2, Maximize2, Minus, Pencil, Plus } from 'lucide-react';
 import toast from 'react-hot-toast';
 import api from '../../api';
 import { PageWrapper } from '../../components/layout/PageWrapper';
@@ -27,6 +27,24 @@ const COL_W = 96;
 const FLOOR_W = 168;
 const APT_W = 76;
 const ROW_H = 52;
+const ZOOM_MIN = 0.5;
+const ZOOM_MAX = 2;
+const ZOOM_STEP = 0.1;
+const ZOOM_KEY = 'work-journal-zoom';
+
+function clampZoom(value) {
+  const n = Math.round(Number(value) * 10) / 10;
+  if (!Number.isFinite(n)) return 1;
+  return Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, n));
+}
+
+function readStoredZoom() {
+  try {
+    return clampZoom(localStorage.getItem(ZOOM_KEY) || 1);
+  } catch {
+    return 1;
+  }
+}
 
 function nameKey(value) {
   return String(value || '').trim().toLowerCase().replace(/\s+/g, ' ');
@@ -155,9 +173,9 @@ function CellFace({ cell }) {
   if (cell?.naryadAt) {
     return (
       <div className="leading-tight">
-        <span className="text-xs font-bold">Ўлчанган</span>
+        <span className="text-[1em] font-bold">Ўлчанган</span>
         {cell.percentChangedAt && (
-          <span className="mt-0.5 block text-[9px] opacity-80">{formatDate(cell.percentChangedAt)}</span>
+          <span className="mt-[0.15em] block text-[0.75em] opacity-80">{formatDate(cell.percentChangedAt)}</span>
         )}
       </div>
     );
@@ -165,9 +183,9 @@ function CellFace({ cell }) {
   if (cell?.closedAt) {
     return (
       <div className="leading-tight">
-        <span className="text-xs font-bold">Битган</span>
+        <span className="text-[1em] font-bold">Битган</span>
         {cell.percentChangedAt && (
-          <span className="mt-0.5 block text-[9px] text-emerald-700/80">{formatDate(cell.percentChangedAt)}</span>
+          <span className="mt-[0.15em] block text-[0.75em] text-emerald-700/80">{formatDate(cell.percentChangedAt)}</span>
         )}
       </div>
     );
@@ -175,14 +193,14 @@ function CellFace({ cell }) {
   const u = cell?.ustaPercent;
   const n = cell?.inspectorPercent;
   if (u == null && n == null) {
-    return <span className="text-sm font-semibold">—</span>;
+    return <span className="text-[1.1em] font-semibold">—</span>;
   }
   return (
     <div className="leading-tight">
-      <div className="text-[11px] font-semibold">У {u == null ? '—' : `${u}%`}</div>
-      <div className="text-[11px] font-semibold">Н {n == null ? '—' : `${n}%`}</div>
+      <div className="text-[0.92em] font-semibold">У {u == null ? '—' : `${u}%`}</div>
+      <div className="text-[0.92em] font-semibold">Н {n == null ? '—' : `${n}%`}</div>
       {cell?.percentChangedAt && (
-        <div className="mt-0.5 text-[9px] opacity-70">{formatDate(cell.percentChangedAt)}</div>
+        <div className="mt-[0.15em] text-[0.75em] opacity-70">{formatDate(cell.percentChangedAt)}</div>
       )}
     </div>
   );
@@ -256,6 +274,48 @@ function PercentPicker({ label, value, onPick, disabled }) {
   );
 }
 
+function JournalZoom({ zoom, onBump, onReset, onFit }) {
+  const pct = Math.round(zoom * 100);
+  return (
+    <div className="ml-auto flex items-center gap-1 rounded-lg border border-slate-200 bg-white p-0.5">
+      <button
+        type="button"
+        className="rounded-md p-1.5 text-slate-600 hover:bg-slate-100 disabled:opacity-40"
+        disabled={zoom <= ZOOM_MIN}
+        onClick={() => onBump(-ZOOM_STEP)}
+        title="Кичиклаштириш"
+      >
+        <Minus size={14} />
+      </button>
+      <button
+        type="button"
+        className="min-w-[3.25rem] rounded-md px-1 py-1 text-center text-xs font-bold tabular-nums text-slate-700 hover:bg-slate-100"
+        onClick={onReset}
+        title="100%"
+      >
+        {pct}%
+      </button>
+      <button
+        type="button"
+        className="rounded-md p-1.5 text-slate-600 hover:bg-slate-100 disabled:opacity-40"
+        disabled={zoom >= ZOOM_MAX}
+        onClick={() => onBump(ZOOM_STEP)}
+        title="Катталаштириш"
+      >
+        <Plus size={14} />
+      </button>
+      <button
+        type="button"
+        className="rounded-md p-1.5 text-slate-600 hover:bg-slate-100"
+        onClick={onFit}
+        title="Мониторга сиғдириш"
+      >
+        <Maximize2 size={14} />
+      </button>
+    </div>
+  );
+}
+
 export default function WorkJournal() {
   const qc = useQueryClient();
   const role = useAuthStore((s) => s.user?.role);
@@ -271,7 +331,9 @@ export default function WorkJournal() {
   const [showTypeModal, setShowTypeModal] = useState(false);
   const [showAptModal, setShowAptModal] = useState(false);
   const [typeForm, setTypeForm] = useState(EMPTY_TYPE_FORM);
+  const [zoom, setZoom] = useState(readStoredZoom);
   const popRef = useRef(null);
+  const tableScrollRef = useRef(null);
 
   const { data: blocks = [], isLoading: blocksLoading } = useQuery({
     queryKey: ['work-journal-blocks'],
@@ -373,6 +435,40 @@ export default function WorkJournal() {
     return () => document.removeEventListener('mousedown', hide);
   }, []);
 
+  useEffect(() => {
+    try { localStorage.setItem(ZOOM_KEY, String(zoom)); } catch { /* ignore */ }
+  }, [zoom]);
+
+  useEffect(() => {
+    const onKey = (e) => {
+      if (!(e.ctrlKey || e.metaKey)) return;
+      if (e.key === '=' || e.key === '+') {
+        e.preventDefault();
+        setZoom((z) => clampZoom(z + ZOOM_STEP));
+      } else if (e.key === '-' || e.key === '_') {
+        e.preventDefault();
+        setZoom((z) => clampZoom(z - ZOOM_STEP));
+      } else if (e.key === '0') {
+        e.preventDefault();
+        setZoom(1);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
+
+  useEffect(() => {
+    const el = tableScrollRef.current;
+    if (!el) return undefined;
+    const onWheel = (e) => {
+      if (!(e.ctrlKey || e.metaKey)) return;
+      e.preventDefault();
+      setZoom((z) => clampZoom(z + (e.deltaY > 0 ? -ZOOM_STEP : ZOOM_STEP)));
+    };
+    el.addEventListener('wheel', onWheel, { passive: false });
+    return () => el.removeEventListener('wheel', onWheel);
+  }, [journal, isLoading]);
+
   const etaps = journal?.etaps || [];
   const workTypes = journal?.workTypes || [];
 
@@ -409,6 +505,22 @@ export default function WorkJournal() {
   }, [etaps, workTypes]);
 
   const isCorridor = zone === 'koridor';
+
+  const typeColCount = Math.max(groups.reduce((n, [, types]) => n + Math.max(types.length, 1), 0), 1);
+  const colW = Math.round(COL_W * zoom);
+  const floorW = Math.round(FLOOR_W * zoom);
+  const aptW = Math.round(APT_W * zoom);
+  const rowH = Math.round(ROW_H * zoom);
+  const tableFont = Math.max(9, Math.round(12 * zoom));
+  const tableMinWidth = floorW + (isCorridor ? 0 : aptW) + typeColCount * colW;
+  const bumpZoom = (delta) => setZoom((z) => clampZoom(z + delta));
+  const fitToMonitor = () => {
+    const el = tableScrollRef.current;
+    if (!el) return;
+    const natural = FLOOR_W + (isCorridor ? 0 : APT_W) + typeColCount * COL_W;
+    if (natural <= 0) return;
+    setZoom(clampZoom(el.clientWidth / natural));
+  };
 
   const floorNumbers = useMemo(() => {
     const n = Math.max(0, Math.floor(Number(journal?.project?.floors) || 0));
@@ -468,12 +580,12 @@ export default function WorkJournal() {
   };
 
   if (blocksLoading) {
-    return <PageWrapper title="Иш жараёни"><PageSkeleton filters={false} /></PageWrapper>;
+    return <PageWrapper fill title="Иш жараёни"><PageSkeleton filters={false} /></PageWrapper>;
   }
 
   if (!blocks.length) {
     return (
-      <PageWrapper title="Иш жараёни" subtitle="Excel каби журнал: хонадон × иш тури">
+      <PageWrapper fill title="Иш жараёни" subtitle="Excel каби журнал: хонадон × иш тури">
         <EmptyState
           icon={LayoutGrid}
           title="Блок йўқ"
@@ -485,6 +597,7 @@ export default function WorkJournal() {
 
   return (
     <PageWrapper
+      fill
       title="Иш жараёни"
       subtitle="Уста блокка бириктирилади — шу ерда кўринади. Назоратчини қаватга қўясиз."
       actions={canManageTypes ? (
@@ -513,10 +626,10 @@ export default function WorkJournal() {
         </div>
       ) : null}
     >
-      <div className="flex flex-wrap items-center gap-3">
+      <div className="flex shrink-0 flex-wrap items-center gap-2 sm:gap-3">
         <label className="text-sm font-semibold text-slate-500">Блок</label>
         <select
-          className="input max-w-xs"
+          className="input max-w-xs py-1.5"
           value={projectId}
           onChange={(e) => { setProjectId(e.target.value); setOpenCell(null); }}
         >
@@ -547,7 +660,13 @@ export default function WorkJournal() {
             <span className="text-sm font-semibold text-slate-800">{blockUstaNames(journal)}</span>
           </div>
         )}
-        <p className="text-xs text-slate-400">Қизил — бошланмаган. Сариқ — жараёнда. Оч яшил — ёпилган. Тўқ яшил — наряд ўлчаган. У = уста, Н = назоратчи.</p>
+        <p className="hidden text-xs text-slate-400 lg:block">Қизил — бошланмаган. Сариқ — жараёнда. Оч яшил — ёпилган. Тўқ яшил — наряд ўлчаган.</p>
+        <JournalZoom
+          zoom={zoom}
+          onBump={bumpZoom}
+          onReset={() => setZoom(1)}
+          onFit={fitToMonitor}
+        />
       </div>
 
       {isLoading || !journal ? (
@@ -568,12 +687,12 @@ export default function WorkJournal() {
               Хонадон қўшиш
             </Button>
           ) : null}
-          className="min-h-[20rem]"
+          className="min-h-[20rem] flex-1"
         />
       ) : (
-        <div className="space-y-3">
+        <div className="flex min-h-0 flex-1 flex-col space-y-3">
           {isCorridor && (
-            <div className="flex flex-wrap items-end gap-4 rounded-2xl border border-slate-200 bg-white px-4 py-3">
+            <div className="flex shrink-0 flex-wrap items-end gap-4 rounded-2xl border border-slate-200 bg-white px-4 py-3">
               <p className="text-xs font-semibold text-slate-500">Коридор 1–{floorGroups.length} қават</p>
               <div className="min-w-[180px]">
                 <div className="mb-0.5 text-[9px] font-semibold uppercase tracking-wide text-slate-400">Назоратчи</div>
@@ -596,13 +715,19 @@ export default function WorkJournal() {
               </div>
             </div>
           )}
-          <div className="min-h-[70vh] overflow-auto rounded-2xl border border-slate-200 bg-white">
-          <table className="border-collapse text-left" style={{ minWidth: FLOOR_W + (isCorridor ? 0 : APT_W) + Math.max(groups.reduce((n, [, types]) => n + Math.max(types.length, 1), 0), 1) * COL_W }}>
-            <thead>
+          <div
+            ref={tableScrollRef}
+            className="min-h-0 flex-1 overflow-auto rounded-2xl border border-slate-200 bg-white"
+          >
+          <table
+            className="border-collapse text-left"
+            style={{ minWidth: tableMinWidth, fontSize: tableFont }}
+          >
+            <thead className="sticky top-0 z-30">
               <tr className="bg-slate-50">
-                <th rowSpan={2} className="sticky z-20 border-b border-r border-slate-200 bg-slate-50 px-2 py-2 text-[11px] font-bold uppercase tracking-wide text-slate-500" style={{ left: 0, minWidth: FLOOR_W, width: FLOOR_W }}>Қават</th>
+                <th rowSpan={2} className="sticky z-40 border-b border-r border-slate-200 bg-slate-50 px-2 py-2 text-[0.85em] font-bold uppercase tracking-wide text-slate-500" style={{ top: 0, left: 0, minWidth: floorW, width: floorW }}>Қават</th>
                 {!isCorridor && (
-                  <th rowSpan={2} className="sticky z-20 border-b border-r border-slate-200 bg-slate-50 px-2 py-2 text-[11px] font-bold uppercase tracking-wide text-slate-500" style={{ left: FLOOR_W, minWidth: APT_W, width: APT_W }}>
+                  <th rowSpan={2} className="sticky z-40 border-b border-r border-slate-200 bg-slate-50 px-2 py-2 text-[0.85em] font-bold uppercase tracking-wide text-slate-500" style={{ top: 0, left: floorW, minWidth: aptW, width: aptW }}>
                     <span className="inline-flex items-center gap-1">
                       Хонадон
                       {canManageTypes && (
@@ -612,7 +737,7 @@ export default function WorkJournal() {
                           className="rounded p-0.5 text-slate-400 hover:bg-slate-200 hover:text-blue-600"
                           title="Хонадонларни бошқариш"
                         >
-                          <Pencil size={12} />
+                          <Pencil size={Math.max(10, Math.round(12 * zoom))} />
                         </button>
                       )}
                     </span>
@@ -622,7 +747,7 @@ export default function WorkJournal() {
                   <th
                     key={group}
                     colSpan={Math.max(types.length, 1)}
-                    className="border-b border-l border-slate-200 px-3 py-3 text-center text-sm font-bold text-slate-800"
+                    className="sticky top-0 border-b border-l border-slate-200 bg-slate-50 px-3 py-3 text-center text-[1.08em] font-bold text-slate-800"
                   >
                     {group}
                   </th>
@@ -632,13 +757,13 @@ export default function WorkJournal() {
                 {groups.flatMap(([group, types]) => (
                   types.length
                     ? types.map((t) => (
-                      <th key={t._id} className="border-b border-l border-slate-200 px-1.5 py-1.5 text-center text-[11px] font-semibold leading-tight text-slate-600" style={{ minWidth: COL_W, width: COL_W }}>
+                      <th key={t._id} className="sticky top-0 border-b border-l border-slate-200 bg-slate-50 px-1.5 py-1.5 text-center text-[0.85em] font-semibold leading-tight text-slate-600" style={{ minWidth: colW, width: colW }}>
                         <span className="block leading-snug">{t.name}</span>
-                        <span className="mt-0.5 block text-[10px] font-medium text-slate-400">{t.unit || 'м²'}</span>
+                        <span className="mt-0.5 block text-[0.78em] font-medium text-slate-400">{t.unit || 'м²'}</span>
                       </th>
                     ))
                     : [(
-                      <th key={`${group}-empty`} className="border-b border-l border-slate-200 px-1.5 py-1.5 text-center text-[10px] font-medium text-slate-400" style={{ minWidth: COL_W, width: COL_W }}>
+                      <th key={`${group}-empty`} className="sticky top-0 border-b border-l border-slate-200 bg-slate-50 px-1.5 py-1.5 text-center text-[0.78em] font-medium text-slate-400" style={{ minWidth: colW, width: colW }}>
                         Иш тури йўқ
                       </th>
                     )]
@@ -656,14 +781,14 @@ export default function WorkJournal() {
                     {idx === 0 && (
                       <td
                         rowSpan={group.apts.length}
-                        className="sticky z-10 border-b border-r border-slate-100 bg-white px-2 py-2 align-top"
-                        style={{ left: 0, minWidth: FLOOR_W, width: FLOOR_W }}
+                        className="sticky z-20 border-b border-r border-slate-100 bg-white px-2 py-2 align-top"
+                        style={{ left: 0, minWidth: floorW, width: floorW }}
                       >
-                        <div className={cn('text-xs font-semibold text-slate-800', !isCorridor && 'mb-1.5')}>
+                        <div className={cn('text-[1em] font-semibold text-slate-800', !isCorridor && 'mb-1.5')}>
                           {floorLabelFor(journal.project, group.floor)}
                         </div>
                         {!isCorridor && (
-                        <div className="space-y-1.5">
+                        <div className="space-y-1.5" style={{ zoom: Math.min(1, zoom) }}>
                           <div>
                             <div className="mb-0.5 text-[9px] font-semibold uppercase tracking-wide text-slate-400">Назоратчи</div>
                             {canAssign ? (
@@ -690,7 +815,7 @@ export default function WorkJournal() {
                       </td>
                     )}
                     {!isCorridor && (
-                      <td className="sticky z-10 border-b border-r border-slate-100 bg-white px-2 text-sm font-bold text-slate-900 whitespace-nowrap" style={{ left: FLOOR_W, minWidth: APT_W, height: ROW_H }}>
+                      <td className="sticky z-20 border-b border-r border-slate-100 bg-white px-2 text-[1.08em] font-bold text-slate-900 whitespace-nowrap" style={{ left: floorW, minWidth: aptW, height: rowH }}>
                         {apt.number}
                       </td>
                     )}
@@ -699,7 +824,7 @@ export default function WorkJournal() {
                       return cols.map((t) => {
                         if (t.empty) {
                           return (
-                            <td key={t._id} className="border-b border-l border-slate-100 bg-slate-50/40" style={{ minWidth: COL_W, height: ROW_H }} />
+                            <td key={t._id} className="border-b border-l border-slate-100 bg-slate-50/40" style={{ minWidth: colW, height: rowH }} />
                           );
                         }
                         const key = isCorridor ? `c:${group.floor}:${t._id}` : cellKey(apt._id, t._id);
@@ -710,7 +835,7 @@ export default function WorkJournal() {
                           ? { corridorFloor: group.floor }
                           : { apartmentId: apt._id };
                         return (
-                          <td key={t._id} className="relative border-b border-l border-slate-100 p-0" style={{ minWidth: COL_W }}>
+                          <td key={t._id} className="relative border-b border-l border-slate-100 p-0" style={{ minWidth: colW }}>
                             <button
                               type="button"
                               disabled={percentMut.isPending || closeMut.isPending}
@@ -720,14 +845,15 @@ export default function WorkJournal() {
                                 cellTone(cell),
                                 !locked && 'hover:brightness-95',
                               )}
-                              style={{ height: ROW_H }}
+                              style={{ height: rowH }}
                             >
                               <CellFace cell={cell} />
                             </button>
                             {isOpen && (
                               <div
                                 ref={popRef}
-                                className="absolute left-1/2 top-full z-30 w-64 -translate-x-1/2 rounded-xl border border-slate-200 bg-white p-3 shadow-xl"
+                                className="absolute left-1/2 top-full z-50 w-64 -translate-x-1/2 rounded-xl border border-slate-200 bg-white p-3 shadow-xl"
+                                style={{ fontSize: 13 }}
                               >
                                 <p className="mb-2 text-[11px] font-semibold text-slate-700">
                                   {t.name} · {isCorridor ? floorLabelFor(journal.project, group.floor) : apt.number}
