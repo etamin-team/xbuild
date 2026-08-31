@@ -5,6 +5,7 @@ const Apartment = require('../models/Apartment');
 const Sale = require('../models/Sale');
 const { success, created, paginated, notFound, error } = require('../utils/response');
 const { sanitizeObjectIds } = require('../utils/objectIds');
+const { shiftAptNumber } = require('../utils/aptNumber');
 
 router.use(authenticate);
 
@@ -260,17 +261,6 @@ function parseStartNum(raw) {
 
 function makeNum(prefix, num, padLen) {
   return prefix + String(num).padStart(padLen, '0');
-}
-
-function shiftAptNumber(raw, delta) {
-  const str = String(raw || '').trim();
-  const m = str.match(/^(.*?)(\d+)$/);
-  if (!m) return null;
-  const prefix = m[1];
-  const digits = m[2];
-  const next = parseInt(digits, 10) + delta;
-  if (!Number.isFinite(next) || next < 0) return null;
-  return prefix + String(next).padStart(digits.length, '0');
 }
 
 router.post('/renumber', checkPermission('apartments', 'edit'), async (req, res, next) => {

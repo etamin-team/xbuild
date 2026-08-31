@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ChevronDown, LayoutGrid, Loader2, Plus } from 'lucide-react';
+import { ChevronDown, LayoutGrid, Loader2, Pencil, Plus } from 'lucide-react';
 import toast from 'react-hot-toast';
 import api from '../../api';
 import { PageWrapper } from '../../components/layout/PageWrapper';
@@ -13,6 +13,7 @@ import { Combobox } from '../../components/common/Combobox';
 import { floorLabelFor } from '../../components/common/qrLabel';
 import { formatCurrency, formatDate } from '../../utils/format';
 import { cn } from '../../utils/cn';
+import { AptManageModal } from './AptManageModal';
 
 const PERCENTS = [0, 50, 100];
 const JOURNAL_ZONES = [
@@ -24,7 +25,7 @@ const JOURNAL_UNITS = ['м²', 'м', 'дона', 'шт', 'та'];
 const EMPTY_TYPE_FORM = { name: '', groupName: '', unit: 'м²', source: 'smeta', zone: 'ichki' };
 const COL_W = 96;
 const FLOOR_W = 168;
-const APT_W = 64;
+const APT_W = 76;
 const ROW_H = 52;
 
 function nameKey(value) {
@@ -268,6 +269,7 @@ export default function WorkJournal() {
   const [zone, setZone] = useState('ichki');
   const [openCell, setOpenCell] = useState(null);
   const [showTypeModal, setShowTypeModal] = useState(false);
+  const [showAptModal, setShowAptModal] = useState(false);
   const [typeForm, setTypeForm] = useState(EMPTY_TYPE_FORM);
   const popRef = useRef(null);
 
@@ -299,6 +301,7 @@ export default function WorkJournal() {
   const invalidate = () => {
     qc.invalidateQueries({ queryKey: ['work-journal', projectId, zone] });
     qc.invalidateQueries({ queryKey: ['work-journal-mehnat', projectId] });
+    qc.invalidateQueries({ queryKey: ['work-journal-blocks'] });
   };
 
   const percentMut = useMutation({
@@ -407,6 +410,15 @@ export default function WorkJournal() {
 
   const isCorridor = zone === 'koridor';
 
+  const floorNumbers = useMemo(() => {
+    const n = Math.max(0, Math.floor(Number(journal?.project?.floors) || 0));
+    const fromProject = Array.from({ length: n }, (_, i) => i + 1);
+    const fromApts = [...new Set((journal?.apartments || []).map((a) => Number(a.floor)).filter((f) => f > 0))];
+    return [...new Set([...fromProject, ...fromApts])].sort((a, b) => a - b);
+  }, [journal?.project?.floors, journal?.apartments]);
+
+  const openAptModal = () => setShowAptModal(true);
+
   const floorGroups = useMemo(() => {
     if (isCorridor) {
       const floors = journal?.floors || [];
@@ -476,18 +488,29 @@ export default function WorkJournal() {
       title="Иш жараёни"
       subtitle="Уста блокка бириктирилади — шу ерда кўринади. Назоратчини қаватга қўясиз."
       actions={canManageTypes ? (
-        <Button
-          type="button"
-          size="sm"
-          icon={<Plus size={14} />}
-          onClick={() => {
-            setShowTypeModal(true);
-            setTypeForm((s) => ({ ...s, zone, groupName: s.groupName || journal?.etaps?.[0]?.name || '' }));
-            qc.invalidateQueries({ queryKey: ['work-journal-mehnat', projectId] });
-          }}
-        >
-          Иш тури
-        </Button>
+        <div className="flex items-center gap-2">
+          <Button
+            type="button"
+            size="sm"
+            variant="secondary"
+            icon={<Pencil size={14} />}
+            onClick={openAptModal}
+          >
+            Хонадон
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            icon={<Plus size={14} />}
+            onClick={() => {
+              setShowTypeModal(true);
+              setTypeForm((s) => ({ ...s, zone, groupName: s.groupName || journal?.etaps?.[0]?.name || '' }));
+              qc.invalidateQueries({ queryKey: ['work-journal-mehnat', projectId] });
+            }}
+          >
+            Иш тури
+          </Button>
+        </div>
       ) : null}
     >
       <div className="flex flex-wrap items-center gap-3">
@@ -539,7 +562,12 @@ export default function WorkJournal() {
             ? 'Сизга ҳали қават бириктирилмаган. Админ устани шу блокка Фойдаланувчилардан бириктирсин.'
             : isCorridor
               ? 'Бу блокда қават йўқ. Аввал объектга қават сонини қўйинг.'
-              : 'Бу блокда квартиралар йўқ. CRM → Квартиралар орқали қўшинг — журнал Excelдагидек қаторларга ажралади.'}
+              : 'Бу блокда квартиралар йўқ. Юқоридаги «Хонадон» орқали қўшинг.'}
+          action={canManageTypes && !isCorridor ? (
+            <Button type="button" size="sm" icon={<Pencil size={14} />} onClick={openAptModal}>
+              Хонадон қўшиш
+            </Button>
+          ) : null}
           className="min-h-[20rem]"
         />
       ) : (
@@ -574,7 +602,21 @@ export default function WorkJournal() {
               <tr className="bg-slate-50">
                 <th rowSpan={2} className="sticky z-20 border-b border-r border-slate-200 bg-slate-50 px-2 py-2 text-[11px] font-bold uppercase tracking-wide text-slate-500" style={{ left: 0, minWidth: FLOOR_W, width: FLOOR_W }}>Қават</th>
                 {!isCorridor && (
-                  <th rowSpan={2} className="sticky z-20 border-b border-r border-slate-200 bg-slate-50 px-2 py-2 text-[11px] font-bold uppercase tracking-wide text-slate-500" style={{ left: FLOOR_W, minWidth: APT_W, width: APT_W }}>Хонадон</th>
+                  <th rowSpan={2} className="sticky z-20 border-b border-r border-slate-200 bg-slate-50 px-2 py-2 text-[11px] font-bold uppercase tracking-wide text-slate-500" style={{ left: FLOOR_W, minWidth: APT_W, width: APT_W }}>
+                    <span className="inline-flex items-center gap-1">
+                      Хонадон
+                      {canManageTypes && (
+                        <button
+                          type="button"
+                          onClick={openAptModal}
+                          className="rounded p-0.5 text-slate-400 hover:bg-slate-200 hover:text-blue-600"
+                          title="Хонадонларни бошқариш"
+                        >
+                          <Pencil size={12} />
+                        </button>
+                      )}
+                    </span>
+                  </th>
                 )}
                 {groups.map(([group, types]) => (
                   <th
@@ -752,6 +794,17 @@ export default function WorkJournal() {
         </div>
         </div>
       )}
+
+      <AptManageModal
+        key={projectId}
+        isOpen={showAptModal}
+        onClose={() => setShowAptModal(false)}
+        projectId={projectId}
+        project={journal?.project}
+        apartments={journal?.apartments || []}
+        floorNumbers={floorNumbers}
+        onSaved={invalidate}
+      />
 
       <Modal
         isOpen={showTypeModal}

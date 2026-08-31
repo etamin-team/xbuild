@@ -18,6 +18,7 @@ const WorkJournalEtap = require('../models/WorkJournalEtap');
 const WorkJournalZoneAssign = require('../models/WorkJournalZoneAssign');
 const { success, created, error, forbidden, notFound } = require('../utils/response');
 const { listProjectFloorNumbers } = require('../utils/floors');
+const { sequenceFrom, shiftAptNumber, aptSortKey } = require('../utils/aptNumber');
 
 router.use(authenticate);
 
@@ -387,6 +388,187 @@ router.post('/etaps', authorize(...MANAGE_TYPE_ROLES), async (req, res, next) =>
   }
 });
 
+const MAX_PER_FLOOR = 50;
+const MAX_CREATE = 400;
+const DEFAULT_AREA = 50;
+
+function livingFloors(project) {
+  return listProjectFloorNumbers(project).filter((n) => n > 0);
+}
+
+async function rewriteApartmentNumbers(tenantId, planned) {
+  const stamp = Date.now();
+  for (let i = 0; i < planned.length; i += 1) {
+    await Apartment.updateOne(
+      { _id: planned[i].id, tenantId },
+      { $set: { number: `__tmp_${stamp}_${i}` } },
+    );
+  }
+  for (const row of planned) {
+    await Apartment.updateOne(
+      { _id: row.id, tenantId },
+      { $set: { number: row.to } },
+    );
+  }
+}
+
+router.post('/apartments', authorize(...MANAGE_TYPE_ROLES), async (req, res, next) => {
+  try {
+    const projectId = req.body.projectId;
+    const mode = String(req.body.mode || 'all') === 'floors' ? 'floors' : 'all';
+    if (!projectId) return error(res, 'Блокни танланг', 400);
+    const loaded = await loadBlock(req, projectId);
+    if (loaded.err) return error(res, loaded.err, loaded.status || 400);
+
+    const floors = livingFloors(loaded.project);
+    if (!floors.length) return error(res, 'Аввал объектга қават сонини қўйинг', 400);
+
+    const plans = [];
+    if (mode === 'all') {
+      const count = Math.floor(Number(req.body.countPerFloor) || 0);
+      if (count < 1 || count > MAX_PER_FLOOR) {
+        return error(res, `Қаватда 1…${MAX_PER_FLOOR} хонадон бўлсин`, 400);
+      }
+      const seq = sequenceFrom(req.body.start || '1', count * floors.length);
+      let idx = 0;
+      for (const floor of floors) {
+        plans.push({ floor, numbers: seq.slice(idx, idx + count) });
+        idx += count;
+      }
+    } else {
+      const rows = Array.isArray(req.body.floors) ? req.body.floors : [];
+      const byFloor = new Map(rows.map((row) => [Number(row.floor), row]));
+      for (const floor of floors) {
+        const row = byFloor.get(floor);
+        const count = Math.floor(Number(row?.count) || 0);
+        if (!count) continue;
+        if (count > MAX_PER_FLOOR) {
+          return error(res, `Қаватда кўпи билан ${MAX_PER_FLOOR} хонадон`, 400);
+        }
+        plans.push({ floor, numbers: sequenceFrom(row.start || '1', count) });
+      }
+    }
+
+    const toCreate = plans.flatMap((plan) => plan.numbers.map((number, i) => ({
+      floor: plan.floor,
+      number,
+      position: i + 1,
+    })));
+    if (!toCreate.length) return error(res, 'Нечта хонадон қўшишни ёзинг', 400);
+    if (toCreate.length > MAX_CREATE) {
+      return error(res, `Бир мартада ${MAX_CREATE} дан кўп қўшиб бўлмайди`, 400);
+    }
+
+    const existing = await Apartment.find({
+      tenantId: req.tenantId,
+      projectId: loaded.project._id,
+    }).select('number').lean();
+    const taken = new Set(existing.map((a) => String(a.number)));
+    const clash = toCreate.find((row) => taken.has(String(row.number)));
+    if (clash) return error(res, `Рақам банд: ${clash.number}`, 409);
+    const unique = new Set(toCreate.map((row) => String(row.number)));
+    if (unique.size !== toCreate.length) return error(res, 'Янги рақамлар ўзаро тўқнашади', 409);
+
+    const docs = toCreate.map((row) => ({
+      tenantId: req.tenantId,
+      projectId: loaded.project._id,
+      number: row.number,
+      floor: row.floor,
+      entrance: 1,
+      rooms: 1,
+      area: DEFAULT_AREA,
+      pricePerSqm: 0,
+      totalPrice: 0,
+      status: 'available',
+      unitType: 'apartment',
+      position: row.position,
+      createdBy: req.user._id,
+    }));
+    await Apartment.insertMany(docs);
+    const total = await Apartment.countDocuments({
+      tenantId: req.tenantId,
+      projectId: loaded.project._id,
+      unitType: { $ne: 'parking' },
+    });
+    await Project.updateOne({ _id: loaded.project._id }, { $set: { apartments: total } });
+    return created(res, { count: docs.length, items: toCreate }, `${docs.length} хонадон қўшилди`);
+  } catch (err) {
+    if (err.code === 11000) return error(res, 'Рақам банд', 409);
+    next(err);
+  }
+});
+
+router.post('/apartments/renumber', authorize(...MANAGE_TYPE_ROLES), async (req, res, next) => {
+  try {
+    const projectId = req.body.projectId;
+    const floorFrom = Number(req.body.floorFrom);
+    const floorTo = Number(req.body.floorTo);
+    const start = String(req.body.start || '').trim();
+    const delta = Number(req.body.delta);
+    if (!projectId) return error(res, 'Блокни танланг', 400);
+    if (!Number.isFinite(floorFrom) || !Number.isFinite(floorTo) || floorFrom > floorTo) {
+      return error(res, 'Қават оралиғи нотўғри', 400);
+    }
+    const loaded = await loadBlock(req, projectId);
+    if (loaded.err) return error(res, loaded.err, loaded.status || 400);
+
+    const apts = await Apartment.find({
+      tenantId: req.tenantId,
+      projectId: loaded.project._id,
+      floor: { $gte: floorFrom, $lte: floorTo },
+      unitType: { $ne: 'parking' },
+    }).lean();
+    if (!apts.length) return error(res, 'Бу қаватларда хонадон йўқ', 404);
+
+    apts.sort((a, b) => {
+      if (a.floor !== b.floor) return a.floor - b.floor;
+      const ka = aptSortKey(a.number);
+      const kb = aptSortKey(b.number);
+      if (ka[0] !== kb[0]) return ka[0] - kb[0];
+      return String(a.number).localeCompare(String(b.number));
+    });
+
+    const planned = [];
+    if (start) {
+      const seq = sequenceFrom(start, apts.length);
+      for (let i = 0; i < apts.length; i += 1) {
+        planned.push({ id: apts[i]._id, from: apts[i].number, to: seq[i], floor: apts[i].floor });
+      }
+    } else {
+      if (!Number.isInteger(delta) || delta === 0) {
+        return error(res, 'Силжиш бутун сон ва 0 бўлмаслиги керак', 400);
+      }
+      for (const apt of apts) {
+        const next = shiftAptNumber(apt.number, delta);
+        if (!next) return error(res, `Рақамни силжитиб бўлмайди: ${apt.number}`, 400);
+        planned.push({ id: apt._id, from: apt.number, to: next, floor: apt.floor });
+      }
+    }
+
+    const nextNums = planned.map((p) => p.to);
+    if (new Set(nextNums).size !== nextNums.length) {
+      return error(res, 'Янги рақамлар ўзаро тўқнашади', 409);
+    }
+    const others = await Apartment.find({
+      tenantId: req.tenantId,
+      projectId: loaded.project._id,
+      _id: { $nin: planned.map((p) => p.id) },
+      number: { $in: nextNums },
+    }).select('number').lean();
+    if (others.length) {
+      return error(res, `Рақам банд: ${others.map((o) => o.number).join(', ')}`, 409);
+    }
+
+    await rewriteApartmentNumbers(req.tenantId, planned);
+    return success(res, {
+      count: planned.length,
+      floorFrom,
+      floorTo,
+      items: planned,
+    }, `${planned.length} хонадон рақами ўзгартирилди`);
+  } catch (err) { next(err); }
+});
+
 router.delete('/types/:id', authorize(...MANAGE_TYPE_ROLES), async (req, res, next) => {
   try {
     const doc = await WorkType.findOneAndUpdate(
@@ -412,9 +594,9 @@ router.get('/', authorize(...VIEW_ROLES), async (req, res, next) => {
     await ensureCellIndexes();
     await ensureTypeIndexes();
 
-    const [allTypes, apartments, cells, rows, zoneAssigns, people, etaps] = await Promise.all([
+    const [allTypes, apartmentsRaw, cells, rows, zoneAssigns, people, etaps] = await Promise.all([
       WorkType.find({ tenantId: req.tenantId, isActive: true }).sort({ sortOrder: 1, name: 1 }).lean(),
-      Apartment.find({ tenantId: req.tenantId, projectId }).select('number floor entrance area').sort({ floor: 1, number: 1 }).lean(),
+      Apartment.find({ tenantId: req.tenantId, projectId }).select('number floor entrance area').lean(),
       WorkJournalCell.find({ tenantId: req.tenantId, projectId }).lean(),
       WorkJournalRow.find({ tenantId: req.tenantId, projectId })
         .populate('seniorUstaId', 'firstName lastName role')
@@ -431,6 +613,15 @@ router.get('/', authorize(...VIEW_ROLES), async (req, res, next) => {
       }).select('firstName lastName role assignedBlocks').lean(),
       WorkJournalEtap.find({ tenantId: req.tenantId }).sort({ sortOrder: 1, name: 1 }).lean(),
     ]);
+
+    const apartments = apartmentsRaw.slice().sort((a, b) => {
+      if (a.floor !== b.floor) return a.floor - b.floor;
+      const ka = aptSortKey(a.number);
+      const kb = aptSortKey(b.number);
+      if (ka[0] !== kb[0]) return ka[0] - kb[0];
+      if (ka[1] !== kb[1]) return String(ka[1]).localeCompare(String(kb[1]));
+      return String(ka[2]).localeCompare(String(kb[2]));
+    });
 
     const workTypes = allTypes.filter((t) => zoneOfType(t) === zone);
     const typeIds = new Set(workTypes.map((t) => String(t._id)));
