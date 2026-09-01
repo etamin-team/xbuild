@@ -26,7 +26,7 @@ router.use(authenticate);
 
 const VIEW_ROLES = ['admin', 'super_admin', 'foreman', 'usta', 'quality_inspector'];
 const MANAGE_TYPE_ROLES = ['admin', 'super_admin', 'foreman'];
-const ASSIGN_ROW_ROLES = ['admin', 'super_admin', 'foreman', 'quality_inspector'];
+const ASSIGN_ROW_ROLES = ['admin', 'super_admin', 'foreman'];
 const CLOSE_ROLES = ['admin', 'super_admin', 'quality_inspector'];
 const NARYAD_ROLES = ['admin', 'super_admin', 'naryadchik', 'foreman'];
 const JOURNAL_ZONES = ['ichki', 'tashqi', 'koridor'];

@@ -394,7 +394,7 @@ export default function WorkJournal() {
   const isUsta = role === 'usta';
   const isInspector = role === 'quality_inspector';
   const canManageTypes = ['admin', 'super_admin', 'foreman'].includes(role);
-  const canAssign = ['admin', 'super_admin', 'foreman', 'quality_inspector'].includes(role);
+  const canAssign = ['admin', 'super_admin', 'foreman'].includes(role);
   const canClose = ['admin', 'super_admin', 'quality_inspector'].includes(role);
 
   const [projectId, setProjectId] = useState('');
