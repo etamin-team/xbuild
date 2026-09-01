@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ChevronDown, LayoutGrid, Loader2, Maximize2, Minus, Pencil, Plus } from 'lucide-react';
+import { ChevronDown, LayoutGrid, Loader2, Maximize2, Minus, MoreVertical, Pencil, Plus } from 'lucide-react';
 import toast from 'react-hot-toast';
 import api from '../../api';
 import { PageWrapper } from '../../components/layout/PageWrapper';
@@ -14,6 +15,7 @@ import { floorLabelFor } from '../../components/common/qrLabel';
 import { formatCurrency, formatDate } from '../../utils/format';
 import { cn } from '../../utils/cn';
 import { AptManageModal } from './AptManageModal';
+import { useConfirm } from '../../hooks/useConfirm';
 
 const PERCENTS = [0, 50, 100];
 const JOURNAL_ZONES = [
@@ -25,7 +27,7 @@ const JOURNAL_UNITS = ['м²', 'м', 'дона', 'шт', 'та'];
 const EMPTY_TYPE_FORM = { name: '', groupName: '', unit: 'м²', source: 'smeta', zone: 'ichki' };
 const COL_W = 96;
 const FLOOR_W = 168;
-const APT_W = 76;
+const APT_W = 92;
 const ROW_H = 52;
 const ZOOM_MIN = 0.5;
 const ZOOM_MAX = 2;
@@ -316,8 +318,78 @@ function JournalZoom({ zoom, onBump, onReset, onFit }) {
   );
 }
 
+function AptKebab({ number, onDelete, disabled }) {
+  const [open, setOpen] = useState(false);
+  const boxRef = useRef(null);
+  const menuRef = useRef(null);
+  const [pos, setPos] = useState({ top: 0, left: 0 });
+
+  const placeMenu = () => {
+    const el = boxRef.current;
+    if (!el) return;
+    const r = el.getBoundingClientRect();
+    setPos({ top: r.bottom + 4, left: Math.max(8, r.right - 120) });
+  };
+
+  useEffect(() => {
+    if (!open) return;
+    placeMenu();
+    const hide = (e) => {
+      if (boxRef.current?.contains(e.target) || menuRef.current?.contains(e.target)) return;
+      setOpen(false);
+    };
+    const onScroll = () => setOpen(false);
+    document.addEventListener('mousedown', hide);
+    window.addEventListener('scroll', onScroll, true);
+    window.addEventListener('resize', onScroll);
+    return () => {
+      document.removeEventListener('mousedown', hide);
+      window.removeEventListener('scroll', onScroll, true);
+      window.removeEventListener('resize', onScroll);
+    };
+  }, [open]);
+
+  return (
+    <div ref={boxRef} className="flex items-center justify-between gap-0.5">
+      <span className="min-w-0 truncate">{number}</span>
+      <button
+        type="button"
+        disabled={disabled}
+        onClick={(e) => {
+          e.stopPropagation();
+          if (!open) placeMenu();
+          setOpen((v) => !v);
+        }}
+        className="shrink-0 rounded p-0.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700 disabled:opacity-40"
+        title="Амаллар"
+        aria-label="Амаллар"
+        aria-expanded={open}
+      >
+        <MoreVertical size={14} />
+      </button>
+      {open && typeof document !== 'undefined' && createPortal(
+        <div
+          ref={menuRef}
+          className="min-w-[7.5rem] rounded-lg border border-slate-200 bg-white py-1 shadow-lg"
+          style={{ position: 'fixed', top: pos.top, left: pos.left, zIndex: 80 }}
+        >
+          <button
+            type="button"
+            onClick={() => { setOpen(false); onDelete(); }}
+            className="block w-full px-3 py-1.5 text-left text-[11px] font-semibold text-rose-600 hover:bg-rose-50"
+          >
+            Ўчириш
+          </button>
+        </div>,
+        document.body,
+      )}
+    </div>
+  );
+}
+
 export default function WorkJournal() {
   const qc = useQueryClient();
+  const confirm = useConfirm();
   const role = useAuthStore((s) => s.user?.role);
   const isUsta = role === 'usta';
   const isInspector = role === 'quality_inspector';
@@ -426,6 +498,27 @@ export default function WorkJournal() {
     },
     onError: (e) => toast.error(e?.message || 'Этап қўшилмади'),
   });
+
+  const deleteAptMut = useMutation({
+    mutationFn: (id) => api.delete(`/work-journal/apartments/${id}`),
+    onSuccess: (res) => {
+      toast.success(res?.message || 'Хонадон ўчирилди');
+      qc.invalidateQueries({ queryKey: ['brigade-contracts'] });
+      invalidate();
+    },
+    onError: (e) => toast.error(e?.message || 'Хонадон ўчирилмади'),
+  });
+
+  const removeApartment = async (apt) => {
+    const ok = await confirm({
+      title: `Хонадон ${apt.number}`,
+      message: 'Журнал қатори ва фоизлар ўчирилади. Бу амални қайтариб бўлмайди.',
+      confirmText: 'Ўчириш',
+      variant: 'danger',
+    });
+    if (!ok) return;
+    deleteAptMut.mutate(apt._id);
+  };
 
   useEffect(() => {
     const hide = (e) => {
@@ -815,8 +908,14 @@ export default function WorkJournal() {
                       </td>
                     )}
                     {!isCorridor && (
-                      <td className="sticky z-20 border-b border-r border-slate-100 bg-white px-2 text-[1.08em] font-bold text-slate-900 whitespace-nowrap" style={{ left: floorW, minWidth: aptW, height: rowH }}>
-                        {apt.number}
+                      <td className="sticky z-20 border-b border-r border-slate-100 bg-white px-1.5 text-[1.08em] font-bold text-slate-900 whitespace-nowrap" style={{ left: floorW, minWidth: aptW, height: rowH }}>
+                        {canManageTypes ? (
+                          <AptKebab
+                            number={apt.number}
+                            disabled={deleteAptMut.isPending}
+                            onDelete={() => removeApartment(apt)}
+                          />
+                        ) : apt.number}
                       </td>
                     )}
                     {groups.flatMap(([groupName, types]) => {

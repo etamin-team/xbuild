@@ -16,6 +16,8 @@ const StageExpense = require('../models/StageExpense');
 const BuxgalteriyaPayroll = require('../models/BuxgalteriyaPayroll');
 const WorkJournalEtap = require('../models/WorkJournalEtap');
 const WorkJournalZoneAssign = require('../models/WorkJournalZoneAssign');
+const BrigadeContract = require('../models/BrigadeContract');
+const Sale = require('../models/Sale');
 const { success, created, error, forbidden, notFound } = require('../utils/response');
 const { listProjectFloorNumbers } = require('../utils/floors');
 const { sequenceFrom, shiftAptNumber, aptSortKey } = require('../utils/aptNumber');
@@ -567,6 +569,58 @@ router.post('/apartments/renumber', authorize(...MANAGE_TYPE_ROLES), async (req,
       items: planned,
     }, `${planned.length} хонадон рақами ўзгартирилди`);
   } catch (err) { next(err); }
+});
+
+router.delete('/apartments/:id', authorize(...MANAGE_TYPE_ROLES), async (req, res, next) => {
+  try {
+    if (!mongoose.Types.ObjectId.isValid(req.params.id)) return error(res, 'Нотўғри хонадон', 400);
+    const apt = await Apartment.findOne({ _id: req.params.id, tenantId: req.tenantId });
+    if (!apt) return notFound(res, 'Хонадон топилмади');
+    if (!canAccessBlock(req.user, apt.projectId)) return forbidden(res, 'Бу блокка рухсат йўқ');
+
+    if (apt.saleId || ['sold', 'reserved'].includes(apt.status)) {
+      return error(res, 'Сотилган ёки банд хонадонни журналдан ўчириб бўлмайди', 409);
+    }
+    const sale = await Sale.findOne({
+      tenantId: req.tenantId,
+      apartmentId: apt._id,
+      status: { $ne: 'cancelled' },
+    }).select('_id').lean();
+    if (sale) return error(res, 'Сотилган хонадонни журналдан ўчириб бўлмайди', 409);
+
+    const cells = await WorkJournalCell.find({ tenantId: req.tenantId, apartmentId: apt._id });
+    const naryadIds = cells.filter((c) => c.naryadAt).map((c) => c._id);
+    if (naryadIds.length) {
+      const paid = await BuxgalteriyaPayroll.findOne({
+        tenantId: req.tenantId,
+        naryadCellId: { $in: naryadIds },
+        status: 'paid',
+      }).select('_id').lean();
+      if (paid) return error(res, 'Бухгалтер тўлаб бўлган — хонадонни ўчириб бўлмайди', 409);
+    }
+    for (const cell of cells) {
+      if (cell.naryadAt) {
+        await returnNaryadLabor({ tenantId: req.tenantId, cell });
+      }
+    }
+
+    await WorkJournalCell.deleteMany({ tenantId: req.tenantId, apartmentId: apt._id });
+    await WorkJournalRow.deleteMany({ tenantId: req.tenantId, apartmentId: apt._id });
+    await BrigadeContract.deleteMany({ tenantId: req.tenantId, apartmentId: apt._id });
+    await Apartment.deleteOne({ _id: apt._id, tenantId: req.tenantId });
+
+    const total = await Apartment.countDocuments({
+      tenantId: req.tenantId,
+      projectId: apt.projectId,
+      unitType: { $ne: 'parking' },
+    });
+    await Project.updateOne({ _id: apt.projectId }, { $set: { apartments: total } });
+
+    return success(res, { _id: apt._id, number: apt.number }, `Хонадон ${apt.number} ўчирилди`);
+  } catch (err) {
+    if (err.status) return error(res, err.message, err.status);
+    next(err);
+  }
 });
 
 router.delete('/types/:id', authorize(...MANAGE_TYPE_ROLES), async (req, res, next) => {
