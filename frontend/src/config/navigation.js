@@ -129,6 +129,7 @@ export const GROUPS = [
       { to: '/buxgalteriya', label: 'Умумий', roles: ['admin', 'super_admin', 'accountant'], module: 'buxgalteriya' },
       { to: '/invoices', label: 'Инвойслар', roles: ['admin', 'super_admin', 'accountant'], module: 'buxgalteriya' },
       { to: '/payroll', label: 'Бухгалтерия маоши', roles: ['admin', 'super_admin', 'accountant'], module: 'buxgalteriya' },
+      { to: '/brigade-contracts', label: 'Бригада шартномалари', roles: ['admin', 'super_admin', 'accountant'], module: 'buxgalteriya' },
       { to: '/cadence', label: 'Ойлик жадвал', roles: ['admin', 'super_admin', 'accountant'], module: 'buxgalteriya' },
     ],
   },

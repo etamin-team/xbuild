@@ -89,6 +89,7 @@ const buxgalteriya = [authenticate, checkSubscription('buxgalteriya')];
 app.use('/api/v1/buxgalteriya/payroll',  ...buxgalteriya, require('./routes/buxgalteriya-payroll'));
 app.use('/api/v1/buxgalteriya/cadence',  ...buxgalteriya, require('./routes/buxgalteriya-cadence'));
 app.use('/api/v1/buxgalteriya/invoices', ...buxgalteriya, require('./routes/buxgalteriya-invoices'));
+app.use('/api/v1/buxgalteriya/brigade-contracts', ...buxgalteriya, require('./routes/buxgalteriya-brigade-contracts'));
 app.use('/api/v1/buxgalteriya',          ...buxgalteriya, require('./routes/buxgalteriya-overview'));
 app.use('/api/v1/karzdorlar',        ...cash, require('./routes/karzdorlar'));
 app.use('/api/v1/crm-tasks',         ...crm, require('./routes/crm-tasks'));
