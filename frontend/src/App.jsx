@@ -71,6 +71,7 @@ const UstaRequests = lazy(() => import('./pages/usta/UstaRequests'));
 const UstaTransfer  = lazy(() => import('./pages/usta/UstaTransfer'));
 const UstaSmeta     = lazy(() => import('./pages/usta/UstaSmeta'));
 const CustodyOperations = lazy(() => import('./pages/warehouse/CustodyOperationsPage'));
+const KirimHistory = lazy(() => import('./pages/warehouse/KirimHistoryPage'));
 const CustodyActions    = lazy(() => import('./pages/warehouse/CustodyActionsPage'));
 const CustodyBatch      = lazy(() => import('./pages/warehouse/CustodyBatchPage'));
 const OmborEquipment    = lazy(() => import('./pages/warehouse/OmborEquipment'));
@@ -299,6 +300,7 @@ export default function App() {
         <Route path="ombor" element={<CustodyActions />} />
         <Route path="requests" element={<OmborRequests />} />
         <Route path="ombor/equipment" element={<OmborEquipment />} />
+        <Route path="kirim-tarixi" element={<KirimHistory />} />
         <Route path="custody" element={<CustodyOperations />} />
         <Route path="custody/batch/:code" element={<CustodyBatch />} />
 

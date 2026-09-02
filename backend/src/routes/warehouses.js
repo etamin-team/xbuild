@@ -245,6 +245,195 @@ router.get('/', checkPermission('warehouse', 'view'), async (req, res, next) => 
   } catch (err) { next(err); }
 });
 
+function escapeRegex(value) {
+  return String(value).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function parseDayBound(value, endOfDay) {
+  if (!value) return null;
+  const d = new Date(value);
+  if (Number.isNaN(d.getTime())) return null;
+  if (endOfDay) d.setHours(23, 59, 59, 999);
+  else d.setHours(0, 0, 0, 0);
+  return d;
+}
+
+/**
+ * GET /api/v1/warehouses/receipts
+ * Tenant-wide incoming stock: supplier receipts, usta returns, inbound transfers.
+ * Must be registered before /:id so "receipts" is not treated as an ObjectId.
+ */
+router.get('/receipts', checkPermission('warehouse', 'view'), async (req, res, next) => {
+  try {
+    const { type = 'all', search = '', warehouseId, dateFrom, dateTo } = req.query;
+    const isExport = req.query.export === '1' || req.query.export === 'true';
+    const page = Math.max(1, parseInt(req.query.page, 10) || 1);
+    const limit = isExport
+      ? 5000
+      : Math.min(100, Math.max(1, parseInt(req.query.limit, 10) || 10));
+
+    const warehouses = await Warehouse.find(await getAccessibleWarehouseFilter(req))
+      .select('name')
+      .sort({ name: 1 })
+      .lean();
+    const warehouseOptions = warehouses.map((w) => ({ id: w._id, name: w.name }));
+    const accessibleIds = warehouses.map((w) => w._id);
+
+    const blankStats = {
+      total: 0, receipts: 0, returns: 0, transfers: 0, totalQty: 0,
+    };
+    const emptyPayload = (stats = blankStats) => success(res, {
+      items: [],
+      stats: canViewProductPrices(req.user)
+        ? { ...stats, amountUZS: 0, amountUSD: 0 }
+        : stats,
+      warehouses: warehouseOptions,
+      pagination: { total: 0, page: 1, limit, pages: 1 },
+    });
+
+    if (!accessibleIds.length) return emptyPayload();
+
+    let destIds = accessibleIds;
+    if (warehouseId && isObjectId(warehouseId)) {
+      destIds = accessibleIds.filter((id) => String(id) === String(warehouseId));
+      if (!destIds.length) return emptyPayload();
+    }
+
+    const typeKey = ['receipt', 'return', 'transfer'].includes(type) ? type : 'all';
+    const incomingOr = [];
+    if (typeKey === 'all' || typeKey === 'receipt') {
+      incomingOr.push({ type: 'receipt', warehouseId: { $in: destIds } });
+    }
+    if (typeKey === 'all' || typeKey === 'return') {
+      incomingOr.push({ type: 'return', warehouseId: { $in: destIds } });
+    }
+    if (typeKey === 'all' || typeKey === 'transfer') {
+      incomingOr.push({ type: 'transfer', toWarehouseId: { $in: destIds } });
+    }
+
+    const match = { tenantId: req.tenantId, $or: incomingOr };
+
+    const from = parseDayBound(dateFrom, false);
+    const to = parseDayBound(dateTo, true);
+    if (from || to) {
+      match.createdAt = {};
+      if (from) match.createdAt.$gte = from;
+      if (to) match.createdAt.$lte = to;
+    }
+
+    const q = String(search || '').trim();
+    const searchOr = q ? {
+      $or: [
+        { 'materialSnapshot.name': new RegExp(escapeRegex(q), 'i') },
+        { 'materialSnapshot.sku': new RegExp(escapeRegex(q), 'i') },
+        { invoiceNumber: new RegExp(escapeRegex(q), 'i') },
+        { reference: new RegExp(escapeRegex(q), 'i') },
+        { notes: new RegExp(escapeRegex(q), 'i') },
+        { supplierName: new RegExp(escapeRegex(q), 'i') },
+        { batchNumber: new RegExp(escapeRegex(q), 'i') },
+      ],
+    } : null;
+
+    if (q) {
+      const rx = new RegExp(escapeRegex(q), 'i');
+      const [materials, suppliers, namedWarehouses, users] = await Promise.all([
+        Material.find({
+          tenantId: req.tenantId,
+          $or: [{ name: rx }, { sku: rx }, { brand: rx }, { manufacturer: rx }],
+        }).select('_id').lean(),
+        Supplier.find({ tenantId: req.tenantId, name: rx }).select('_id').lean(),
+        Warehouse.find({ tenantId: req.tenantId, name: rx }).select('_id').lean(),
+        User.find({
+          tenantId: req.tenantId,
+          $or: [{ firstName: rx }, { lastName: rx }],
+        }).select('_id').lean(),
+      ]);
+      searchOr.$or.push(
+        { materialId: { $in: materials.map((m) => m._id) } },
+        { supplierId: { $in: suppliers.map((s) => s._id) } },
+        { warehouseId: { $in: namedWarehouses.map((w) => w._id) } },
+        { toWarehouseId: { $in: namedWarehouses.map((w) => w._id) } },
+        { createdBy: { $in: users.map((u) => u._id) } },
+      );
+      match.$and = [{ $or: incomingOr }, searchOr];
+      delete match.$or;
+    }
+
+    const statsOr = [
+      { type: 'receipt', warehouseId: { $in: destIds } },
+      { type: 'return', warehouseId: { $in: destIds } },
+      { type: 'transfer', toWarehouseId: { $in: destIds } },
+    ];
+    const statsMatch = { tenantId: req.tenantId, $or: statsOr };
+    if (match.createdAt) statsMatch.createdAt = match.createdAt;
+    if (searchOr) {
+      statsMatch.$and = [{ $or: statsOr }, searchOr];
+      delete statsMatch.$or;
+    }
+
+    const [items, total, statAgg] = await Promise.all([
+      StockMovement.find(match)
+        .populate('materialId', 'name sku unit brand manufacturer')
+        .populate('createdBy', 'firstName lastName role')
+        .populate('warehouseId', 'name')
+        .populate('fromWarehouseId', 'name')
+        .populate('toWarehouseId', 'name')
+        .populate('supplierId', 'name')
+        .populate('projectId', 'name')
+        .sort({ createdAt: -1 })
+        .skip(isExport ? 0 : (page - 1) * limit)
+        .limit(limit)
+        .lean(),
+      StockMovement.countDocuments(match),
+      StockMovement.aggregate([
+        { $match: statsMatch },
+        {
+          $group: {
+            _id: null,
+            total: { $sum: 1 },
+            receipts: { $sum: { $cond: [{ $eq: ['$type', 'receipt'] }, 1, 0] } },
+            returns: { $sum: { $cond: [{ $eq: ['$type', 'return'] }, 1, 0] } },
+            transfers: { $sum: { $cond: [{ $eq: ['$type', 'transfer'] }, 1, 0] } },
+            totalQty: { $sum: { $ifNull: ['$quantity', 0] } },
+            amountUZS: {
+              $sum: {
+                $cond: [
+                  { $eq: [{ $ifNull: ['$currency', 'UZS'] }, 'UZS'] },
+                  { $ifNull: ['$totalCost', 0] },
+                  0,
+                ],
+              },
+            },
+            amountUSD: {
+              $sum: {
+                $cond: [
+                  { $eq: ['$currency', 'USD'] },
+                  { $ifNull: ['$totalCost', 0] },
+                  0,
+                ],
+              },
+            },
+          },
+        },
+      ]),
+    ]);
+
+    const rawStats = statAgg[0] || { ...blankStats, amountUZS: 0, amountUSD: 0 };
+    delete rawStats._id;
+    if (!canViewProductPrices(req.user)) {
+      delete rawStats.amountUZS;
+      delete rawStats.amountUSD;
+    }
+
+    return success(res, {
+      items: stripPricesForUser(req.user, items, 'movement'),
+      stats: rawStats,
+      warehouses: warehouseOptions,
+      pagination: { total, page, limit, pages: Math.ceil(total / limit) || 1 },
+    });
+  } catch (err) { next(err); }
+});
+
 router.post('/', checkPermission('warehouse', 'create'), async (req, res, next) => {
   try {
     const body = { ...req.body };

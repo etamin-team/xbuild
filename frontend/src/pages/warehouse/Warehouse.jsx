@@ -848,6 +848,14 @@ export default function Warehouse() {
                                 : 'Чиқиш ҳаракатлари — FIFO бўйича ҳисобланган нарх билан'}
                             </p>
                           </div>
+                          {panelTab === 'kirim' && hasRole('admin', 'super_admin', 'storekeeper') && (
+                            <Link
+                              to="/kirim-tarixi"
+                              className="text-xs font-semibold text-blue-600 hover:text-blue-800 whitespace-nowrap"
+                            >
+                              Барча омборлар →
+                            </Link>
+                          )}
                         </div>
                         <div className="flex flex-wrap items-center gap-2">
                           <label className="text-xs text-slate-500">Дан</label>

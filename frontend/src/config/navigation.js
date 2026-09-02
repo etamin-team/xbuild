@@ -44,6 +44,7 @@ export const GROUPS = [
       { to: '/ombor',     label: 'Чиқариш / Қайтариш', roles: ['admin', 'super_admin', 'storekeeper'], module: 'warehouse' },
       { to: '/requests', label: 'Заявкалар', roles: ['admin', 'super_admin', 'storekeeper', 'foreman', 'supervisor'], module: 'warehouse' },
       { to: '/ombor/equipment', label: 'Ускуналар', roles: ['admin', 'super_admin', 'storekeeper'], module: 'warehouse' },
+      { to: '/kirim-tarixi', label: 'Кирим тарихи', roles: ['admin', 'super_admin', 'storekeeper'], module: 'warehouse' },
       { to: '/custody',   label: 'Чиқариш тарихи',     roles: ['admin', 'super_admin', 'storekeeper'], module: 'warehouse' },
       { to: '/materials', label: 'Материаллар', roles: ['admin', 'super_admin', 'storekeeper', 'foreman', 'supervisor', 'viewer'], module: 'warehouse' },
       { to: '/suppliers', label: 'Таъминотчилар', roles: ['admin', 'super_admin', 'storekeeper', 'supplier_head'], module: 'warehouse' },
