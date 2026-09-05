@@ -108,9 +108,13 @@ export default function UstaTransfer() {
     mutationFn: ({ code, floor }) => api.post('/custody/transfer-to-block', { blockCode: `BLK-${code}`, floor }),
     onSuccess: (res) => {
       const blocked = res?.data?.blockedCount || 0;
+      const warnings = Array.isArray(res?.data?.qtyWarnings) ? res.data.qtyWarnings.filter(Boolean) : [];
       const msg = res?.message || 'Ўтказилди';
       if (blocked > 0) toast.success(msg, { duration: 5000 });
       else toast.success(msg);
+      if (warnings.length) {
+        toast(warnings.join('\n'), { duration: 8000, icon: '⚠️' });
+      }
       qc.invalidateQueries({ queryKey: ['custody-mine'] });
       setShowConfirm(false);
       setScannedCode(null);

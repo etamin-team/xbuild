@@ -12,7 +12,7 @@ import {
 } from 'lucide-react';
 import api from '../../api';
 import { ApartmentsApiContext, useApartmentsApi } from './apiConfig';
-import { useAuthStore } from '../../store/authStore';
+import { useConfirm } from '../../hooks/useConfirm';
 import { useSalesAptFilterStore } from '../../store/uiStore';
 import { PageWrapper } from '../../components/layout/PageWrapper';
 import { PageSkeleton } from '../../components/common/Skeleton';
@@ -65,6 +65,12 @@ export default function ApartmentsPage({ apiConfig }) {
   const [showAddParking, setShowAddParking] = useState(false);
   const [showAddBasement, setShowAddBasement] = useState(false);
   const [linkedUnitLoading, setLinkedUnitLoading] = useState(false);
+  const [renumFrom, setRenumFrom] = useState('');
+  const [renumTo, setRenumTo] = useState('');
+  const [renumDelta, setRenumDelta] = useState('20');
+  const [renumbering, setRenumbering] = useState(false);
+  const confirm = useConfirm();
+  const isCrmApartments = cfg.apartmentsApi === '/apartments';
 
   const toggleStatus = (k) => setFilterStatus((prev) => {
     const next = new Set(prev);
@@ -314,6 +320,45 @@ export default function ApartmentsPage({ apiConfig }) {
     }
   };
 
+  const handleRenumber = async () => {
+    if (!isCrmApartments || !activeProjectId) return;
+    const floorFrom = Number(renumFrom);
+    const floorTo = Number(renumTo);
+    const delta = Number(renumDelta);
+    if (!Number.isFinite(floorFrom) || !Number.isFinite(floorTo) || floorFrom > floorTo) {
+      toast.error('Қават оралиғини тўғри ёзинг');
+      return;
+    }
+    if (!Number.isInteger(delta) || delta === 0) {
+      toast.error('Силжиш бутун сон бўлиши керак');
+      return;
+    }
+    const inRange = mergedApts.filter((a) => a.floor >= floorFrom && a.floor <= floorTo);
+    const ok = await confirm({
+      title: 'Рақамларни силжитиш',
+      message: `${floorFrom}–${floorTo} қават, ${inRange.length} хонадон. Рақам ${delta > 0 ? '+' : ''}${delta}. Масалан 1 → ${1 + delta}.`,
+      confirmText: 'Силжитиш',
+      variant: 'warning',
+    });
+    if (!ok) return;
+    setRenumbering(true);
+    try {
+      const res = await api.post(`${cfg.apartmentsApi}/renumber`, {
+        projectId: activeProjectId,
+        floorFrom,
+        floorTo,
+        delta,
+      });
+      setLocalOverrides({});
+      queryClient.invalidateQueries({ queryKey: [cfg.queryKeyApartments] });
+      toast.success(res?.message || `${res?.data?.count || inRange.length} рақам ўзгарди`);
+    } catch (e) {
+      toast.error(e?.message || 'Рақам силжитилмади');
+    } finally {
+      setRenumbering(false);
+    }
+  };
+
   return (
     <ApartmentsApiContext.Provider value={apiConfig}>
 
@@ -460,7 +505,43 @@ export default function ApartmentsPage({ apiConfig }) {
           })}
 
           {isAdmin && selectedProject && selectedProject !== '__all__' && (
-            <div className="flex items-center gap-2 ml-auto">
+            <div className="flex flex-wrap items-center gap-2 ml-auto">
+              {isCrmApartments && (
+                <div className="flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-2 py-1">
+                  <span className="text-[10px] font-semibold uppercase tracking-wide text-slate-400">Рақам</span>
+                  <input
+                    type="number"
+                    className="w-12 rounded-md border border-slate-200 px-1.5 py-1 text-xs"
+                    placeholder="дан"
+                    value={renumFrom}
+                    onChange={(e) => setRenumFrom(e.target.value)}
+                  />
+                  <span className="text-[10px] text-slate-400">–</span>
+                  <input
+                    type="number"
+                    className="w-12 rounded-md border border-slate-200 px-1.5 py-1 text-xs"
+                    placeholder="гача"
+                    value={renumTo}
+                    onChange={(e) => setRenumTo(e.target.value)}
+                  />
+                  <input
+                    type="number"
+                    className="w-14 rounded-md border border-slate-200 px-1.5 py-1 text-xs"
+                    placeholder="+20"
+                    value={renumDelta}
+                    onChange={(e) => setRenumDelta(e.target.value)}
+                  />
+                  <button
+                    type="button"
+                    disabled={renumbering}
+                    onClick={handleRenumber}
+                    className="flex items-center gap-1 rounded-lg bg-slate-800 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-slate-900 disabled:opacity-50"
+                  >
+                    {renumbering ? <Loader2 size={11} className="animate-spin" /> : <Hash size={11} />}
+                    Силжитиш
+                  </button>
+                </div>
+              )}
               <button onClick={() => setShowAddBasement(true)}
                 className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-dashed border-amber-300 text-amber-600 text-xs font-semibold hover:bg-amber-50 hover:border-amber-400 transition-all duration-150">
                 <Warehouse size={11} />

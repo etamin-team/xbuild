@@ -4,7 +4,9 @@ const FloorSmeta = require('../models/FloorSmeta');
 const BuxgalteriyaPayroll = require('../models/BuxgalteriyaPayroll');
 const WorkJournalRow = require('../models/WorkJournalRow');
 const WorkJournalCell = require('../models/WorkJournalCell');
+const WorkJournalZoneAssign = require('../models/WorkJournalZoneAssign');
 const { checkFloorLimitByStage } = require('../utils/floorLimit');
+const { stampHardFromNaryad, clearHardFromNaryad } = require('./brigadeContract');
 
 const LABOR_FROM_NARYAD_ONLY = 'Меҳнат харажати фақат Наряд ўлчовидан ёзилади';
 
@@ -174,6 +176,9 @@ async function returnNaryadLabor({ tenantId, cell }) {
     await StageExpense.deleteOne({ _id: expense._id, tenantId });
     await syncStageBudgetFromExpenses(expense.stageId, tenantId);
   }
+  await clearHardFromNaryad({ tenantId, cell }).catch((contractErr) => {
+    console.error('brigade contract hard clear failed', contractErr);
+  });
 
   const updated = await WorkJournalCell.findOneAndUpdate(
     { _id: cell._id, tenantId },
@@ -230,6 +235,17 @@ async function writeNaryadLabor({ tenantId, user, cell, qty, apartment, workType
   if (existing) {
     const stamped = await stampCellFromExpense(tenantId, cell._id, existing, user._id);
     const payroll = await BuxgalteriyaPayroll.findOne({ tenantId, naryadCellId: cell._id }).lean();
+    try {
+      await stampHardFromNaryad({
+        tenantId,
+        cell: stamped || cell,
+        qty: existing.qty,
+        unit: existing.unit,
+        userId: user._id,
+      });
+    } catch (contractErr) {
+      console.error('brigade contract hard stamp failed', contractErr);
+    }
     return {
       cell: stamped || cell,
       expense: existing,
@@ -241,15 +257,23 @@ async function writeNaryadLabor({ tenantId, user, cell, qty, apartment, workType
     };
   }
 
-  const floorNumber = apartment?.floor ?? cell.floorNumber;
-  const [stages, floorSmeta, row] = await Promise.all([
+  const floorNumber = apartment?.floor ?? cell.corridorFloor ?? cell.floorNumber;
+  const [stages, floorSmeta, row, zoneAssign] = await Promise.all([
     Stage.find({ tenantId, projectId: cell.projectId }).lean(),
     floorNumber == null
       ? null
       : FloorSmeta.findOne({ tenantId, projectId: cell.projectId, floorNumber }).lean(),
-    WorkJournalRow.findOne({ tenantId, apartmentId: cell.apartmentId })
-      .populate('seniorUstaId', 'firstName lastName')
-      .lean(),
+    cell.apartmentId
+      ? WorkJournalRow.findOne({ tenantId, apartmentId: cell.apartmentId })
+        .populate('seniorUstaId', 'firstName lastName')
+        .lean()
+      : null,
+    WorkJournalZoneAssign.findOne({
+      tenantId,
+      projectId: cell.projectId,
+      zone: workType?.zone || (cell.corridorFloor != null ? 'koridor' : 'ichki'),
+      floorNumber: cell.corridorFloor != null ? null : floorNumber,
+    }).populate('seniorUstaId', 'firstName lastName').lean(),
   ]);
 
   const stage = pickStage(stages, floorNumber);
@@ -320,10 +344,10 @@ async function writeNaryadLabor({ tenantId, user, cell, qty, apartment, workType
     throw err;
   }
 
-  const aptNo = apartment?.number || '—';
+  const aptNo = apartment?.number || (cell.corridorFloor != null ? 'Коридор' : '—');
   const blockName = project?.name || project?.blockName || '';
   const workName = workType?.name || 'Иш';
-  const ustaName = personName(row?.seniorUstaId);
+  const ustaName = personName(zoneAssign?.seniorUstaId) || personName(row?.seniorUstaId);
   const employeeName = ustaName || workName;
   const sourceNote = naryadSourceNote({
     workName,
@@ -374,6 +398,18 @@ async function writeNaryadLabor({ tenantId, user, cell, qty, apartment, workType
     }
 
     await syncStageBudgetFromExpenses(stage._id, tenantId);
+    try {
+      await stampHardFromNaryad({
+        tenantId,
+        cell: claimed,
+        qty,
+        unit,
+        userId: user._id,
+        ustaName,
+      });
+    } catch (contractErr) {
+      console.error('brigade contract hard stamp failed', contractErr);
+    }
   } catch (err) {
     if (expense?._id) {
       await stampCellFromExpense(tenantId, claimed._id, expense, user._id);

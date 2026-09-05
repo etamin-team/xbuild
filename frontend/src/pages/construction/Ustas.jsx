@@ -130,6 +130,7 @@ export default function Ustas() {
     mutationFn: d => api.post('/users', { ...d, role: 'usta', assignedBlocks: createBlockIds }),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['ustas'] });
+      qc.invalidateQueries({ queryKey: ['work-journal'] });
       toast.success('Уста яратилди');
       setShowCreate(false);
       createForm.reset();
@@ -142,6 +143,7 @@ export default function Ustas() {
     mutationFn: ({ id, data }) => api.put(`/users/${id}`, { ...data, assignedBlocks: editBlockIds }),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['ustas'] });
+      qc.invalidateQueries({ queryKey: ['work-journal'] });
       toast.success('Маълумотлар янгиланди');
       closeEdit();
     },
@@ -150,7 +152,10 @@ export default function Ustas() {
 
   const toggleActiveMut = useMutation({
     mutationFn: ({ id, isActive }) => api.put(`/users/${id}`, { isActive }),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['ustas'] }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['ustas'] });
+      qc.invalidateQueries({ queryKey: ['work-journal'] });
+    },
   });
 
   const openEdit = (u) => {

@@ -53,15 +53,17 @@ export function Layout() {
         <TrialBanner />
         <main
           className={cn(
-            'flex-1 overflow-y-auto',
+            'min-h-0 flex-1 overflow-y-auto',
             isUsta && 'pb-[calc(4.25rem+env(safe-area-inset-bottom,0px))] lg:pb-0',
           )}
         >
+          <div className="h-full">
           <Suspense fallback={<div className="p-5"><PageContentSkeleton /></div>}>
             <RouteAccess>
               <Outlet />
             </RouteAccess>
           </Suspense>
+          </div>
         </main>
         {isUsta && <UstaBottomNav />}
       </div>

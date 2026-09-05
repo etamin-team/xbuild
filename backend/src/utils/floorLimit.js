@@ -25,6 +25,70 @@ function itemLimitPct(item, floorDefault = DEFAULT_LIMIT_PCT) {
   return normalizeLimitPct(item?.limitPct, floorDefault);
 }
 
+const DEFAULT_EXTRA_PCT = DEFAULT_LIMIT_PCT - 100;
+
+function extraFromLimitPct(limitPct, fallbackExtra = DEFAULT_EXTRA_PCT) {
+  const n = Number(limitPct);
+  if (!Number.isFinite(n)) return Math.max(0, Number(fallbackExtra) || 0);
+  return Math.max(0, Math.min(MAX_LIMIT_PCT - 100, Math.round(n - 100)));
+}
+
+function limitPctFromExtra(extra) {
+  const n = Number(extra);
+  if (!Number.isFinite(n) || n < 0) return DEFAULT_LIMIT_PCT;
+  return normalizeLimitPct(100 + n);
+}
+
+function roundQty(n) {
+  return Math.round((Number(n) || 0) * 1000) / 1000;
+}
+
+/**
+ * Qty vs plan (100%) and extra band (capPct, stored as 105 = +5%).
+ * ≤ plan: ok. ≤ cap: warning, still allowed. > cap: block unless admin.
+ */
+function qtyCapDecision({
+  planQty, usedQty, addQty, capPct, isAdmin, name,
+} = {}) {
+  const plan = Number(planQty) || 0;
+  const used = Number(usedQty) || 0;
+  const add = Number(addQty) || 0;
+  const pct = normalizeLimitPct(capPct, DEFAULT_LIMIT_PCT);
+  const extra = extraFromLimitPct(pct);
+  const label = name ? `«${name}»` : 'Материал';
+
+  if (!(plan > 0) || !(add > 0)) return { ok: true };
+
+  const next = used + add;
+  const hard = plan * (pct / 100);
+  const EPS = 1e-9;
+
+  if (next <= plan + EPS) return { ok: true };
+
+  const overPlan = `${label}: режа ${roundQty(plan)} дан ошди (жойда ${roundQty(used)} + ${roundQty(add)}).`;
+
+  if (next <= hard + EPS) {
+    return {
+      ok: true,
+      warning: `${overPlan} Материал берилади (запас +${extra}%).`,
+    };
+  }
+
+  const left = roundQty(Math.max(0, hard - used));
+  const maxTxt = roundQty(hard);
+  if (isAdmin) {
+    return {
+      ok: true,
+      warning: `${overPlan} Запас +${extra}% ҳам оширилди (макс ${maxTxt}). Админ сифатида берилди.`,
+    };
+  }
+
+  return {
+    ok: false,
+    message: `${overPlan} Рухсат максимум ${maxTxt} (запас +${extra}%). Қолган: ${left}. Фақат админ бера олади.`,
+  };
+}
+
 function normName(s) {
   return String(s || '')
     .trim()
@@ -294,9 +358,13 @@ async function checkFloorLimitByStage({
 
 module.exports = {
   DEFAULT_LIMIT_PCT,
+  DEFAULT_EXTRA_PCT,
   MIN_LIMIT_PCT,
   MAX_LIMIT_PCT,
   normalizeLimitPct,
+  extraFromLimitPct,
+  limitPctFromExtra,
+  qtyCapDecision,
   itemLimitPct,
   matchSmetaItems,
   computeAllowance,

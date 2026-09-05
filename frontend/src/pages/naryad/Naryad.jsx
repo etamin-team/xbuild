@@ -16,6 +16,12 @@ function personName(p) {
   return `${p.firstName || ''} ${p.lastName || ''}`.trim() || '—';
 }
 
+function placeLabel(row) {
+  if (row.apartment?.number) return row.apartment.number;
+  if (row.corridorFloor != null) return 'Коридор';
+  return '—';
+}
+
 function workUnit(row) {
   return row.unit || row.workType?.unit || 'м²';
 }
@@ -92,7 +98,7 @@ function NaryadRow({ row }) {
     }
     if (!canSave) return;
     const work = row.workType?.name || 'Иш';
-    const apt = row.apartment?.number || '—';
+    const apt = placeLabel(row);
     const message = `${work} · хонадон ${apt}\n${qtyNum} ${unit} × ${formatCurrency(rate.unitPrice)} = ${formatCurrency(Math.round(qtyNum * rate.unitPrice))}`;
     const ok = await confirm({
       title: 'Ўлчовни сақлаш',
@@ -106,9 +112,9 @@ function NaryadRow({ row }) {
     <tr className="border-t border-slate-100">
       <td className="px-4 py-3 font-medium text-slate-800">{blockName(row)}</td>
       <td className="px-4 py-3 text-slate-600">
-        {floorLabel(row.apartment?.floor ?? row.floorNumber)}
+        {floorLabel(row.apartment?.floor ?? row.corridorFloor ?? row.floorNumber)}
       </td>
-      <td className="px-4 py-3 font-semibold">{row.apartment?.number || '—'}</td>
+      <td className="px-4 py-3 font-semibold">{placeLabel(row)}</td>
       <td className="px-4 py-3">
         <span className="text-[10px] text-slate-400">{row.workType?.groupName} · </span>
         {row.workType?.name || '—'}
@@ -174,7 +180,7 @@ function MeasuredRow({ row }) {
   const handleReturn = async () => {
     const ok = await confirm({
       title: 'Ўлчовни бекор қилиш',
-      message: `${row.workType?.name || 'Иш'} · хонадон ${row.apartment?.number || '—'}\n${row.naryadQty} ${unit} ва режадаги маош ўчирилади. Қатор яна нарядга қайтади.`,
+      message: `${row.workType?.name || 'Иш'} · ${placeLabel(row)}\n${row.naryadQty} ${unit} ва режадаги маош ўчирилади. Қатор яна нарядга қайтади.`,
       confirmText: 'Бекор қилиш',
       variant: 'warning',
     });
@@ -185,9 +191,9 @@ function MeasuredRow({ row }) {
     <tr className="border-t border-slate-100">
       <td className="px-4 py-3 font-medium text-slate-800">{blockName(row)}</td>
       <td className="px-4 py-3 text-slate-600">
-        {floorLabel(row.apartment?.floor ?? row.floorNumber)}
+        {floorLabel(row.apartment?.floor ?? row.corridorFloor ?? row.floorNumber)}
       </td>
-      <td className="px-4 py-3 font-semibold">{row.apartment?.number || '—'}</td>
+      <td className="px-4 py-3 font-semibold">{placeLabel(row)}</td>
       <td className="px-4 py-3">
         <span className="text-[10px] text-slate-400">{row.workType?.groupName} · </span>
         {row.workType?.name || '—'}
