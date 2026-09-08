@@ -25,6 +25,10 @@ const {
   wantsConfirmRevoke,
   canRevokeApproval,
 } = require('../utils/smetaApprove');
+const {
+  DEFAULT_LIMIT_PCT,
+  normalizeLimitPct,
+} = require('../utils/floorLimit');
 
 router.use(authenticate);
 
@@ -52,6 +56,7 @@ router.get('/', async (req, res, next) => {
       Stage.find(filter)
         .populate('projectId', PROJECT_FLOOR_SELECT)
         .populate('smetaItems.materialId', MATERIAL_CARD_SELECT)
+        .populate('increments.approvedBy', 'firstName lastName')
         .sort({ projectId: 1, order: 1, createdAt: 1 })
         .skip((page - 1) * limit)
         .limit(parseInt(limit)),
@@ -70,6 +75,9 @@ router.post('/', authorize('admin', 'super_admin'), async (req, res, next) => {
 
     const body = { ...req.body };
     delete body.progress;
+    body.customTypeName = stageType === 'custom'
+      ? String(body.customTypeName || '').trim()
+      : '';
     sanitizeObjectIds(body, OPTIONAL_STAGE_OBJECT_ID_KEYS);
 
     const project = await loadProjectFloors(req.tenantId, body.projectId);
@@ -180,6 +188,11 @@ router.put('/:id', authorize('admin', 'super_admin'), async (req, res, next) => 
     sanitizeObjectIds(body, OPTIONAL_STAGE_OBJECT_ID_KEYS);
 
     const nextType = body.type || currentStage.type;
+    if (Object.prototype.hasOwnProperty.call(body, 'type') || Object.prototype.hasOwnProperty.call(body, 'customTypeName')) {
+      body.customTypeName = nextType === 'custom'
+        ? String(body.customTypeName || '').trim()
+        : '';
+    }
     const project = await loadProjectFloors(req.tenantId, body.projectId || currentStage.projectId);
     if (Object.prototype.hasOwnProperty.call(body, 'floorNumber')) {
       const resolvedFloor = resolveStageFloorNumber({
@@ -268,6 +281,11 @@ router.put('/:id/smeta', authorize('admin', 'super_admin', 'foreman'), async (re
         .filter((it) => (it.category || '') === 'labor' && it._id)
         .map((it) => [String(it._id), normalizeLaborPct(it.laborPct)]),
     );
+    const prevLimits = new Map(
+      (stage.smetaItems || [])
+        .filter((it) => it._id)
+        .map((it) => [String(it._id), normalizeLimitPct(it.limitPct, DEFAULT_LIMIT_PCT)]),
+    );
 
     stage.smetaItems = bound.map(it => ({
       category:  it.category  || 'other',
@@ -277,6 +295,9 @@ router.put('/:id/smeta', authorize('admin', 'super_admin', 'foreman'), async (re
       unitPrice: Number(it.unitPrice) || 0,
       amount:    Number(it.amount)    || 0,
       notes:     it.notes    || '',
+      limitPct: it._id && prevLimits.has(String(it._id)) && it.limitPct == null
+        ? prevLimits.get(String(it._id))
+        : normalizeLimitPct(it.limitPct, DEFAULT_LIMIT_PCT),
       ...(asMaterialId(it.materialId) && (it.category || '') === 'materials'
         ? { materialId: it.materialId }
         : {}),
@@ -328,6 +349,69 @@ router.put('/:id/smeta/labor-pct', authorize('admin', 'super_admin', 'foreman', 
     await stage.save();
     const [withProgress] = await attachStagesProgress([stage], req.tenantId);
     return success(res, withProgress);
+  } catch (err) { next(err); }
+});
+
+router.patch('/:id/smeta/item-limits', authorize('admin', 'super_admin'), async (req, res, next) => {
+  try {
+    const stage = await Stage.findOne({ _id: req.params.id, tenantId: req.tenantId });
+    if (!stage) return notFound(res);
+
+    const updates = Array.isArray(req.body?.items) ? req.body.items : [];
+    if (!updates.length) return error(res, 'items required', 400);
+
+    const byId = new Map(
+      updates
+        .filter((u) => u && u._id)
+        .map((u) => [String(u._id), normalizeLimitPct(u.limitPct, DEFAULT_LIMIT_PCT)]),
+    );
+    if (!byId.size) return error(res, 'Valid item _id + limitPct required', 400);
+
+    let changed = 0;
+    for (const item of stage.smetaItems || []) {
+      const next = byId.get(String(item._id));
+      if (next == null) continue;
+      if (normalizeLimitPct(item.limitPct, DEFAULT_LIMIT_PCT) !== next) {
+        item.limitPct = next;
+        changed += 1;
+      }
+    }
+    if (!changed) return success(res, stage, 'Ўзгариш йўқ');
+
+    await stage.save();
+    await stage.populate('smetaItems.materialId', MATERIAL_CARD_SELECT);
+    return success(res, stage, 'Позиция лимитлари янгиланди');
+  } catch (err) { next(err); }
+});
+
+router.post('/:id/smeta/increment', authorize('admin', 'super_admin'), async (req, res, next) => {
+  try {
+    const amount = Number(req.body.amount);
+    if (!Number.isFinite(amount) || amount <= 0) return error(res, 'amount must be a positive number', 400);
+    const stage = await Stage.findOne({ _id: req.params.id, tenantId: req.tenantId });
+    if (!stage) return notFound(res);
+    stage.increments.push({
+      amount,
+      reason: String(req.body.reason || '').trim(),
+      approvedBy: req.user._id,
+      approvedAt: new Date(),
+    });
+    await stage.save();
+    await stage.populate('increments.approvedBy', 'firstName lastName');
+    return success(res, stage, 'Лимит оширилди');
+  } catch (err) { next(err); }
+});
+
+router.delete('/:id/smeta/increment/:incId', authorize('admin', 'super_admin'), async (req, res, next) => {
+  try {
+    const stage = await Stage.findOne({ _id: req.params.id, tenantId: req.tenantId });
+    if (!stage) return notFound(res);
+    const inc = stage.increments.id(req.params.incId);
+    if (!inc) return notFound(res, 'Increment not found');
+    inc.deleteOne();
+    await stage.save();
+    await stage.populate('increments.approvedBy', 'firstName lastName');
+    return success(res, stage, 'Ошириш бекор қилинди');
   } catch (err) { next(err); }
 });
 

@@ -344,7 +344,7 @@ async function checkFloorLimitByStage({
 }) {
   if (!stageId) return null;
   const stage = await Stage.findOne({ _id: stageId, tenantId })
-    .select('floorNumber projectId type smetaStatus budget smetaItems name')
+    .select('floorNumber projectId type smetaStatus budget smetaItems name limitPct increments')
     .lean();
   if (!stage) return null;
 
@@ -371,18 +371,25 @@ async function checkFloorLimitByStage({
   });
 }
 
-/** Block-level cap for Умумий stages: approved/planned smeta × 105%, not a floor share. */
+/** Block-level cap for Умумий stages: per-line limitPct sum + increments. */
 async function checkGeneralStageSpendLimit({ tenantId, stage, addAmount, user, excludeAmount = 0 }) {
   if (user && ['admin', 'super_admin'].includes(user.role)) return null;
   if (!(addAmount > 0)) return null;
 
-  const fromItems = (stage.smetaItems || []).reduce((s, it) => s + (Number(it.amount) || 0), 0);
-  const planned = Number(stage.budget?.planned) > 0 ? Number(stage.budget.planned) : fromItems;
-  if (!(planned > 0)) return null;
   // TZ §4.1d: warehouse cap follows bosqich smeta approve (same switch as floor smeta).
   if (stage.smetaStatus !== 'approved') return null;
 
-  const allowed = Math.round(planned * (DEFAULT_LIMIT_PCT / 100));
+  const asFloor = {
+    totalAmount: Number(stage.budget?.planned) > 0
+      ? Number(stage.budget.planned)
+      : (stage.smetaItems || []).reduce((s, it) => s + (Number(it.amount) || 0), 0),
+    limitPct: stage.limitPct,
+    items: stage.smetaItems || [],
+    increments: stage.increments || [],
+  };
+  const { planned, limitPct, allowed } = computeAllowance(asFloor);
+  if (!(planned > 0)) return null;
+
   const expenses = await StageExpense.find({ tenantId, stageId: stage._id }).select('amount').lean();
   const current = expenses.reduce((s, e) => s + (Number(e.amount) || 0), 0);
   const baseline = Math.max(0, current - (Number(excludeAmount) || 0));
@@ -390,7 +397,7 @@ async function checkGeneralStageSpendLimit({ tenantId, stage, addAmount, user, e
   if (projected <= allowed) return null;
 
   const label = stage.name || 'Умумий босқич';
-  return `${label} — умумий смета лимитидан ошди (режа: ${fmtSum(planned)}, рухсат ~${DEFAULT_LIMIT_PCT}%: ${fmtSum(allowed)}, `
+  return `${label} — умумий смета лимитидан ошди (режа: ${fmtSum(planned)}, рухсат ~${limitPct}%: ${fmtSum(allowed)}, `
     + `жорий: ${fmtSum(baseline)}, қўшилмоқда: ${fmtSum(addAmount)}). `
     + `Қаватга боғлаш буни тузатмайди — умумий харажат блок даражасида қолади.`;
 }

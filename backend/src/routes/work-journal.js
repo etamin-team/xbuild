@@ -18,9 +18,11 @@ const WorkJournalEtap = require('../models/WorkJournalEtap');
 const WorkJournalZoneAssign = require('../models/WorkJournalZoneAssign');
 const BrigadeContract = require('../models/BrigadeContract');
 const Sale = require('../models/Sale');
+const Stage = require('../models/Stage');
 const { success, created, error, forbidden, notFound } = require('../utils/response');
-const { listProjectFloorNumbers } = require('../utils/floors');
+const { listProjectFloorNumbers, computeUndergroundCount } = require('../utils/floors');
 const { sequenceFrom, shiftAptNumber, aptSortKey } = require('../utils/aptNumber');
+const { stageTypeLabelOf } = require('../utils/stageLabels');
 
 router.use(authenticate);
 
@@ -93,8 +95,37 @@ function naryadScopeKey(cell) {
   return `c:${projectId}:${floor}:${typeId}`;
 }
 
+async function findStageAssign(tenantId, projectId, stageId, floorNumber) {
+  return WorkJournalZoneAssign.findOne({
+    tenantId,
+    projectId,
+    stageId,
+    floorNumber,
+  })
+    .populate('seniorUstaId', 'firstName lastName role')
+    .populate('inspectorId', 'firstName lastName role');
+}
+
+async function loadStageFloorPeople(tenantId, projectId, stageId, floorNumber) {
+  const assign = await WorkJournalZoneAssign.findOne({
+    tenantId,
+    projectId,
+    stageId,
+    floorNumber,
+  }).lean();
+  if (assign && (assign.seniorUstaId || assign.inspectorId)) {
+    return { seniorUstaId: assign.seniorUstaId, inspectorId: assign.inspectorId, source: 'stage' };
+  }
+  const apt = await Apartment.findOne({ tenantId, projectId, floor: floorNumber }).select('_id').lean();
+  if (apt) {
+    const row = await WorkJournalRow.findOne({ tenantId, apartmentId: apt._id }).lean();
+    if (row) return { seniorUstaId: row.seniorUstaId, inspectorId: row.inspectorId, source: 'row' };
+  }
+  return { seniorUstaId: null, inspectorId: null, source: null };
+}
+
 async function findZoneAssign(tenantId, projectId, zone, floorNumber) {
-  const filter = { tenantId, projectId, zone };
+  const filter = { tenantId, projectId, zone, stageId: null };
   if (zone === 'koridor') filter.floorNumber = null;
   else filter.floorNumber = floorNumber;
   return WorkJournalZoneAssign.findOne(filter)
@@ -107,6 +138,7 @@ async function loadFloorPeople(tenantId, projectId, zone, floorNumber) {
     tenantId,
     projectId,
     zone,
+    stageId: null,
     floorNumber: zone === 'koridor' ? null : floorNumber,
   }).lean();
   if (assign && (assign.seniorUstaId || assign.inspectorId)) {
@@ -136,6 +168,23 @@ async function assertZoneAssignment(req, { projectId, zone, floorNumber, field }
   const role = req.user.role;
   if (['admin', 'super_admin', 'foreman'].includes(role)) return null;
   const people = await loadFloorPeople(req.tenantId, projectId, zone, floorNumber);
+  if (role === 'usta' && field === 'usta') {
+    if (!inJournalPicker(req.user, projectId)) {
+      return 'Бу блокка уста бириктирилмаган';
+    }
+  }
+  if (role === 'quality_inspector' && field === 'inspector') {
+    if (userIdOf(people.inspectorId) !== String(req.user._id)) {
+      return 'Аввал шу қаватга назоратчини бириктиринг';
+    }
+  }
+  return null;
+}
+
+async function assertStageAssignment(req, { projectId, stageId, floorNumber, field }) {
+  const role = req.user.role;
+  if (['admin', 'super_admin', 'foreman'].includes(role)) return null;
+  const people = await loadStageFloorPeople(req.tenantId, projectId, stageId, floorNumber);
   if (role === 'usta' && field === 'usta') {
     if (!inJournalPicker(req.user, projectId)) {
       return 'Бу блокка уста бириктирилмаган';
@@ -250,10 +299,15 @@ function parsePercent(value) {
 let cellIndexReady = false;
 async function ensureCellIndexes() {
   if (cellIndexReady) return;
-  try {
-    await WorkJournalCell.collection.dropIndex('tenantId_1_apartmentId_1_workTypeId_1');
-  } catch (_) { /* already migrated */ }
+  const drop = [
+    'tenantId_1_apartmentId_1_workTypeId_1',
+    'tenantId_1_projectId_1_corridorFloor_1_workTypeId_1',
+  ];
+  for (const name of drop) {
+    try { await WorkJournalCell.collection.dropIndex(name); } catch (_) { /* ok */ }
+  }
   await WorkJournalCell.syncIndexes();
+  try { await WorkJournalZoneAssign.syncIndexes(); } catch (_) { /* ok */ }
   cellIndexReady = true;
 }
 
@@ -394,8 +448,22 @@ const MAX_PER_FLOOR = 50;
 const MAX_CREATE = 400;
 const DEFAULT_AREA = 50;
 
-function livingFloors(project) {
-  return listProjectFloorNumbers(project).filter((n) => n > 0);
+async function livingFloors(project, tenantId) {
+  // Include underground (podval / parking) so bulk-add and corridor cover −N…−1 too.
+  // Match floor-smeta: max(project config, deepest apartment basement).
+  const underground = await computeUndergroundCount({
+    tenantId,
+    projectId: project._id,
+    basementFloors: project.basementFloors,
+    podvalFloors: project.podvalFloors,
+    parkingFloors: project.parkingFloors,
+  });
+  const above = Math.max(0, Math.floor(Number(project.floors) || 0));
+  const nums = [];
+  for (let i = underground; i >= 1; i -= 1) nums.push(-i);
+  for (let i = 1; i <= above; i += 1) nums.push(i);
+  if (nums.length) return nums;
+  return listProjectFloorNumbers(project);
 }
 
 async function rewriteApartmentNumbers(tenantId, planned) {
@@ -422,7 +490,7 @@ router.post('/apartments', authorize(...MANAGE_TYPE_ROLES), async (req, res, nex
     const loaded = await loadBlock(req, projectId);
     if (loaded.err) return error(res, loaded.err, loaded.status || 400);
 
-    const floors = livingFloors(loaded.project);
+    const floors = await livingFloors(loaded.project, req.tenantId);
     if (!floors.length) return error(res, 'Аввал объектга қават сонини қўйинг', 400);
 
     const plans = [];
@@ -641,22 +709,65 @@ router.get('/', authorize(...VIEW_ROLES), async (req, res, next) => {
     if (!projectId) return error(res, 'projectId керак', 400);
     const loaded = await loadBlock(req, projectId);
     if (loaded.err) return error(res, loaded.err, loaded.status || 400);
-    const zone = parseZone(req.query.zone);
 
     await ensureDefaultWorkTypes(req.tenantId, req.user._id);
     await ensureDefaultEtaps(req.tenantId, req.user._id);
     await ensureCellIndexes();
     await ensureTypeIndexes();
 
-    const [allTypes, apartmentsRaw, cells, rows, zoneAssigns, people, etaps] = await Promise.all([
+    const stages = await Stage.find({ tenantId: req.tenantId, projectId })
+      .select('name type customTypeName floorNumber order status')
+      .sort({ order: 1, createdAt: 1 })
+      .lean();
+    const stagePayload = stages.map((s) => ({
+      _id: s._id,
+      name: s.name,
+      type: s.type,
+      customTypeName: s.customTypeName || '',
+      typeLabel: stageTypeLabelOf(s),
+      floorNumber: s.floorNumber,
+      order: s.order,
+      status: s.status,
+    }));
+
+    let stageId = req.query.stageId ? String(req.query.stageId) : '';
+    if (!stageId && stages.length) stageId = String(stages[0]._id);
+    const stage = stages.find((s) => String(s._id) === stageId) || null;
+
+    if (!stage) {
+      return success(res, {
+        stageId: null,
+        stage: null,
+        stages: stagePayload,
+        project: {
+          _id: loaded.project._id,
+          name: loaded.project.name,
+          blockName: loaded.project.blockName,
+          floors: loaded.project.floors,
+          podvalFloors: loaded.project.podvalFloors,
+          parkingFloors: loaded.project.parkingFloors,
+          basementFloors: loaded.project.basementFloors,
+        },
+        etaps: [],
+        workTypes: [],
+        apartments: [],
+        cells: {},
+        rows: {},
+        floorAssigns: {},
+        people: { ustas: [], inspectors: [] },
+        emptyReason: 'no_stages',
+      });
+    }
+
+    const [allTypes, apartmentsRaw, cells, rows, stageAssigns, people, etaps] = await Promise.all([
       WorkType.find({ tenantId: req.tenantId, isActive: true }).sort({ sortOrder: 1, name: 1 }).lean(),
       Apartment.find({ tenantId: req.tenantId, projectId }).select('number floor entrance area').lean(),
-      WorkJournalCell.find({ tenantId: req.tenantId, projectId }).lean(),
+      WorkJournalCell.find({ tenantId: req.tenantId, projectId, stageId: stage._id }).lean(),
       WorkJournalRow.find({ tenantId: req.tenantId, projectId })
         .populate('seniorUstaId', 'firstName lastName role')
         .populate('inspectorId', 'firstName lastName role')
         .lean(),
-      WorkJournalZoneAssign.find({ tenantId: req.tenantId, projectId, zone })
+      WorkJournalZoneAssign.find({ tenantId: req.tenantId, projectId, stageId: stage._id })
         .populate('seniorUstaId', 'firstName lastName role')
         .populate('inspectorId', 'firstName lastName role')
         .lean(),
@@ -668,7 +779,7 @@ router.get('/', authorize(...VIEW_ROLES), async (req, res, next) => {
       WorkJournalEtap.find({ tenantId: req.tenantId }).sort({ sortOrder: 1, name: 1 }).lean(),
     ]);
 
-    const apartments = apartmentsRaw.slice().sort((a, b) => {
+    let apartments = apartmentsRaw.slice().sort((a, b) => {
       if (a.floor !== b.floor) return a.floor - b.floor;
       const ka = aptSortKey(a.number);
       const kb = aptSortKey(b.number);
@@ -677,77 +788,61 @@ router.get('/', authorize(...VIEW_ROLES), async (req, res, next) => {
       return String(ka[2]).localeCompare(String(kb[2]));
     });
 
-    const workTypes = allTypes.filter((t) => zoneOfType(t) === zone);
+    // Floor-bound stage → only that floor; umumiy → all living + underground.
+    if (stage.floorNumber != null && stage.floorNumber !== '') {
+      const fn = Number(stage.floorNumber);
+      apartments = apartments.filter((a) => Number(a.floor) === fn);
+    }
+
+    const workTypes = allTypes;
     const typeIds = new Set(workTypes.map((t) => String(t._id)));
 
     const cellMap = {};
     for (const cell of cells) {
       if (!typeIds.has(String(cell.workTypeId))) continue;
-      if (zone === 'koridor') {
-        if (cell.corridorFloor == null) continue;
-        cellMap[`c:${cell.corridorFloor}:${cell.workTypeId}`] = cellPayload(cell);
-      } else if (cell.apartmentId) {
+      if (cell.apartmentId) {
         cellMap[`${cell.apartmentId}:${cell.workTypeId}`] = cellPayload(cell);
       }
     }
 
     const floorPeople = {};
-    for (const row of zoneAssigns) {
-      const key = zone === 'koridor' ? 'all' : String(row.floorNumber);
-      floorPeople[key] = assignPayload(row);
+    for (const row of stageAssigns) {
+      floorPeople[String(row.floorNumber)] = assignPayload(row);
     }
 
     const rowMap = {};
-    if (zone === 'ichki') {
-      for (const row of rows) {
-        rowMap[String(row.apartmentId)] = assignPayload(row);
-      }
+    for (const row of rows) {
+      rowMap[String(row.apartmentId)] = assignPayload(row);
     }
 
     const assignForFloor = (floor) => {
-      if (zone === 'koridor') return floorPeople.all || { seniorUsta: null, inspector: null };
       if (floorPeople[String(floor)]) return floorPeople[String(floor)];
       const apt = apartments.find((a) => a.floor === floor);
-      if (zone === 'ichki' && apt && rowMap[String(apt._id)]) return rowMap[String(apt._id)];
+      if (apt && rowMap[String(apt._id)]) return rowMap[String(apt._id)];
       return { seniorUsta: null, inspector: null };
     };
 
     const inBlock = (u) => inJournalPicker(u, projectId);
-
     const uid = String(req.user._id);
     const matchesUser = (peopleRow) => {
-      if (req.user.role === 'usta') return userIdOf(peopleRow?.seniorUsta) === uid;
+      if (req.user.role === 'usta') return true;
       if (req.user.role === 'quality_inspector') return userIdOf(peopleRow?.inspector) === uid;
       return true;
     };
 
     let visibleApts = apartments;
-    let corridorFloors = listProjectFloorNumbers(loaded.project);
-    if (!corridorFloors.length) {
-      corridorFloors = [...new Set(apartments.map((a) => a.floor))].sort((a, b) => a - b);
-    }
-
-    if (zone === 'koridor') {
-      visibleApts = [];
-      if (req.user.role === 'usta') {
-        if (!inJournalPicker(req.user, projectId)) corridorFloors = [];
-      } else if (req.user.role === 'quality_inspector') {
-        if (!matchesUser(assignForFloor(null))) corridorFloors = [];
-      }
-    } else if (req.user.role === 'usta') {
+    if (req.user.role === 'usta') {
       if (!inJournalPicker(req.user, projectId)) visibleApts = [];
     } else if (req.user.role === 'quality_inspector') {
       visibleApts = apartments.filter((apt) => matchesUser(assignForFloor(apt.floor)));
     }
 
-    if (zone !== 'koridor') {
-      for (const apt of visibleApts) {
-        rowMap[String(apt._id)] = assignForFloor(apt.floor);
-      }
+    for (const apt of visibleApts) {
+      rowMap[String(apt._id)] = assignForFloor(apt.floor);
     }
 
     const floorAssigns = {};
-    const floorsForAssign = zone === 'koridor' ? corridorFloors : [...new Set(visibleApts.map((a) => a.floor))];
+    const floorsForAssign = [...new Set(visibleApts.map((a) => a.floor))];
     for (const floor of floorsForAssign) {
       floorAssigns[String(floor)] = assignForFloor(floor);
     }
@@ -759,11 +854,14 @@ router.get('/', authorize(...VIEW_ROLES), async (req, res, next) => {
       if (!list.some((u) => String(u._id) === String(person._id))) list.push(person);
     };
     for (const assign of Object.values(floorAssigns)) {
+      mergePerson(ustas, assign.seniorUsta);
       mergePerson(inspectors, assign.inspector);
     }
 
     return success(res, {
-      zone,
+      stageId: String(stage._id),
+      stage: stagePayload.find((s) => String(s._id) === String(stage._id)),
+      stages: stagePayload,
       project: {
         _id: loaded.project._id,
         name: loaded.project.name,
@@ -776,14 +874,10 @@ router.get('/', authorize(...VIEW_ROLES), async (req, res, next) => {
       etaps: sortEtaps(etaps).map((row) => ({ _id: row._id, name: row.name, sortOrder: row.sortOrder })),
       workTypes,
       apartments: visibleApts,
-      floors: zone === 'koridor' ? corridorFloors : undefined,
       cells: cellMap,
       rows: rowMap,
       floorAssigns,
-      people: {
-        ustas,
-        inspectors,
-      },
+      people: { ustas, inspectors },
     });
   } catch (err) { next(err); }
 });
@@ -843,10 +937,14 @@ router.patch('/rows', authorize(...ASSIGN_ROW_ROLES), async (req, res, next) => 
 
 router.patch('/floors', authorize(...ASSIGN_ROW_ROLES), async (req, res, next) => {
   try {
-    const { projectId, seniorUstaId, inspectorId } = req.body;
+    const { projectId, seniorUstaId, inspectorId, stageId } = req.body;
     const loaded = await loadBlock(req, projectId);
     if (loaded.err) return error(res, loaded.err, loaded.status || 400);
-    const zone = parseZone(req.body.zone);
+    if (!stageId) return error(res, 'Босқични танланг', 400);
+
+    const stage = await Stage.findOne({ _id: stageId, tenantId: req.tenantId, projectId }).lean();
+    if (!stage) return error(res, 'Босқич топилмади', 404);
+
     const hasUsta = Object.prototype.hasOwnProperty.call(req.body, 'seniorUstaId');
     const hasInspector = Object.prototype.hasOwnProperty.call(req.body, 'inspectorId');
     if (!hasUsta && !hasInspector) return error(res, 'Уста ёки назоратчи керак', 400);
@@ -859,30 +957,6 @@ router.patch('/floors', authorize(...ASSIGN_ROW_ROLES), async (req, res, next) =
       if (msg) return error(res, msg, 400);
     }
 
-    if (zone === 'koridor') {
-      const current = await WorkJournalZoneAssign.findOne({
-        tenantId: req.tenantId, projectId, zone: 'koridor', floorNumber: null,
-      }).lean();
-      const set = {
-        tenantId: req.tenantId,
-        projectId,
-        zone: 'koridor',
-        floorNumber: null,
-      };
-      if (hasUsta) set.seniorUstaId = seniorUstaId || null;
-      else if (current) set.seniorUstaId = current.seniorUstaId;
-      if (hasInspector) set.inspectorId = inspectorId || null;
-      else if (current) set.inspectorId = current.inspectorId;
-      const doc = await WorkJournalZoneAssign.findOneAndUpdate(
-        { tenantId: req.tenantId, projectId, zone: 'koridor', floorNumber: null },
-        { $set: set },
-        { new: true, upsert: true, setDefaultsOnInsert: true },
-      )
-        .populate('seniorUstaId', 'firstName lastName role')
-        .populate('inspectorId', 'firstName lastName role');
-      return success(res, { zone, floor: null, assign: assignPayload(doc), rows: {} });
-    }
-
     const floor = Number(req.body.floorNumber);
     if (!Number.isFinite(floor)) return error(res, 'Қават керак', 400);
 
@@ -890,12 +964,12 @@ router.patch('/floors', authorize(...ASSIGN_ROW_ROLES), async (req, res, next) =
     if (!apts.length) return error(res, 'Бу қаватда хонадон йўқ', 404);
 
     const current = await WorkJournalZoneAssign.findOne({
-      tenantId: req.tenantId, projectId, zone, floorNumber: floor,
+      tenantId: req.tenantId, projectId, stageId: stage._id, floorNumber: floor,
     }).lean();
     const setAssign = {
       tenantId: req.tenantId,
       projectId,
-      zone,
+      stageId: stage._id,
       floorNumber: floor,
     };
     if (hasUsta) setAssign.seniorUstaId = seniorUstaId || null;
@@ -904,7 +978,7 @@ router.patch('/floors', authorize(...ASSIGN_ROW_ROLES), async (req, res, next) =
     else if (current) setAssign.inspectorId = current.inspectorId;
 
     const doc = await WorkJournalZoneAssign.findOneAndUpdate(
-      { tenantId: req.tenantId, projectId, zone, floorNumber: floor },
+      { tenantId: req.tenantId, projectId, stageId: stage._id, floorNumber: floor },
       { $set: setAssign },
       { new: true, upsert: true, setDefaultsOnInsert: true },
     )
@@ -913,38 +987,35 @@ router.patch('/floors', authorize(...ASSIGN_ROW_ROLES), async (req, res, next) =
 
     const people = assignPayload(doc);
     const rows = {};
-    if (zone === 'ichki') {
-      for (const apt of apts) {
-        const set = {
-          tenantId: req.tenantId,
-          projectId,
-          apartmentId: apt._id,
-        };
-        if (hasUsta) set.seniorUstaId = seniorUstaId || null;
-        if (hasInspector) set.inspectorId = inspectorId || null;
-        const row = await WorkJournalRow.findOneAndUpdate(
-          { tenantId: req.tenantId, apartmentId: apt._id },
-          { $set: set },
-          { new: true, upsert: true, setDefaultsOnInsert: true },
-        )
-          .populate('seniorUstaId', 'firstName lastName role')
-          .populate('inspectorId', 'firstName lastName role');
-        rows[String(apt._id)] = assignPayload(row);
-      }
-    } else {
-      for (const apt of apts) rows[String(apt._id)] = people;
+    for (const apt of apts) {
+      const set = {
+        tenantId: req.tenantId,
+        projectId,
+        apartmentId: apt._id,
+      };
+      if (hasUsta) set.seniorUstaId = seniorUstaId || null;
+      if (hasInspector) set.inspectorId = inspectorId || null;
+      const row = await WorkJournalRow.findOneAndUpdate(
+        { tenantId: req.tenantId, apartmentId: apt._id },
+        { $set: set },
+        { new: true, upsert: true, setDefaultsOnInsert: true },
+      )
+        .populate('seniorUstaId', 'firstName lastName role')
+        .populate('inspectorId', 'firstName lastName role');
+      rows[String(apt._id)] = assignPayload(row);
     }
 
-    return success(res, { zone, floor, assign: people, rows });
+    return success(res, { stageId: String(stage._id), floor, assign: people, rows });
   } catch (err) { next(err); }
 });
 
 router.patch('/cells', authorize(...VIEW_ROLES), async (req, res, next) => {
   try {
-    const { projectId, apartmentId, workTypeId, field, percent, corridorFloor } = req.body;
+    const { projectId, apartmentId, workTypeId, field, percent, stageId } = req.body;
     if (!['usta', 'inspector'].includes(field)) return error(res, 'field = usta | inspector', 400);
     const parsed = parsePercent(percent);
     if (parsed === undefined) return error(res, 'Фоиз 0 дан 100 гача бўлиши керак', 400);
+    if (!stageId) return error(res, 'Босқични танланг', 400);
 
     const role = req.user.role;
     if (field === 'usta' && !['usta', 'admin', 'super_admin'].includes(role)) {
@@ -956,54 +1027,38 @@ router.patch('/cells', authorize(...VIEW_ROLES), async (req, res, next) => {
 
     const loaded = await loadBlock(req, projectId);
     if (loaded.err) return error(res, loaded.err, loaded.status || 400);
+    const stage = await Stage.findOne({ _id: stageId, tenantId: req.tenantId, projectId }).lean();
+    if (!stage) return error(res, 'Босқич топилмади', 404);
     const workType = await WorkType.findOne({ _id: workTypeId, tenantId: req.tenantId, isActive: true }).lean();
     if (!workType) return error(res, 'Иш тури топилмади', 404);
-    const zone = zoneOfType(workType);
 
-    let apt = null;
-    let floor = null;
-    let cellFilter;
-    let setOnInsert;
-
-    if (zone === 'koridor') {
-      floor = Number(corridorFloor);
-      if (!Number.isFinite(floor)) return error(res, 'Қават керак', 400);
-      const blocked = await assertZoneAssignment(req, { projectId, zone, floorNumber: null, field });
-      if (blocked) return forbidden(res, blocked);
-      const people = await loadFloorPeople(req.tenantId, projectId, zone, null);
-      const hasUsta = userIdOf(people.seniorUstaId) || await blockHasAssignedUsta(req.tenantId, projectId);
-      if (!hasUsta || !userIdOf(people.inspectorId)) {
-        return error(res, 'Аввал блокка устани ва коридорга назоратчини бириктиринг', 400);
-      }
-      cellFilter = { tenantId: req.tenantId, projectId, corridorFloor: floor, workTypeId };
-      setOnInsert = {
-        tenantId: req.tenantId,
-        projectId,
-        apartmentId: null,
-        workTypeId,
-        floorNumber: floor,
-        corridorFloor: floor,
-      };
-    } else {
-      apt = await Apartment.findOne({ _id: apartmentId, tenantId: req.tenantId, projectId }).lean();
-      if (!apt) return error(res, 'Хонадон топилмади', 404);
-      floor = apt.floor;
-      const blocked = await assertZoneAssignment(req, { projectId, zone, floorNumber: floor, field });
-      if (blocked) return forbidden(res, blocked);
-      const people = await loadFloorPeople(req.tenantId, projectId, zone, floor);
-      const hasUsta = userIdOf(people.seniorUstaId) || await blockHasAssignedUsta(req.tenantId, projectId);
-      if (!hasUsta || !userIdOf(people.inspectorId)) {
-        return error(res, 'Аввал блокка устани ва қаватга назоратчини бириктиринг', 400);
-      }
-      cellFilter = { tenantId: req.tenantId, apartmentId: apt._id, workTypeId };
-      setOnInsert = {
-        tenantId: req.tenantId,
-        projectId,
-        apartmentId: apt._id,
-        workTypeId,
-        floorNumber: apt.floor,
-      };
+    const apt = await Apartment.findOne({ _id: apartmentId, tenantId: req.tenantId, projectId }).lean();
+    if (!apt) return error(res, 'Хонадон топилмади', 404);
+    const floor = apt.floor;
+    const blocked = await assertStageAssignment(req, {
+      projectId, stageId: stage._id, floorNumber: floor, field,
+    });
+    if (blocked) return forbidden(res, blocked);
+    const people = await loadStageFloorPeople(req.tenantId, projectId, stage._id, floor);
+    const hasUsta = userIdOf(people.seniorUstaId) || await blockHasAssignedUsta(req.tenantId, projectId);
+    if (!hasUsta || !userIdOf(people.inspectorId)) {
+      return error(res, 'Аввал блокка устани ва қаватга назоратчини бириктиринг', 400);
     }
+
+    const cellFilter = {
+      tenantId: req.tenantId,
+      apartmentId: apt._id,
+      workTypeId,
+      stageId: stage._id,
+    };
+    const setOnInsert = {
+      tenantId: req.tenantId,
+      projectId,
+      apartmentId: apt._id,
+      workTypeId,
+      stageId: stage._id,
+      floorNumber: apt.floor,
+    };
 
     let cell = await WorkJournalCell.findOne(cellFilter);
     if (cell?.closedAt) return error(res, 'Иш ёпилган — фоизни ўзгартириб бўлмайди', 409);
@@ -1013,7 +1068,7 @@ router.patch('/cells', authorize(...VIEW_ROLES), async (req, res, next) => {
     cell = await WorkJournalCell.findOneAndUpdate(
       cellFilter,
       { $set: set, $setOnInsert: setOnInsert },
-      { new: true, upsert: true, setDefaultsOnInsert: true }
+      { new: true, upsert: true, setDefaultsOnInsert: true },
     );
 
     return success(res, cellPayload(cell));
@@ -1024,27 +1079,25 @@ router.post('/cells/close', authorize(...CLOSE_ROLES), async (req, res, next) =>
   try {
     if (req.user.role === 'usta') return forbidden(res, 'Уста ишни ёпа олмайди');
 
-    const { projectId, apartmentId, workTypeId, corridorFloor } = req.body;
+    const { projectId, apartmentId, workTypeId, stageId } = req.body;
     const loaded = await loadBlock(req, projectId);
     if (loaded.err) return error(res, loaded.err, loaded.status || 400);
+    if (!stageId) return error(res, 'Босқични танланг', 400);
+
+    const stage = await Stage.findOne({ _id: stageId, tenantId: req.tenantId, projectId }).lean();
+    if (!stage) return error(res, 'Босқич топилмади', 404);
 
     const workType = await WorkType.findOne({ _id: workTypeId, tenantId: req.tenantId }).lean();
     if (!workType) return error(res, 'Иш тури топилмади', 404);
-    const zone = zoneOfType(workType);
 
-    let cell;
-    let apartment = null;
-    let floorNumber;
-    if (zone === 'koridor') {
-      const floor = Number(corridorFloor);
-      if (!Number.isFinite(floor)) return error(res, 'Қават керак', 400);
-      cell = await WorkJournalCell.findOne({ tenantId: req.tenantId, projectId, corridorFloor: floor, workTypeId });
-      floorNumber = floor;
-    } else {
-      cell = await WorkJournalCell.findOne({ tenantId: req.tenantId, apartmentId, workTypeId });
-      apartment = await Apartment.findOne({ _id: apartmentId, tenantId: req.tenantId }).lean();
-      floorNumber = apartment?.floor ?? cell?.floorNumber;
-    }
+    const cell = await WorkJournalCell.findOne({
+      tenantId: req.tenantId,
+      apartmentId,
+      workTypeId,
+      stageId: stage._id,
+    });
+    const apartment = await Apartment.findOne({ _id: apartmentId, tenantId: req.tenantId }).lean();
+    const floorNumber = apartment?.floor ?? cell?.floorNumber;
 
     if (!cell) return error(res, 'Аввал 100% қўйинг', 400);
     if (cell.closedAt) return error(res, 'Иш аллақачон ёпилган', 409);

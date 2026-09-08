@@ -120,3 +120,17 @@ export const stageTypeLabels = {
   handover:         'Топшириш',
   custom:           'Бошқа',
 };
+
+/** Prefer typed customTypeName when type is Бошқа. */
+export function stageTypeLabelOf(stageOrType, customTypeName) {
+  if (stageOrType && typeof stageOrType === 'object') {
+    const type = stageOrType.type || 'custom';
+    const custom = String(stageOrType.customTypeName || '').trim();
+    if (type === 'custom' && custom) return custom;
+    return stageTypeLabels[type] || type;
+  }
+  const type = stageOrType || 'custom';
+  const custom = String(customTypeName || '').trim();
+  if (type === 'custom' && custom) return custom;
+  return stageTypeLabels[type] || type;
+}

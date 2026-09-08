@@ -71,26 +71,34 @@ function stageUnitLabel(stage) {
 function groupStagesByType(stages) {
   const map = new Map();
   (stages || []).forEach((s) => {
-    const t = s.type || 'custom';
+    const custom = String(s.customTypeName || '').trim();
+    const t = s.type === 'custom' && custom ? `custom:${custom}` : (s.type || 'custom');
     if (!map.has(t)) map.set(t, []);
     map.get(t).push(s);
   });
   return [...map.keys()]
     .sort((a, b) => {
-      const ia = STAGE_TYPE_ORDER.indexOf(a);
-      const ib = STAGE_TYPE_ORDER.indexOf(b);
-      return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib);
+      const ka = a.startsWith('custom:') ? 'custom' : a;
+      const kb = b.startsWith('custom:') ? 'custom' : b;
+      const ia = STAGE_TYPE_ORDER.indexOf(ka);
+      const ib = STAGE_TYPE_ORDER.indexOf(kb);
+      if (ia !== ib) return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib);
+      return String(a).localeCompare(String(b));
     })
-    .map((type) => ({
-      type,
-      meta: STAGE_TYPE_META[type] || STAGE_TYPE_META.custom,
-      stages: map.get(type).slice().sort((a, b) => {
-        const fa = a.floorNumber == null || a.floorNumber === '' ? -10000 : Number(a.floorNumber);
-        const fb = b.floorNumber == null || b.floorNumber === '' ? -10000 : Number(b.floorNumber);
-        if (fa !== fb) return fa - fb;
-        return String(a.name || '').localeCompare(String(b.name || ''));
-      }),
-    }));
+    .map((type) => {
+      const customLabel = type.startsWith('custom:') ? type.slice(7) : '';
+      const base = STAGE_TYPE_META[type] || STAGE_TYPE_META.custom;
+      return {
+        type,
+        meta: customLabel ? { ...base, label: customLabel } : base,
+        stages: map.get(type).slice().sort((a, b) => {
+          const fa = a.floorNumber == null || a.floorNumber === '' ? -10000 : Number(a.floorNumber);
+          const fb = b.floorNumber == null || b.floorNumber === '' ? -10000 : Number(b.floorNumber);
+          if (fa !== fb) return fa - fb;
+          return String(a.name || '').localeCompare(String(b.name || ''));
+        }),
+      };
+    });
 }
 
 function makeRow(cat = 'materials') {
@@ -825,21 +833,77 @@ function exportSmetaXLSX({ stage, report }) {
   const wb = XLSX.utils.book_new();
   const catLabel = Object.fromEntries(CATS.map(c => [c.value, c.label]));
   const fmt = v => v || 0;
+  const items = report.plannedItems || [];
 
   const planRows = [
     [`ТАСДИҚЛАНГАН СМЕТА — ${stage.name}`],
     [`Лойиҳа: ${typeof stage.projectId === 'string' ? '—' : stage.projectId?.name || '—'}`],
     [`Ҳолат: ${stage.smetaStatus === 'approved' ? 'ТАСДИҚЛАНГАН ✓' : 'ЛОЙИҲА'}`],
     [],
-    ['#', 'Тоифа', 'Тавсиф', 'Ўлчов', 'Миқдор', 'Бирлик нарх', 'Жами (UZS)', 'Изоҳ'],
+    ['#', 'Тоифа', 'Тавсиф', 'Ўлчов', 'Миқдор', 'Бирлик нарх', 'Жами (UZS)', 'Запас +', 'Рухсат', 'Изоҳ'],
   ];
-  (report.plannedItems || []).forEach((it, i) => {
-    planRows.push([i + 1, catLabel[it.category] || it.category, smetaItemDisplayName(it), it.unit || '', fmt(it.qty), fmt(it.unitPrice), fmt(it.amount), it.notes || '']);
+  items.forEach((it, i) => {
+    const pct = Number(it.limitPct) || 105;
+    const allowed = Math.round((Number(it.amount) || 0) * (pct / 100));
+    planRows.push([
+      i + 1,
+      catLabel[it.category] || it.category,
+      smetaItemDisplayName(it),
+      it.unit || '',
+      fmt(it.qty),
+      fmt(it.unitPrice),
+      fmt(it.amount),
+      `+${Math.max(0, pct - 100)}%`,
+      allowed,
+      it.notes || '',
+    ]);
   });
-  planRows.push([], ['', '', '', '', '', 'ЖАМИ:', fmt(report.totalPlanned), '']);
+  planRows.push([], ['', '', '', '', '', 'ЖАМИ:', fmt(report.totalPlanned), '', '', '']);
   const planSheet = XLSX.utils.aoa_to_sheet(planRows);
-  planSheet['!cols'] = [{ wch: 4 }, { wch: 14 }, { wch: 34 }, { wch: 7 }, { wch: 8 }, { wch: 14 }, { wch: 16 }, { wch: 20 }];
+  planSheet['!cols'] = [{ wch: 4 }, { wch: 14 }, { wch: 34 }, { wch: 7 }, { wch: 8 }, { wch: 14 }, { wch: 16 }, { wch: 10 }, { wch: 14 }, { wch: 20 }];
   XLSX.utils.book_append_sheet(wb, planSheet, 'Режа');
+
+  const matRows = [
+    [`МАТЕРИАЛЛАР — ${stage.name}`],
+    [],
+    ['#', 'Номи', 'SKU / код', 'Ўлчов', 'Режа миқдор', 'Бирлик нарх', 'Жами', 'Запас +', 'Рухсат'],
+  ];
+  items.filter((it) => (it.category || '') === 'materials').forEach((it, i) => {
+    const pct = Number(it.limitPct) || 105;
+    const mat = typeof it.materialId === 'object' ? it.materialId : null;
+    matRows.push([
+      i + 1,
+      smetaItemDisplayName(it),
+      mat?.sku || mat?.code || '',
+      it.unit || mat?.unit || '',
+      fmt(it.qty),
+      fmt(it.unitPrice),
+      fmt(it.amount),
+      `+${Math.max(0, pct - 100)}%`,
+      Math.round((Number(it.amount) || 0) * (pct / 100)),
+    ]);
+  });
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(matRows), 'Материаллар');
+
+  const laborRows = [
+    [`МЕҲНАТ — ${stage.name}`],
+    [],
+    ['#', 'Иш номи', 'Ўлчов', 'Миқдор', 'Бирлик нарх', 'Жами', 'Меҳнат %', 'Запас +'],
+  ];
+  items.filter((it) => (it.category || '') === 'labor').forEach((it, i) => {
+    const pct = Number(it.limitPct) || 105;
+    laborRows.push([
+      i + 1,
+      smetaItemDisplayName(it),
+      it.unit || '',
+      fmt(it.qty),
+      fmt(it.unitPrice),
+      fmt(it.amount),
+      it.laborPct === 50 || it.laborPct === 100 ? `${it.laborPct}%` : '0%',
+      `+${Math.max(0, pct - 100)}%`,
+    ]);
+  });
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(laborRows), 'Меҳнат');
 
   const expRows = [
     [`АМАЛИЙ ХАРАЖАТЛАР — ${stage.name}`],
@@ -876,7 +940,7 @@ function exportSmetaXLSX({ stage, report }) {
 }
 
 function makePlanRow(cat = 'materials') {
-  return { _key: Date.now() + Math.random(), category: cat, description: '', materialId: '', materialCard: null, unit: '', qty: '', unitPrice: '', amount: '', notes: '' };
+  return { _key: Date.now() + Math.random(), category: cat, description: '', materialId: '', materialCard: null, unit: '', qty: '', unitPrice: '', amount: '', notes: '', limitPct: '105' };
 }
 
 function mapStagePlanItem(it) {
@@ -889,7 +953,29 @@ function mapStagePlanItem(it) {
     materialId: materialIdFromSmetaItem(it),
     materialCard: materialFromSmetaItem(it),
     laborPct: it.laborPct === 50 || it.laborPct === 100 ? it.laborPct : 0,
+    limitPct: String(it.limitPct ?? 105),
   };
+}
+
+function normalizeLimitPctInput(raw) {
+  const n = Number(raw);
+  if (!Number.isFinite(n)) return 105;
+  return Math.min(500, Math.max(100, Math.round(n)));
+}
+
+function extraFromLimitPct(raw) {
+  return Math.max(0, normalizeLimitPctInput(raw) - 100);
+}
+
+function limitPctFromExtra(raw) {
+  if (raw === '' || raw == null) return 105;
+  const n = Number(raw);
+  if (!Number.isFinite(n) || n < 0) return 105;
+  return normalizeLimitPctInput(100 + n);
+}
+
+function formatExtraLabel(raw) {
+  return `+${extraFromLimitPct(raw)}`;
 }
 
 function SmetaPlanForm({ stage, onSaved }) {
@@ -906,8 +992,16 @@ function SmetaPlanForm({ stage, onSaved }) {
     : CATS.map(c => makePlanRow(c.value))
   );
   const [saving, setSaving] = useState(false);
+  const [savingLimits, setSavingLimits] = useState(false);
   const [approving, setApproving] = useState(false);
   const [revoking, setRevoking] = useState(false);
+
+  useEffect(() => {
+    setRows(
+      existing.length ? existing.map(mapStagePlanItem)
+        : CATS.map(c => makePlanRow(c.value)),
+    );
+  }, [stage?._id, stage?.updatedAt, stage?.smetaStatus]);
 
   const upd = (key, changes) => setRows(prev => prev.map(r => {
     if (r._key !== key) return r;
@@ -934,6 +1028,11 @@ function SmetaPlanForm({ stage, onSaved }) {
     && (r.description?.trim() || parseFloat(r.qty) > 0 || parseFloat(r.unitPrice) > 0 || parseFloat(r.amount) > 0)
   ));
   const grandTotal = rows.reduce((s, r) => s + (parseFloat(r.amount) || 0), 0);
+  const allowedTotal = rows.reduce((s, r) => {
+    const amt = parseFloat(r.amount) || 0;
+    const pct = normalizeLimitPctInput(r.limitPct);
+    return s + Math.round(amt * (pct / 100));
+  }, 0);
   const isApproved = stage?.smetaStatus === 'approved';
 
   const handleSave = async () => {
@@ -951,6 +1050,7 @@ function SmetaPlanForm({ stage, onSaved }) {
           unit: r.unit, qty: parseFloat(r.qty) || 1,
           unitPrice: parseFloat(r.unitPrice) || 0, amount: parseFloat(r.amount),
           notes: r.notes || '',
+          ...(canApprove ? { limitPct: normalizeLimitPctInput(r.limitPct) } : {}),
           ...(r.category === 'materials' && r.materialId ? { materialId: r.materialId } : {}),
           ...(r.category === 'labor' ? { laborPct: r.laborPct === 50 || r.laborPct === 100 ? r.laborPct : 0 } : {}),
         })),
@@ -961,6 +1061,22 @@ function SmetaPlanForm({ stage, onSaved }) {
       onSaved?.();
     } catch (e) { notify.error(e.message || 'Хато'); }
     finally { setSaving(false); }
+  };
+
+  const handleSaveLimits = async () => {
+    const payload = rows
+      .filter((r) => r._id)
+      .map((r) => ({ _id: r._id, limitPct: normalizeLimitPctInput(r.limitPct) }));
+    if (!payload.length) { notify.error('Сақланган қаторлар йўқ'); return; }
+    setSavingLimits(true);
+    try {
+      await api.patch(`/stages/${stage._id}/smeta/item-limits`, { items: payload });
+      qc.invalidateQueries({ queryKey: ['stages-smeta-all'] });
+      qc.invalidateQueries({ queryKey: ['smeta-report', stage._id] });
+      notify.success('Запас лимитлари сақланди');
+      onSaved?.();
+    } catch (e) { notify.error(e.message || 'Хато'); }
+    finally { setSavingLimits(false); }
   };
 
   const handleApprove = async () => {
@@ -1057,6 +1173,9 @@ function SmetaPlanForm({ stage, onSaved }) {
           </h3>
           <p className="text-[11px] text-slate-500 w-full order-last">
             Материал — омбор карточкасидан (номи · марка · ишлаб чиқарувчи). Матн билан ёзилмайди.
+            {isApproved && canApprove && (
+              <> Тасдиқланган сметада фақат <strong>Запас +</strong> ўзгартирилади (админ).</>
+            )}
           </p>
           <div className="flex items-center gap-2">
             <button onClick={handleApplyTemplate} disabled={applyingTpl || isApproved}
@@ -1081,6 +1200,11 @@ function SmetaPlanForm({ stage, onSaved }) {
                 <th className="text-left px-3 py-2 text-[10px] font-bold text-slate-400 uppercase tracking-wide w-[60px]">Ўлчов</th>
                 <th className="text-right px-3 py-2 text-[10px] font-bold text-slate-400 uppercase tracking-wide w-[115px]">Бирлик нарх</th>
                 <th className="text-right px-3 py-2 text-[10px] font-bold text-slate-400 uppercase tracking-wide w-[125px]">Жами (UZS)</th>
+                {canApprove && (
+                  <th className="text-right px-3 py-2 text-[10px] font-bold text-violet-500 uppercase tracking-wide w-[80px]" title="Қўшимча % режа миқдоридан кейин. 5 = +5%.">
+                    Запас +
+                  </th>
+                )}
                 <th className="text-left px-3 py-2 text-[10px] font-bold text-slate-400 uppercase tracking-wide w-[120px]">Изоҳ</th>
                 <th className="w-7" />
               </tr>
@@ -1147,7 +1271,7 @@ function SmetaPlanForm({ stage, onSaved }) {
                         <p className="text-[10px] text-slate-400 mt-0.5 text-right">
                           QR {matProg.usedQty}/{matProg.planQty} · {formatPct(matProg.pct)}
                           {matProg.returnedQty > 0 ? ` · қайтган ${matProg.returnedQty}` : ''}
-                          {matProg.remainingQty != null && ` · 105% қолди ${matProg.remainingQty}`}
+                          {matProg.remainingQty != null && ` · ${formatExtraLabel(matProg.limitPct || row.limitPct)} қолди ${matProg.remainingQty}`}
                         </p>
                       )}
                       {row.category === 'labor' && !isApproved && (
@@ -1182,6 +1306,23 @@ function SmetaPlanForm({ stage, onSaved }) {
                           className="w-full text-xs border border-slate-200 rounded-lg px-2 py-1.5 focus:outline-none focus:ring-2 focus:ring-indigo-200 text-right font-bold bg-slate-50"
                         />
                     </td>
+                    {canApprove && (
+                      <td className="px-2 py-2">
+                        <div className="flex items-center justify-end gap-0.5">
+                          <span className="text-[10px] text-violet-400 font-bold">+</span>
+                          <input
+                            type="number"
+                            min="0"
+                            max="400"
+                            step="1"
+                            value={extraFromLimitPct(row.limitPct)}
+                            onChange={(e) => upd(row._key, { limitPct: String(limitPctFromExtra(e.target.value)) })}
+                            className="w-12 text-xs border border-violet-200 rounded-lg px-1.5 py-1.5 focus:outline-none focus:ring-2 focus:ring-violet-200 text-right text-violet-700 font-semibold bg-violet-50"
+                          />
+                          <span className="text-[10px] text-violet-400 font-bold">%</span>
+                        </div>
+                      </td>
+                    )}
                     <td className="px-2 py-2">
                       <input type="text" value={row.notes || ''} onChange={e => upd(row._key, { notes: e.target.value })}
                         placeholder="Изоҳ..." disabled={isApproved}
@@ -1210,7 +1351,7 @@ function SmetaPlanForm({ stage, onSaved }) {
                 <Plus size={10} />{c.label}
               </button>
             ))}
-            {isApproved && (
+            {isApproved && !canApprove && (
               <p className="text-[11px] text-emerald-800">Режа қулфланган. Ўзгартириш учун тасдиқни бекор қилинг.</p>
             )}
           </div>
@@ -1218,12 +1359,22 @@ function SmetaPlanForm({ stage, onSaved }) {
             <div className="text-right">
               <p className="text-[10px] text-slate-400">Жами режа</p>
               <p className="text-base font-bold text-indigo-700">{formatCurrency(grandTotal)}</p>
+              {canApprove && (
+                <p className="text-[10px] text-violet-600 font-semibold">Рухсат ~{formatCurrency(allowedTotal)}</p>
+              )}
             </div>
             {!isApproved && (
               <button onClick={handleSave} disabled={saving || !saveRows.length || unlinkedStarted.length > 0}
                 className="flex items-center gap-2 text-xs font-semibold bg-indigo-600 text-white px-4 py-2 rounded-xl hover:bg-indigo-700 disabled:opacity-50 transition-colors">
                 {saving ? <Loader2 size={13} className="animate-spin" /> : <CircleCheck size={13} />}
                 Сақлаш
+              </button>
+            )}
+            {canApprove && isApproved && (
+              <button onClick={handleSaveLimits} disabled={savingLimits}
+                className="flex items-center gap-2 text-xs font-semibold bg-violet-600 text-white px-4 py-2 rounded-xl hover:bg-violet-700 disabled:opacity-50 transition-colors">
+                {savingLimits ? <Loader2 size={13} className="animate-spin" /> : <CircleCheck size={13} />}
+                Запас сақлаш
               </button>
             )}
             {canApprove && saveRows.length > 0 && !isApproved && !hasUnlinkedSmetaMaterials(stage?.smetaItems) && (
@@ -1243,6 +1394,102 @@ function SmetaPlanForm({ stage, onSaved }) {
           </div>
         </div>
       </div>
+
+      {canApprove && (
+        <StageLimitIncrements stage={stage} onSaved={onSaved} />
+      )}
+    </div>
+  );
+}
+
+function StageLimitIncrements({ stage, onSaved }) {
+  const notify = useNotify();
+  const qc = useQueryClient();
+  const [showAdd, setShowAdd] = useState(false);
+  const [amount, setAmount] = useState('');
+  const [reason, setReason] = useState('');
+  const increments = stage?.increments || [];
+
+  const addMut = useMutation({
+    mutationFn: () => api.post(`/stages/${stage._id}/smeta/increment`, { amount: parseFloat(amount) || 0, reason }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['stages-smeta-all'] });
+      notify.success('Лимит оширилди');
+      setShowAdd(false);
+      setAmount('');
+      setReason('');
+      onSaved?.();
+    },
+    onError: (e) => notify.error(e.message || 'Хато'),
+  });
+  const delMut = useMutation({
+    mutationFn: (incId) => api.delete(`/stages/${stage._id}/smeta/increment/${incId}`),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['stages-smeta-all'] });
+      notify.success('Ошириш бекор қилинди');
+      onSaved?.();
+    },
+    onError: (e) => notify.error(e.message || 'Хато'),
+  });
+
+  return (
+    <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
+        <h4 className="text-sm font-bold text-slate-800">Қўшимча лимит (ошириш)</h4>
+        <button
+          type="button"
+          onClick={() => setShowAdd((s) => !s)}
+          className="flex items-center gap-1.5 rounded-xl border border-indigo-200 bg-indigo-50 px-3 py-1.5 text-[11px] font-semibold text-indigo-700 hover:bg-indigo-100"
+        >
+          <Plus size={12} />
+          Лимитни ошириш
+        </button>
+      </div>
+      {showAdd && (
+        <div className="mb-3 flex flex-wrap items-end gap-2 rounded-xl border border-indigo-100 bg-indigo-50/50 p-3">
+          <div>
+            <label className="label">Сумма</label>
+            <SumInput
+              value={amount}
+              onChange={(raw) => setAmount(raw === '' ? '' : String(raw))}
+              placeholder="0"
+              className="input w-40"
+            />
+          </div>
+          <div className="min-w-[180px] flex-1">
+            <label className="label">Сабаб</label>
+            <input value={reason} onChange={(e) => setReason(e.target.value)} className="input" placeholder="Нега оширилади" />
+          </div>
+          <button
+            type="button"
+            disabled={addMut.isPending || !(parseFloat(amount) > 0)}
+            onClick={() => addMut.mutate()}
+            className="rounded-xl bg-indigo-600 px-3 py-2 text-xs font-semibold text-white disabled:opacity-50"
+          >
+            {addMut.isPending ? '…' : 'Қўшиш'}
+          </button>
+        </div>
+      )}
+      {increments.length === 0 ? (
+        <p className="text-xs text-slate-400">Ҳали қўшимча лимит йўқ. Запас + дан кейин админ сумма қўшиши мумкин.</p>
+      ) : (
+        <ul className="space-y-1.5">
+          {increments.map((inc) => (
+            <li key={inc._id} className="flex items-center justify-between gap-2 rounded-lg bg-slate-50 px-3 py-2 text-xs">
+              <span className="font-semibold text-slate-700">{formatCurrency(inc.amount)}</span>
+              <span className="flex-1 truncate text-slate-500">{inc.reason || '—'}</span>
+              <button
+                type="button"
+                disabled={delMut.isPending}
+                onClick={() => delMut.mutate(inc._id)}
+                className="text-slate-400 hover:text-red-500"
+              >
+                <X size={12} />
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
     </div>
   );
 }
@@ -1893,9 +2140,12 @@ export default function Smeta() {
                     <span className="text-slate-300 text-xs">›</span>
                     {(() => {
                       const tm = STAGE_TYPE_META[selectedStage?.type] || STAGE_TYPE_META.custom;
+                      const label = selectedStage?.type === 'custom' && String(selectedStage?.customTypeName || '').trim()
+                        ? String(selectedStage.customTypeName).trim()
+                        : tm.label;
                       return (
                         <span className="text-[11px] font-semibold text-slate-500 bg-slate-100 px-2 py-0.5 rounded-lg">
-                          {tm.icon} {tm.label}
+                          {tm.icon} {label}
                         </span>
                       );
                     })()}
@@ -1922,7 +2172,11 @@ export default function Smeta() {
 
                   <StageFloorAssign
                     stage={selectedStage}
-                    project={typeof selectedStage?.projectId === 'object' ? selectedStage.projectId : null}
+                    project={
+                      (typeof selectedStage?.projectId === 'object' && selectedStage.projectId)
+                      || projects.find((p) => String(p._id) === String(selectedStage?.projectId?._id || selectedStage?.projectId))
+                      || null
+                    }
                     canAssign={canAssignFloor}
                     assigning={assigningFloor}
                     onAssign={handleFloorAssign}

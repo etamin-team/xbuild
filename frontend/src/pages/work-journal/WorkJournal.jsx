@@ -11,28 +11,44 @@ import { EmptyState } from '../../components/common/EmptyState';
 import { PageSkeleton } from '../../components/common/Skeleton';
 import { useAuthStore } from '../../store/authStore';
 import { Combobox } from '../../components/common/Combobox';
-import { floorLabelFor } from '../../components/common/qrLabel';
+import { floorLabelFor, listProjectFloorNumbers } from '../../components/common/qrLabel';
 import { formatCurrency, formatDate } from '../../utils/format';
 import { cn } from '../../utils/cn';
 import { AptManageModal } from './AptManageModal';
 import { useConfirm } from '../../hooks/useConfirm';
 
 const PERCENTS = [0, 50, 100];
-const JOURNAL_ZONES = [
-  { id: 'ichki', label: 'Ички' },
-  { id: 'tashqi', label: 'Ташқи' },
-  { id: 'koridor', label: 'Коридор' },
-];
 const JOURNAL_UNITS = ['м²', 'м', 'дона', 'шт', 'та'];
-const EMPTY_TYPE_FORM = { name: '', groupName: '', unit: 'м²', source: 'smeta', zone: 'ichki' };
+const EMPTY_TYPE_FORM = { name: '', groupName: '', unit: 'м²', source: 'smeta' };
 const COL_W = 96;
 const FLOOR_W = 168;
 const APT_W = 92;
 const ROW_H = 52;
-const ZOOM_MIN = 0.5;
+const ZOOM_MIN = 0.25;
 const ZOOM_MAX = 2;
 const ZOOM_STEP = 0.1;
 const ZOOM_KEY = 'work-journal-zoom';
+const STAGE_KEY_PREFIX = 'work-journal-stage:';
+
+function stageStorageKey(projectId) {
+  return `${STAGE_KEY_PREFIX}${projectId || ''}`;
+}
+
+function readStoredStageId(projectId) {
+  try {
+    return localStorage.getItem(stageStorageKey(projectId)) || '';
+  } catch {
+    return '';
+  }
+}
+
+function writeStoredStageId(projectId, stageId) {
+  try {
+    if (!projectId) return;
+    if (stageId) localStorage.setItem(stageStorageKey(projectId), stageId);
+    else localStorage.removeItem(stageStorageKey(projectId));
+  } catch { /* ignore */ }
+}
 
 function clampZoom(value) {
   const n = Math.round(Number(value) * 10) / 10;
@@ -153,8 +169,8 @@ function blockUstaNames(journal) {
   return names.length ? names.join(', ') : '—';
 }
 
-function writeJournalCache(qc, projectId, zone, updater) {
-  qc.setQueryData(['work-journal', projectId, zone], (old) => {
+function writeJournalCache(qc, projectId, stageId, updater) {
+  qc.setQueryData(['work-journal', projectId, stageId], (old) => {
     if (!old) return old;
     const journal = old.data ? old.data : old;
     const next = updater(journal);
@@ -398,7 +414,7 @@ export default function WorkJournal() {
   const canClose = ['admin', 'super_admin', 'quality_inspector'].includes(role);
 
   const [projectId, setProjectId] = useState('');
-  const [zone, setZone] = useState('ichki');
+  const [stageId, setStageId] = useState('');
   const [openCell, setOpenCell] = useState(null);
   const [showTypeModal, setShowTypeModal] = useState(false);
   const [showAptModal, setShowAptModal] = useState(false);
@@ -417,13 +433,37 @@ export default function WorkJournal() {
     if (!projectId && blocks.length) setProjectId(blocks[0]._id);
   }, [blocks, projectId]);
 
+  useEffect(() => {
+    if (!projectId) return;
+    setStageId(readStoredStageId(projectId));
+  }, [projectId]);
+
   const { data: journal, isLoading } = useQuery({
-    queryKey: ['work-journal', projectId, zone],
-    queryFn: () => api.get(`/work-journal?projectId=${projectId}&zone=${zone}`),
+    queryKey: ['work-journal', projectId, stageId],
+    queryFn: () => {
+      const q = new URLSearchParams({ projectId });
+      if (stageId) q.set('stageId', stageId);
+      return api.get(`/work-journal?${q.toString()}`);
+    },
     select: (r) => r.data,
     enabled: Boolean(projectId),
     placeholderData: (prev) => prev,
   });
+
+  useEffect(() => {
+    if (!journal?.stages?.length) return;
+    const incoming = journal.stageId ? String(journal.stageId) : '';
+    if (incoming && incoming !== stageId) {
+      setStageId(incoming);
+      writeStoredStageId(projectId, incoming);
+    }
+  }, [journal?.stageId, journal?.stages, projectId, stageId]);
+
+  const selectStage = (id) => {
+    setStageId(id);
+    writeStoredStageId(projectId, id);
+    setOpenCell(null);
+  };
 
   const { data: mehnatOptions = [] } = useQuery({
     queryKey: ['work-journal-mehnat', projectId],
@@ -433,19 +473,19 @@ export default function WorkJournal() {
   });
 
   const invalidate = () => {
-    qc.invalidateQueries({ queryKey: ['work-journal', projectId, zone] });
+    qc.invalidateQueries({ queryKey: ['work-journal', projectId, stageId] });
     qc.invalidateQueries({ queryKey: ['work-journal-mehnat', projectId] });
     qc.invalidateQueries({ queryKey: ['work-journal-blocks'] });
   };
 
   const percentMut = useMutation({
-    mutationFn: (body) => api.patch('/work-journal/cells', body),
+    mutationFn: (body) => api.patch('/work-journal/cells', { ...body, stageId }),
     onSuccess: invalidate,
     onError: (e) => toast.error(e?.message || 'Фоиз сақланмади'),
   });
 
   const closeMut = useMutation({
-    mutationFn: (body) => api.post('/work-journal/cells/close', body),
+    mutationFn: (body) => api.post('/work-journal/cells/close', { ...body, stageId }),
     onSuccess: () => {
       toast.success('Иш ёпилди. Нарядчилик бутун этап ёпилганда кўради');
       setOpenCell(null);
@@ -455,24 +495,22 @@ export default function WorkJournal() {
   });
 
   const floorMut = useMutation({
-    mutationFn: (body) => api.patch('/work-journal/floors', body),
+    mutationFn: (body) => api.patch('/work-journal/floors', { ...body, stageId }),
     onSuccess: (res) => {
       const nextRows = res?.data?.rows;
       if (nextRows) {
-        writeJournalCache(qc, projectId, zone, (journal) => ({
+        writeJournalCache(qc, projectId, stageId, (journal) => ({
           ...journal,
           rows: { ...(journal.rows || {}), ...nextRows },
           floorAssigns: {
             ...(journal.floorAssigns || {}),
-            ...(res?.data?.zone === 'koridor'
-              ? Object.fromEntries((journal.floors || []).map((f) => [String(f), res.data.assign]))
-              : (res?.data?.floor != null ? { [String(res.data.floor)]: res.data.assign } : {})),
+            ...(res?.data?.floor != null ? { [String(res.data.floor)]: res.data.assign } : {}),
           },
         }));
       }
       qc.invalidateQueries({ queryKey: ['projects-grouped'] });
       qc.invalidateQueries({ queryKey: ['project'] });
-      qc.invalidateQueries({ queryKey: ['work-journal', projectId, zone] });
+      qc.invalidateQueries({ queryKey: ['work-journal', projectId, stageId] });
     },
     onError: (e) => toast.error(e?.message || 'Қават бириктирилмади'),
   });
@@ -482,7 +520,7 @@ export default function WorkJournal() {
     onSuccess: () => {
       toast.success('Иш тури қўшилди');
       setShowTypeModal(false);
-      setTypeForm({ ...EMPTY_TYPE_FORM, groupName: journal?.etaps?.[0]?.name || '', zone });
+      setTypeForm({ ...EMPTY_TYPE_FORM, groupName: journal?.etaps?.[0]?.name || '' });
       invalidate();
     },
     onError: (e) => toast.error(e?.message || 'Қўшиб бўлмади'),
@@ -597,44 +635,35 @@ export default function WorkJournal() {
     });
   }, [etaps, workTypes]);
 
-  const isCorridor = zone === 'koridor';
-
   const typeColCount = Math.max(groups.reduce((n, [, types]) => n + Math.max(types.length, 1), 0), 1);
   const colW = Math.round(COL_W * zoom);
   const floorW = Math.round(FLOOR_W * zoom);
   const aptW = Math.round(APT_W * zoom);
   const rowH = Math.round(ROW_H * zoom);
   const tableFont = Math.max(9, Math.round(12 * zoom));
-  const tableMinWidth = floorW + (isCorridor ? 0 : aptW) + typeColCount * colW;
+  const tableMinWidth = floorW + aptW + typeColCount * colW;
   const bumpZoom = (delta) => setZoom((z) => clampZoom(z + delta));
   const fitToMonitor = () => {
     const el = tableScrollRef.current;
     if (!el) return;
-    const natural = FLOOR_W + (isCorridor ? 0 : APT_W) + typeColCount * COL_W;
+    const natural = FLOOR_W + APT_W + typeColCount * COL_W;
     if (natural <= 0) return;
     setZoom(clampZoom(el.clientWidth / natural));
   };
 
   const floorNumbers = useMemo(() => {
-    const n = Math.max(0, Math.floor(Number(journal?.project?.floors) || 0));
-    const fromProject = Array.from({ length: n }, (_, i) => i + 1);
-    const fromApts = [...new Set((journal?.apartments || []).map((a) => Number(a.floor)).filter((f) => f > 0))];
+    const fromProject = listProjectFloorNumbers(journal?.project);
+    const fromApts = [...new Set(
+      (journal?.apartments || [])
+        .map((a) => Number(a.floor))
+        .filter((f) => Number.isFinite(f) && f !== 0),
+    )];
     return [...new Set([...fromProject, ...fromApts])].sort((a, b) => a - b);
-  }, [journal?.project?.floors, journal?.apartments]);
+  }, [journal?.project, journal?.apartments]);
 
   const openAptModal = () => setShowAptModal(true);
 
   const floorGroups = useMemo(() => {
-    if (isCorridor) {
-      const floors = journal?.floors || [];
-      const assigns = journal?.floorAssigns || {};
-      return floors.map((floor) => ({
-        floor,
-        apts: [{ _id: `c:${floor}`, number: 'Коридор', floor, corridor: true }],
-        seniorUsta: assigns[String(floor)]?.seniorUsta || null,
-        inspector: assigns[String(floor)]?.inspector || null,
-      }));
-    }
     const apts = journal?.apartments || [];
     const rows = journal?.rows || {};
     const assigns = journal?.floorAssigns || {};
@@ -652,7 +681,10 @@ export default function WorkJournal() {
       if (row.inspector) group.inspector = row.inspector;
     }
     return [...map.values()];
-  }, [journal, isCorridor]);
+  }, [journal]);
+
+  const stages = journal?.stages || [];
+  const noStages = Boolean(journal && (journal.emptyReason === 'no_stages' || !stages.length));
 
   const takenKeys = useMemo(
     () => new Set(workTypes.map((t) => nameKey(t.name))),
@@ -710,7 +742,7 @@ export default function WorkJournal() {
             icon={<Plus size={14} />}
             onClick={() => {
               setShowTypeModal(true);
-              setTypeForm((s) => ({ ...s, zone, groupName: s.groupName || journal?.etaps?.[0]?.name || '' }));
+              setTypeForm((s) => ({ ...s, groupName: s.groupName || journal?.etaps?.[0]?.name || '' }));
               qc.invalidateQueries({ queryKey: ['work-journal-mehnat', projectId] });
             }}
           >
@@ -732,21 +764,21 @@ export default function WorkJournal() {
             </option>
           ))}
         </select>
-        <div className="flex rounded-lg border border-slate-200 bg-white p-0.5">
-          {JOURNAL_ZONES.map((z) => (
-            <button
-              key={z.id}
-              type="button"
-              onClick={() => { setZone(z.id); setOpenCell(null); }}
-              className={cn(
-                'rounded-md px-3 py-1.5 text-xs font-semibold',
-                zone === z.id ? 'bg-blue-600 text-white' : 'text-slate-600 hover:bg-slate-50',
-              )}
-            >
-              {z.label}
-            </button>
+        <label className="text-sm font-semibold text-slate-500">Босқич</label>
+        <select
+          className="input max-w-sm py-1.5"
+          value={stageId}
+          disabled={!stages.length}
+          onChange={(e) => selectStage(e.target.value)}
+        >
+          {!stages.length && <option value="">Босқич йўқ</option>}
+          {stages.map((s) => (
+            <option key={s._id} value={s._id}>
+              {s.name}{s.typeLabel ? ` · ${s.typeLabel}` : ''}
+              {s.floorNumber != null && s.floorNumber !== '' ? ` · ${floorLabelFor(journal?.project, s.floorNumber)}` : ' · умумий'}
+            </option>
           ))}
-        </div>
+        </select>
         {journal && String(journal.project?._id) === String(projectId) && (
           <div className="flex min-w-[160px] items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 py-1.5">
             <span className="text-[10px] font-semibold uppercase tracking-wide text-slate-400">Уста</span>
@@ -764,18 +796,21 @@ export default function WorkJournal() {
 
       {isLoading || !journal ? (
         <PageSkeleton filters={false} />
-      ) : (!isCorridor && !journal.apartments?.length) || (isCorridor && !floorGroups.length) ? (
+      ) : noStages ? (
         <EmptyState
           icon={LayoutGrid}
-          title={isCorridor
-            ? ((isUsta || isInspector) ? 'Бириктирилган коридор йўқ' : 'Қаватлар йўқ')
-            : ((isUsta || isInspector) ? 'Бириктирилган хонадон йўқ' : 'Хонадонлар йўқ')}
+          title="Босқич йўқ"
+          description="Аввал /smeta ёки Босқичларда босқич яратинг. Ҳар бир босқичнинг ўз иш жараёни бўлади."
+          className="min-h-[20rem] flex-1"
+        />
+      ) : !journal.apartments?.length ? (
+        <EmptyState
+          icon={LayoutGrid}
+          title={(isUsta || isInspector) ? 'Бириктирилган хонадон йўқ' : 'Хонадонлар йўқ'}
           description={isUsta || isInspector
             ? 'Сизга ҳали қават бириктирилмаган. Админ устани шу блокка Фойдаланувчилардан бириктирсин.'
-            : isCorridor
-              ? 'Бу блокда қават йўқ. Аввал объектга қават сонини қўйинг.'
-              : 'Бу блокда квартиралар йўқ. Юқоридаги «Хонадон» орқали қўшинг.'}
-          action={canManageTypes && !isCorridor ? (
+            : 'Бу блокда квартиралар йўқ. Юқоридаги «Хонадон» орқали қўшинг.'}
+          action={canManageTypes ? (
             <Button type="button" size="sm" icon={<Pencil size={14} />} onClick={openAptModal}>
               Хонадон қўшиш
             </Button>
@@ -784,30 +819,6 @@ export default function WorkJournal() {
         />
       ) : (
         <div className="flex min-h-0 flex-1 flex-col space-y-3">
-          {isCorridor && (
-            <div className="flex shrink-0 flex-wrap items-end gap-4 rounded-2xl border border-slate-200 bg-white px-4 py-3">
-              <p className="text-xs font-semibold text-slate-500">Коридор 1–{floorGroups.length} қават</p>
-              <div className="min-w-[180px]">
-                <div className="mb-0.5 text-[9px] font-semibold uppercase tracking-wide text-slate-400">Назоратчи</div>
-                {canAssign ? (
-                  <Combobox
-                    value={floorGroups[0]?.inspector?._id || ''}
-                    onChange={(id) => floorMut.mutate({
-                      projectId,
-                      zone: 'koridor',
-                      inspectorId: id || null,
-                    })}
-                    options={journal.people?.inspectors || []}
-                    optionLabel={personName}
-                    placeholder="—"
-                    searchPlaceholder="Назоратчини қидириш..."
-                  />
-                ) : (
-                  <span className="text-sm text-slate-700">{personName(floorGroups[0]?.inspector)}</span>
-                )}
-              </div>
-            </div>
-          )}
           <div
             ref={tableScrollRef}
             className="min-h-0 flex-1 overflow-auto rounded-2xl border border-slate-200 bg-white"
@@ -819,8 +830,7 @@ export default function WorkJournal() {
             <thead className="sticky top-0 z-30">
               <tr className="bg-slate-50">
                 <th rowSpan={2} className="sticky z-40 border-b border-r border-slate-200 bg-slate-50 px-2 py-2 text-[0.85em] font-bold uppercase tracking-wide text-slate-500" style={{ top: 0, left: 0, minWidth: floorW, width: floorW }}>Қават</th>
-                {!isCorridor && (
-                  <th rowSpan={2} className="sticky z-40 border-b border-r border-slate-200 bg-slate-50 px-2 py-2 text-[0.85em] font-bold uppercase tracking-wide text-slate-500" style={{ top: 0, left: floorW, minWidth: aptW, width: aptW }}>
+                <th rowSpan={2} className="sticky z-40 border-b border-r border-slate-200 bg-slate-50 px-2 py-2 text-[0.85em] font-bold uppercase tracking-wide text-slate-500" style={{ top: 0, left: floorW, minWidth: aptW, width: aptW }}>
                     <span className="inline-flex items-center gap-1">
                       Хонадон
                       {canManageTypes && (
@@ -835,7 +845,6 @@ export default function WorkJournal() {
                       )}
                     </span>
                   </th>
-                )}
                 {groups.map(([group, types]) => (
                   <th
                     key={group}
@@ -866,9 +875,9 @@ export default function WorkJournal() {
             <tbody>
               {floorGroups.map((group) => group.apts.map((apt, idx) => {
                 const hasBlockUsta = (journal.people?.ustas || []).length > 0;
-                const inspectorId = isCorridor ? floorGroups[0]?.inspector?._id : group.inspector?._id;
+                const inspectorId = group.inspector?._id;
                 const assigned = !!(hasBlockUsta && inspectorId);
-                const rowKey = isCorridor ? `c:${group.floor}` : apt._id;
+                const rowKey = apt._id;
                 return (
                   <tr key={apt._id} className="hover:bg-slate-50/80">
                     {idx === 0 && (
@@ -877,11 +886,31 @@ export default function WorkJournal() {
                         className="sticky z-20 border-b border-r border-slate-100 bg-white px-2 py-2 align-top"
                         style={{ left: 0, minWidth: floorW, width: floorW }}
                       >
-                        <div className={cn('text-[1em] font-semibold text-slate-800', !isCorridor && 'mb-1.5')}>
+                        <div className="mb-1.5 text-[1em] font-semibold text-slate-800">
                           {floorLabelFor(journal.project, group.floor)}
                         </div>
-                        {!isCorridor && (
                         <div className="space-y-1.5" style={{ zoom: Math.min(1, zoom) }}>
+                          <div>
+                            <div className="mb-0.5 text-[9px] font-semibold uppercase tracking-wide text-slate-400">Уста</div>
+                            {canAssign ? (
+                              <Combobox
+                                value={group.seniorUsta?._id || ''}
+                                onChange={(id) => floorMut.mutate({
+                                  projectId,
+                                  floorNumber: group.floor,
+                                  seniorUstaId: id || null,
+                                  inspectorId: group.inspector?._id || null,
+                                })}
+                                options={journal.people?.ustas || []}
+                                optionLabel={personName}
+                                placeholder="—"
+                                searchPlaceholder="Устани қидириш..."
+                                className="min-w-0"
+                              />
+                            ) : (
+                              <span className="text-[11px] text-slate-600">{personName(group.seniorUsta)}</span>
+                            )}
+                          </div>
                           <div>
                             <div className="mb-0.5 text-[9px] font-semibold uppercase tracking-wide text-slate-400">Назоратчи</div>
                             {canAssign ? (
@@ -889,8 +918,8 @@ export default function WorkJournal() {
                                 value={group.inspector?._id || ''}
                                 onChange={(id) => floorMut.mutate({
                                   projectId,
-                                  zone,
                                   floorNumber: group.floor,
+                                  seniorUstaId: group.seniorUsta?._id || null,
                                   inspectorId: id || null,
                                 })}
                                 options={journal.people?.inspectors || []}
@@ -904,11 +933,9 @@ export default function WorkJournal() {
                             )}
                           </div>
                         </div>
-                        )}
                       </td>
                     )}
-                    {!isCorridor && (
-                      <td className="sticky z-20 border-b border-r border-slate-100 bg-white px-1.5 text-[1.08em] font-bold text-slate-900 whitespace-nowrap" style={{ left: floorW, minWidth: aptW, height: rowH }}>
+                    <td className="sticky z-20 border-b border-r border-slate-100 bg-white px-1.5 text-[1.08em] font-bold text-slate-900 whitespace-nowrap" style={{ left: floorW, minWidth: aptW, height: rowH }}>
                         {canManageTypes ? (
                           <AptKebab
                             number={apt.number}
@@ -917,7 +944,6 @@ export default function WorkJournal() {
                           />
                         ) : apt.number}
                       </td>
-                    )}
                     {groups.flatMap(([groupName, types]) => {
                       const cols = types.length ? types : [{ _id: `${groupName}-empty`, empty: true }];
                       return cols.map((t) => {
@@ -926,13 +952,11 @@ export default function WorkJournal() {
                             <td key={t._id} className="border-b border-l border-slate-100 bg-slate-50/40" style={{ minWidth: colW, height: rowH }} />
                           );
                         }
-                        const key = isCorridor ? `c:${group.floor}:${t._id}` : cellKey(apt._id, t._id);
+                        const key = cellKey(apt._id, t._id);
                         const cell = journal.cells?.[key];
                         const isOpen = openCell?.row === rowKey && openCell?.type === t._id;
                         const locked = Boolean(cell?.closedAt);
-                        const extra = isCorridor
-                          ? { corridorFloor: group.floor }
-                          : { apartmentId: apt._id };
+                        const extra = { apartmentId: apt._id };
                         return (
                           <td key={t._id} className="relative border-b border-l border-slate-100 p-0" style={{ minWidth: colW }}>
                             <button
@@ -955,7 +979,7 @@ export default function WorkJournal() {
                                 style={{ fontSize: 13 }}
                               >
                                 <p className="mb-2 text-[11px] font-semibold text-slate-700">
-                                  {t.name} · {isCorridor ? floorLabelFor(journal.project, group.floor) : apt.number}
+                                  {t.name} · {apt.number}
                                 </p>
                                 {!assigned ? (
                                   <p className="text-[11px] text-amber-700">Қаватга назоратчини қўйинг. Шундан кейин фоиз ёзилади.</p>
@@ -1046,7 +1070,6 @@ export default function WorkJournal() {
                 name: typeForm.name,
                 groupName: typeForm.groupName,
                 unit: typeForm.unit,
-                zone: typeForm.zone || zone,
               })}
               disabled={!typeForm.name.trim() || !typeForm.groupName}
             >
@@ -1059,24 +1082,6 @@ export default function WorkJournal() {
           <p className="rounded-lg bg-slate-50 px-3 py-2 text-xs text-slate-600">
             Журнал сметадан автоматик тўлмайди. Ишни сметадан танлаш ёки қўлда ёзиш мумкин.
           </p>
-          <div>
-            <label className="label">Зона</label>
-            <div className="flex rounded-lg border border-slate-200 bg-white p-0.5">
-              {JOURNAL_ZONES.map((z) => (
-                <button
-                  key={z.id}
-                  type="button"
-                  onClick={() => setTypeForm((s) => ({ ...s, zone: z.id }))}
-                  className={cn(
-                    'flex-1 rounded-md px-2 py-1.5 text-xs font-semibold',
-                    (typeForm.zone || zone) === z.id ? 'bg-blue-600 text-white' : 'text-slate-600 hover:bg-slate-50',
-                  )}
-                >
-                  {z.label}
-                </button>
-              ))}
-            </div>
-          </div>
           <div>
             <label className="label">Этап</label>
             <EtapPicker

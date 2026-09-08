@@ -12,6 +12,16 @@ const smetaItemSchema = new mongoose.Schema({
   materialId: { type: mongoose.Schema.Types.ObjectId, ref: 'Material', default: null },
   // Smeta labor progress only: 0 / 50 / 100. Not used for materials.
   laborPct:  { type: Number, enum: [0, 50, 100], default: 0 },
+  // Overspend tolerance for this line (admin-editable). Default 105 (= +5%).
+  limitPct:  { type: Number, default: 105, min: 100, max: 500 },
+}, { _id: true });
+
+// Admin-approved extra budget beyond the line limitPct band.
+const incrementSchema = new mongoose.Schema({
+  amount:     { type: Number, required: true, min: 0 },
+  reason:     { type: String, default: '' },
+  approvedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
+  approvedAt: { type: Date, default: Date.now },
 }, { _id: true });
 
 const stageSchema = new mongoose.Schema({
@@ -23,6 +33,8 @@ const stageSchema = new mongoose.Schema({
     enum: ['site_preparation', 'foundation', 'frame', 'walls', 'roofing', 'engineering', 'finishing', 'handover', 'custom'],
     default: 'custom'
   },
+  // Free-text label when type === 'custom' (Бошқа).
+  customTypeName: { type: String, default: '', trim: true },
   order: { type: Number, default: 0 },
   description: { type: String },
   status: { type: String, enum: ['pending', 'in_progress', 'completed', 'delayed', 'cancelled'], default: 'pending' },
@@ -56,6 +68,9 @@ const stageSchema = new mongoose.Schema({
   smetaStatus:      { type: String, enum: ['draft', 'approved'], default: 'draft' },
   smetaApprovedBy:  { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
   smetaApprovedAt:  { type: Date },
+  // Stage-level default tolerance + admin money increments (same idea as floor smeta).
+  limitPct:         { type: Number, default: 105, min: 100, max: 500 },
+  increments:       { type: [incrementSchema], default: [] },
 }, { timestamps: true });
 
 stageSchema.virtual('delayDays').get(function() {

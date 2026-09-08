@@ -1374,11 +1374,30 @@ export default function FloorSmeta() {
   const handleExport = () => {
     if (!summary || !floors) return;
     const wb = XLSX.utils.book_new();
+    const catLabel = Object.fromEntries(CATS.map((c) => [c.value, c.label]));
 
     const summaryData = [
-      ['Қават', 'Режа (сўм)', 'Факт (сўм)', 'Фарқ', '%', 'Ҳолат'],
-      ...summary.floors.map(r => [r.label, r.planned, r.actual, r.variance, r.pct+'%', r.status==='approved'?'Тасдиқланган':'Лойиҳа']),
-      ['ЖАМИ (қаватлар)', summary.summary.totalPlanned, summary.summary.assignedActual, summary.summary.totalVariance, summary.summary.pct+'%', ''],
+      ['Қават', 'Режа (сўм)', 'Факт (сўм)', 'Фарқ', '%', 'Запас +', 'Рухсат', 'Ҳолат'],
+      ...summary.floors.map((r) => [
+        r.label,
+        r.planned,
+        r.actual,
+        r.variance,
+        `${r.pct}%`,
+        formatExtraLabel(r.limitPct ?? 105),
+        r.allowed || Math.round((r.planned || 0) * (normalizeLimitPctInput(r.limitPct ?? 105) / 100)),
+        r.status === 'approved' ? 'Тасдиқланган' : 'Лойиҳа',
+      ]),
+      [
+        'ЖАМИ (қаватлар)',
+        summary.summary.totalPlanned,
+        summary.summary.assignedActual,
+        summary.summary.totalVariance,
+        `${summary.summary.pct}%`,
+        '',
+        '',
+        '',
+      ],
     ];
     if (summary.umumiy) {
       summaryData.push([
@@ -1386,25 +1405,78 @@ export default function FloorSmeta() {
         summary.umumiy.planned || 0,
         summary.umumiy.actual || 0,
         summary.umumiy.variance || 0,
-        (summary.umumiy.pct || 0)+'%',
+        `${summary.umumiy.pct || 0}%`,
+        '',
+        '',
         'Блок',
       ]);
     }
     XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(summaryData), 'Хулоса');
 
-    floors.forEach(f => {
+    const allMat = [['Қават', 'Номи', 'SKU', 'Ўлчов', 'Режа миқдор', 'Бирлик нарх', 'Жами', 'Запас +', 'Рухсат']];
+    const allLabor = [['Қават', 'Иш номи', 'Ўлчов', 'Миқдор', 'Бирлик нарх', 'Жами', 'Меҳнат %', 'Запас +']];
+
+    floors.forEach((f) => {
       const floorData = [
         [`${f.label} — Смета`],
-        ['Тоифа', 'Тавсиф', 'Миқдор', 'Ўлчов', 'Бирлик нарх', 'Жами'],
-        ...(f.items||[]).map(it => [it.category, smetaItemDisplayName(it), it.qty, it.unit, it.unitPrice, it.amount]),
-        ['', '', '', '', 'ЖАМИ:', f.totalAmount||0],
+        ['Тоифа', 'Тавсиф', 'Миқдор', 'Ўлчов', 'Бирлик нарх', 'Жами', 'Запас +', 'Рухсат', 'Изоҳ'],
+        ...(f.items || []).map((it) => {
+          const pct = normalizeLimitPctInput(it.limitPct ?? 105);
+          const allowed = Math.round((Number(it.amount) || 0) * (pct / 100));
+          return [
+            catLabel[it.category] || it.category,
+            smetaItemDisplayName(it),
+            it.qty,
+            it.unit,
+            it.unitPrice,
+            it.amount,
+            formatExtraLabel(pct),
+            allowed,
+            it.notes || '',
+          ];
+        }),
+        ['', '', '', '', 'ЖАМИ:', f.totalAmount || 0, '', '', ''],
       ];
-      const sheetName = f.label.slice(0,30);
+      const sheetName = f.label.slice(0, 30);
       XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(floorData), sheetName);
+
+      (f.items || []).forEach((it) => {
+        const pct = normalizeLimitPctInput(it.limitPct ?? 105);
+        const allowed = Math.round((Number(it.amount) || 0) * (pct / 100));
+        if ((it.category || '') === 'materials') {
+          const mat = typeof it.materialId === 'object' ? it.materialId : null;
+          allMat.push([
+            f.label,
+            smetaItemDisplayName(it),
+            mat?.sku || mat?.code || '',
+            it.unit || mat?.unit || '',
+            it.qty,
+            it.unitPrice,
+            it.amount,
+            formatExtraLabel(pct),
+            allowed,
+          ]);
+        }
+        if ((it.category || '') === 'labor') {
+          allLabor.push([
+            f.label,
+            smetaItemDisplayName(it),
+            it.unit || '',
+            it.qty,
+            it.unitPrice,
+            it.amount,
+            it.laborPct === 50 || it.laborPct === 100 ? `${it.laborPct}%` : '0%',
+            formatExtraLabel(pct),
+          ]);
+        }
+      });
     });
 
-    const proj = projects?.find(p=>p._id===selectedProjectId);
-    XLSX.writeFile(wb, `Смета_${proj?.name||'Лойиҳа'}_${new Date().toLocaleDateString('ru')}.xlsx`);
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(allMat), 'Материаллар');
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(allLabor), 'Меҳнат');
+
+    const proj = projects?.find((p) => p._id === selectedProjectId);
+    XLSX.writeFile(wb, `Смета_${proj?.name || 'Лойиҳа'}_${new Date().toLocaleDateString('ru')}.xlsx`);
   };
 
   const filteredProjects = useMemo(() => {

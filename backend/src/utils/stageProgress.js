@@ -106,6 +106,8 @@ function computeStageProgress(stage, { custodyRows = [], usedByMaterial, expense
       const pendingReturnQty = mid ? (Number(maps.pendingReturn[mid]) || 0) : 0;
       const used = Math.max(0, transferredQty - returnedQty);
       const pct = planQty > 0 ? (used / planQty) * 100 : 0;
+      const capPct = itemLimitPct(it, stage?.limitPct || DEFAULT_LIMIT_PCT);
+      const maxQty = planQty * (capPct / 100);
       materialRows.push({
         itemId: it._id ? String(it._id) : '',
         materialId: mid,
@@ -116,9 +118,10 @@ function computeStageProgress(stage, { custodyRows = [], usedByMaterial, expense
         usedQty: used,
         pct,
         amount,
-        maxQty: planQty * SMETA_QTY_CAP,
-        remainingQty: Math.max(0, planQty * SMETA_QTY_CAP - transferredQty),
+        maxQty,
+        remainingQty: Math.max(0, maxQty - transferredQty),
         returnableQty: Math.max(0, used - pendingReturnQty),
+        limitPct: capPct,
       });
     }
     if ((it.category || '') === 'labor') {
@@ -235,7 +238,7 @@ async function checkSmetaQtyCap({
       projectId,
       floorNumber: floorFilter,
       'smetaItems.materialId': materialId,
-    }).select('smetaItems').lean(),
+    }).select('smetaItems limitPct').lean(),
     numericFloor == null
       ? null
       : FloorSmeta.findOne({ tenantId, projectId, floorNumber: numericFloor }).select('items limitPct').lean(),
@@ -243,12 +246,14 @@ async function checkSmetaQtyCap({
 
   let stagePlan = 0;
   let materialName = '';
+  let stageCapPct = DEFAULT_LIMIT_PCT;
   for (const st of stages) {
     for (const it of st.smetaItems || []) {
       if ((it.category || '') !== 'materials') continue;
       if (asMaterialId(it.materialId) !== String(materialId)) continue;
       stagePlan += Number(it.qty) || 0;
       if (!materialName) materialName = it.description || it.name || '';
+      stageCapPct = itemLimitPct(it, st.limitPct || DEFAULT_LIMIT_PCT);
     }
   }
 
@@ -260,7 +265,7 @@ async function checkSmetaQtyCap({
   const planQty = floorPlan > 0 ? floorPlan : stagePlan;
   const capPct = matched.length
     ? itemLimitPct(matched[0], floorSmeta?.limitPct || DEFAULT_LIMIT_PCT)
-    : DEFAULT_LIMIT_PCT;
+    : stageCapPct;
   const name = (matched[0] && (matched[0].description || matched[0].name)) || materialName || '';
 
   const used = (await Custody.aggregate([

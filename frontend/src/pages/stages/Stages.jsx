@@ -15,7 +15,7 @@ import { PageSkeleton } from '../../components/common/Skeleton';
 import { Button }         from '../../components/common/Button';
 import { Modal }          from '../../components/common/Modal';
 import { EmptyState }     from '../../components/common/EmptyState';
-import { formatCurrency, formatDate, stageTypeLabels } from '../../utils/format';
+import { formatCurrency, formatDate, stageTypeLabels, stageTypeLabelOf } from '../../utils/format';
 import { StageProgressHeader } from '../../components/smeta/StageProgressHeader';
 import { floorLabelFor } from '../../components/common/qrLabel';
 import { SumInput } from '../../components/common/SumInput';
@@ -69,7 +69,7 @@ const EMPTY_EXP_FORM = {
 };
 
 const defaultValues = {
-  projectId: '', name: '', type: 'custom', order: 1, status: 'pending',
+  projectId: '', name: '', type: 'custom', customTypeName: '', order: 1, status: 'pending',
   plannedStart: '', plannedEnd: '', actualStart: '', actualEnd: '',
   budgetPlanned: '', budgetActual: '', description: '', notes: '',
 };
@@ -80,6 +80,7 @@ function stageToForm(stage) {
     projectId:    typeof stage.projectId === 'string' ? stage.projectId : stage.projectId?._id || '',
     name:         stage.name || '',
     type:         stage.type || 'custom',
+    customTypeName: stage.customTypeName || '',
     order:        stage.order || 1,
     status:       stage.status || 'pending',
     plannedStart: stage.plannedStart ? stage.plannedStart.slice(0, 10) : '',
@@ -454,7 +455,7 @@ function StageDetailPanel({ stageId, onClose, onEdit, canEdit }) {
                   <StatusIcon size={10} />
                   {STAGE_STATUS_OPTIONS.find(s => s.value === stage?.status)?.label || stage?.status}
                 </span>
-                <span className="text-[11px] text-slate-400">{stageTypeLabels[stage?.type] || stage?.type}</span>
+                <span className="text-[11px] text-slate-400">{stageTypeLabelOf(stage)}</span>
               </div>
             </>
           )}
@@ -899,6 +900,7 @@ export default function Stages() {
   const form = useForm({ defaultValues });
   const { register, handleSubmit, reset, watch, formState: { errors } } = form;
   const watchedProjectId = watch('projectId');
+  const watchedType = watch('type');
 
   const { data: projects } = useQuery({
     queryKey: ['projects-stage-filter'],
@@ -971,6 +973,7 @@ export default function Stages() {
   const onSubmit = handleSubmit((values) => {
     const payload = {
       projectId: values.projectId, name: values.name.trim(), type: values.type,
+      customTypeName: values.type === 'custom' ? String(values.customTypeName || '').trim() : '',
                     order: Number(values.order), status: values.status,
       plannedStart: values.plannedStart || undefined, plannedEnd: values.plannedEnd || undefined,
       actualStart:  values.actualStart  || undefined, actualEnd:  values.actualEnd  || undefined,
@@ -1113,7 +1116,7 @@ export default function Stages() {
                                 {stage.name}
                               </span>
                               <span className="text-[11px] text-slate-400 bg-slate-100 px-1.5 py-0.5 rounded">
-                                {stageTypeLabels[stage.type] || stage.type}
+                                {stageTypeLabelOf(stage)}
                               </span>
                               {stage.floorNumber != null ? (
                                 <span className="text-[11px] font-semibold text-indigo-700 bg-indigo-50 px-1.5 py-0.5 rounded">
@@ -1219,6 +1222,21 @@ export default function Stages() {
               {STAGE_TYPE_OPTIONS.map((t) => <option key={t} value={t}>{stageTypeLabels[t] || t}</option>)}
             </select>
           </div>
+
+          {watchedType === 'custom' && (
+            <div className="md:col-span-2">
+              <label className="label">Бошқа тури номи *</label>
+              <input
+                {...register('customTypeName', {
+                  validate: (v) => watchedType !== 'custom' || String(v || '').trim().length >= 2
+                    || 'Қўлда ёзилган тур номини киритинг',
+                })}
+                className={`input ${errors.customTypeName ? 'border-red-400' : ''}`}
+                placeholder="Масалан: Лифт монтажи"
+              />
+              {errors.customTypeName && <p className="form-error">{errors.customTypeName.message}</p>}
+            </div>
+          )}
 
           <div>
             <label className="label">Тартиб рақами *</label>

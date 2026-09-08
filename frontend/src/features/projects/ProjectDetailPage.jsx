@@ -21,7 +21,7 @@ import { ComplexFormModal } from './ComplexFormModal';
 import { ProjectCard } from './ProjectsPage';
 import { FloorOccupancy } from './FloorOccupancy';
 import { EmptyState } from '../../components/common/EmptyState';
-import { formatCurrency, formatDate, formatArea, stageTypeLabels } from '../../utils/format';
+import { formatCurrency, formatDate, formatArea, stageTypeLabelOf } from '../../utils/format';
 import { costPerLivingSqm, LIVING_AREA_MISSING } from '../../utils/livingArea';
 import { useConfirm } from '../../hooks/useConfirm';
 import { StaticMap } from './components/StaticMap';
@@ -431,7 +431,7 @@ export default function ProjectDetailPage({ apiConfig }) {
                             <p className="text-xs font-medium text-slate-800 truncate">{s.name}</p>
                             <StatusBadge status={s.status} />
                           </div>
-                          <p className="text-[11px] text-slate-400 mt-0.5">{stageTypeLabels[s.type] || s.type}</p>
+                          <p className="text-[11px] text-slate-400 mt-0.5">{stageTypeLabelOf(s)}</p>
                           {s.budget?.planned > 0 && (
                             <div className="mt-1.5 h-1.5 bg-slate-200 rounded-full overflow-hidden">
                               <div
