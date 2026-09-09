@@ -15,6 +15,7 @@ const brigadeContractSchema = new mongoose.Schema({
   floorNumber: { type: Number, default: null },
   unit: { type: String, default: 'м²', trim: true },
   ustaName: { type: String, default: '', trim: true },
+  ustaId: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
 
   draftQty: { type: Number, default: null },
   draftAt: { type: Date, default: null },
@@ -44,5 +45,6 @@ brigadeContractSchema.index(
   { unique: true, partialFilterExpression: { corridorFloor: { $type: 'number' } } }
 );
 brigadeContractSchema.index({ tenantId: 1, projectId: 1, createdAt: -1 });
+brigadeContractSchema.index({ tenantId: 1, projectId: 1, ustaId: 1 });
 
 module.exports = mongoose.model('BrigadeContract', brigadeContractSchema);

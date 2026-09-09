@@ -72,11 +72,16 @@ export default function BuxgalteriyaBrigadeContracts() {
   const saveMut = useMutation({
     mutationFn: (payload) => (
       editRow?._id
-        ? api.patch(`/buxgalteriya/brigade-contracts/${editRow._id}`, { draftQty: payload.draftQty, unit: payload.unit })
+        ? api.patch(`/buxgalteriya/brigade-contracts/${editRow._id}`, {
+          draftQty: payload.draftQty,
+          unit: payload.unit,
+          ustaId: payload.ustaId,
+        })
         : api.post('/buxgalteriya/brigade-contracts', payload)
     ),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['brigade-contracts'] });
+      qc.invalidateQueries({ queryKey: ['work-journal'] });
       notify.success(editRow?._id ? 'Черновик янгиланди' : 'Черновик шартнома сақланди');
       setModalOpen(false);
       setEditRow(null);

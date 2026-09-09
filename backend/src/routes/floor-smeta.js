@@ -25,6 +25,7 @@ const {
   normalizeLimitPct,
   DEFAULT_LIMIT_PCT,
 } = require('../utils/floorLimit');
+const { buildFloorProductReport } = require('../utils/productSpendReport');
 const {
   MATERIAL_CARD_SELECT,
   asMaterialId,
@@ -471,6 +472,19 @@ router.get('/project/:projectId/summary', async (req, res, next) => {
         floorCount,
       },
     });
+  } catch (err) { next(err); }
+});
+
+router.get('/project/:projectId/product-report', async (req, res, next) => {
+  try {
+    const { projectId } = req.params;
+    const project = await Project.findOne({ _id: projectId, tenantId: req.tenantId }).select('_id').lean();
+    if (!project) return notFound(res, 'Лойиҳа топилмади');
+    const floorNumber = req.query.floorNumber;
+    const report = await buildFloorProductReport(req.tenantId, projectId, {
+      floorNumber: floorNumber === '' || floorNumber == null ? undefined : floorNumber,
+    });
+    return success(res, report);
   } catch (err) { next(err); }
 });
 

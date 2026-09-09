@@ -903,8 +903,9 @@ export default function WorkJournal() {
                                 })}
                                 options={journal.people?.ustas || []}
                                 optionLabel={personName}
-                                placeholder="—"
+                                placeholder={(journal.people?.ustas || []).length ? '—' : 'Шартнома йўқ'}
                                 searchPlaceholder="Устани қидириш..."
+                                emptyMessage="Аввал бухгалтерияда уста билан шартнома тузинг"
                                 className="min-w-0"
                               />
                             ) : (

@@ -30,6 +30,7 @@ import {
   hasUnlinkedSmetaMaterials,
 } from '../../utils/materialCard';
 import { stageOmborHelp, OMBOR_REVOKE_MESSAGE } from '../../constants/smetaApprove';
+import { ProductSpendTable } from '../../components/smeta/ProductSpendTable';
 
 const CATS = [
   { value: 'materials', label: 'Материаллар', icon: Package, badge: 'bg-blue-100 text-blue-700', bar: 'bg-blue-500' },
@@ -1494,6 +1495,87 @@ function StageLimitIncrements({ stage, onSaved }) {
   );
 }
 
+function ProductView({ stage, project, showPrices }) {
+  const projectId = typeof stage?.projectId === 'string'
+    ? stage.projectId
+    : stage?.projectId?._id;
+  const floorNumber = stage?.floorNumber;
+  const floorBound = floorNumber != null && floorNumber !== '';
+
+  const { data: stageReport, isLoading: stageLoading } = useQuery({
+    queryKey: ['stage-product-report', stage?._id],
+    queryFn: () => api.get(`/stages/${stage._id}/product-report`),
+    select: (r) => r.data,
+    enabled: !!stage?._id,
+  });
+
+  const { data: floorReport, isLoading: floorLoading } = useQuery({
+    queryKey: ['floor-product-report', projectId, floorBound ? floorNumber : 'all'],
+    queryFn: () => api.get(`/floor-smeta/project/${projectId}/product-report`, {
+      params: floorBound ? { floorNumber } : {},
+    }),
+    select: (r) => r.data,
+    enabled: !!projectId,
+  });
+
+  if (stageLoading || floorLoading) {
+    return (
+      <div className="space-y-3">
+        {[1, 2, 3].map((i) => <div key={i} className="h-20 skeleton-shimmer rounded-2xl" />)}
+      </div>
+    );
+  }
+
+  const floorRows = floorBound
+    ? (floorReport?.floors || []).filter((f) => Number(f.floorNumber) === Number(floorNumber))
+    : (floorReport?.floors || []);
+
+  return (
+    <div className="space-y-5">
+      <ProductSpendTable
+        title="Бу босқич — маҳсулотлар"
+        subtitle="Смета режаси бўйича қайси товардан қанча ва неча пуллик кетди"
+        products={stageReport?.products}
+        totals={stageReport?.totals}
+        showPrices={showPrices}
+        emptyText="Бу босқичда материал қатори йўқ"
+      />
+
+      {floorBound ? floorRows.map((f) => (
+        <ProductSpendTable
+          key={f.floorNumber}
+          title={`${f.label} — қават сметаси`}
+          subtitle="Шу қаватга қайси товардан қанча пуллик кетди"
+          products={f.products}
+          totals={f.totals}
+          showPrices={showPrices}
+        />
+      )) : (
+        <>
+          {floorRows.map((f) => (
+            <ProductSpendTable
+              key={f.floorNumber}
+              title={f.label}
+              subtitle={`${project?.name || 'Блок'} — қават бўйича маҳсулот`}
+              products={f.products}
+              totals={f.totals}
+              showPrices={showPrices}
+            />
+          ))}
+          {(floorReport?.general?.products || []).length > 0 && (
+            <ProductSpendTable
+              title={floorReport.general.label}
+              products={floorReport.general.products}
+              totals={floorReport.general.totals}
+              showPrices={showPrices}
+            />
+          )}
+        </>
+      )}
+    </div>
+  );
+}
+
 function AnalysisView({ stage, project }) {
   const { data: report, isLoading } = useQuery({
     queryKey: ['smeta-report', stage?._id],
@@ -1944,6 +2026,8 @@ export default function Smeta() {
     qc.invalidateQueries({ queryKey: ['stages-smeta-all'] });
     qc.invalidateQueries({ queryKey: ['smeta-stock'] });
     qc.invalidateQueries({ queryKey: ['smeta-report', selectedStageId] });
+    qc.invalidateQueries({ queryKey: ['stage-product-report', selectedStageId] });
+    qc.invalidateQueries({ queryKey: ['floor-product-report'] });
   };
 
   const [assigningFloor, setAssigningFloor] = useState(false);
@@ -2232,6 +2316,7 @@ export default function Smeta() {
               {[
                 { id: 'plan',     label: 'Режа (Смета)',      icon: ClipboardEdit },
                 { id: 'expenses', label: 'Харажатлар',        icon: CalendarCheck2 },
+                { id: 'products', label: 'Маҳсулотлар',       icon: Package },
                 { id: 'analysis', label: 'Таҳлил / Солиштир', icon: BarChart3 },
               ].map(t => {
                 const Icon = t.icon;
@@ -2279,6 +2364,19 @@ export default function Smeta() {
                   <DailyLog stageId={selectedStageId} canEdit={canEdit} />
                 </div>
               </div>
+            )}
+
+            {tab === 'products' && (
+              <ProductView
+                stage={selectedStage}
+                project={(projects || []).find((p) => {
+                  const pid = typeof selectedStage?.projectId === 'string'
+                    ? selectedStage.projectId
+                    : selectedStage?.projectId?._id;
+                  return String(p._id) === String(pid);
+                })}
+                showPrices={canViewProductPrices(user?.role)}
+              />
             )}
 
             {tab === 'analysis' && (

@@ -11,12 +11,15 @@ const User = require('../models/User');
 const { DEFAULT_WORK_TYPES } = require('../utils/workJournalDefaults');
 const { assignedBlockIds, canAccessBlock, isBlockScopedRole, inJournalPicker } = require('../utils/blockScope');
 const { ustaBelongsToBlock } = require('../services/syncUstaJournal');
-const { writeNaryadLabor, returnNaryadLabor, previewRatesForCells, collectMehnatOptions, normalizeName, isJournalMehnatUnit } = require('../services/naryadLabor');
+const {
+  writeNaryadLabor, returnNaryadLabor, previewRatesForCells, collectMehnatOptions, normalizeName, isJournalMehnatUnit,
+} = require('../services/naryadLabor');
 const StageExpense = require('../models/StageExpense');
 const BuxgalteriyaPayroll = require('../models/BuxgalteriyaPayroll');
 const WorkJournalEtap = require('../models/WorkJournalEtap');
 const WorkJournalZoneAssign = require('../models/WorkJournalZoneAssign');
 const BrigadeContract = require('../models/BrigadeContract');
+const { hasDraftUstaContract, listContractedUstaIds } = require('../services/brigadeContract');
 const Sale = require('../models/Sale');
 const Stage = require('../models/Stage');
 const { success, created, error, forbidden, notFound } = require('../utils/response');
@@ -759,7 +762,7 @@ router.get('/', authorize(...VIEW_ROLES), async (req, res, next) => {
       });
     }
 
-    const [allTypes, apartmentsRaw, cells, rows, stageAssigns, people, etaps] = await Promise.all([
+    const [allTypes, apartmentsRaw, cells, rows, stageAssigns, people, etaps, contractedUstaIds] = await Promise.all([
       WorkType.find({ tenantId: req.tenantId, isActive: true }).sort({ sortOrder: 1, name: 1 }).lean(),
       Apartment.find({ tenantId: req.tenantId, projectId }).select('number floor entrance area').lean(),
       WorkJournalCell.find({ tenantId: req.tenantId, projectId, stageId: stage._id }).lean(),
@@ -777,6 +780,7 @@ router.get('/', authorize(...VIEW_ROLES), async (req, res, next) => {
         role: { $in: ['usta', 'quality_inspector'] },
       }).select('firstName lastName role assignedBlocks').lean(),
       WorkJournalEtap.find({ tenantId: req.tenantId }).sort({ sortOrder: 1, name: 1 }).lean(),
+      listContractedUstaIds(req.tenantId, projectId),
     ]);
 
     let apartments = apartmentsRaw.slice().sort((a, b) => {
@@ -847,7 +851,10 @@ router.get('/', authorize(...VIEW_ROLES), async (req, res, next) => {
       floorAssigns[String(floor)] = assignForFloor(floor);
     }
 
-    const ustas = people.filter((u) => u.role === 'usta' && inBlock(u)).map(personPayload);
+    const contracted = new Set(contractedUstaIds);
+    const ustas = people
+      .filter((u) => u.role === 'usta' && inBlock(u) && contracted.has(String(u._id)))
+      .map(personPayload);
     const inspectors = people.filter((u) => u.role === 'quality_inspector' && inBlock(u)).map(personPayload);
     const mergePerson = (list, person) => {
       if (!person?._id) return;
@@ -878,6 +885,7 @@ router.get('/', authorize(...VIEW_ROLES), async (req, res, next) => {
       rows: rowMap,
       floorAssigns,
       people: { ustas, inspectors },
+      ustaContractRequired: true,
     });
   } catch (err) { next(err); }
 });
@@ -891,6 +899,12 @@ async function assertAssignable(tenantId, projectId, userId, expectedRole) {
   if (expectedRole && u.role !== expectedRole) return 'Нотўғри рол';
   if (u.role === 'usta' && !ustaBelongsToBlock(u, projectId)) {
     return 'Бу уста бу блокка бириктирилмаган';
+  }
+  if (u.role === 'usta') {
+    const ok = await hasDraftUstaContract(tenantId, projectId, userId);
+    if (!ok) {
+      return 'Аввал бухгалтерияда уста билан шартнома (черновик) тузинг, кейин қаватга бириктиринг';
+    }
   }
   if (u.role === 'quality_inspector' && !inJournalPicker(u, projectId)) {
     return 'Бу назоратчи бу блокка бириктирилмаган';
@@ -906,8 +920,11 @@ router.patch('/rows', authorize(...ASSIGN_ROW_ROLES), async (req, res, next) => 
     const apt = await Apartment.findOne({ _id: apartmentId, tenantId: req.tenantId, projectId });
     if (!apt) return error(res, 'Хонадон топилмади', 404);
     if (seniorUstaId) {
-      const msg = await assertAssignable(req.tenantId, projectId, seniorUstaId, 'usta');
-      if (msg) return error(res, msg, 400);
+      const currentRow = await WorkJournalRow.findOne({ tenantId: req.tenantId, apartmentId }).select('seniorUstaId').lean();
+      if (String(seniorUstaId) !== String(currentRow?.seniorUstaId || '')) {
+        const msg = await assertAssignable(req.tenantId, projectId, seniorUstaId, 'usta');
+        if (msg) return error(res, msg, 400);
+      }
     }
     if (inspectorId) {
       const msg = await assertAssignable(req.tenantId, projectId, inspectorId, 'quality_inspector');
@@ -948,14 +965,6 @@ router.patch('/floors', authorize(...ASSIGN_ROW_ROLES), async (req, res, next) =
     const hasUsta = Object.prototype.hasOwnProperty.call(req.body, 'seniorUstaId');
     const hasInspector = Object.prototype.hasOwnProperty.call(req.body, 'inspectorId');
     if (!hasUsta && !hasInspector) return error(res, 'Уста ёки назоратчи керак', 400);
-    if (hasUsta && seniorUstaId) {
-      const msg = await assertAssignable(req.tenantId, projectId, seniorUstaId, 'usta');
-      if (msg) return error(res, msg, 400);
-    }
-    if (hasInspector && inspectorId) {
-      const msg = await assertAssignable(req.tenantId, projectId, inspectorId, 'quality_inspector');
-      if (msg) return error(res, msg, 400);
-    }
 
     const floor = Number(req.body.floorNumber);
     if (!Number.isFinite(floor)) return error(res, 'Қават керак', 400);
@@ -966,6 +975,14 @@ router.patch('/floors', authorize(...ASSIGN_ROW_ROLES), async (req, res, next) =
     const current = await WorkJournalZoneAssign.findOne({
       tenantId: req.tenantId, projectId, stageId: stage._id, floorNumber: floor,
     }).lean();
+    if (hasUsta && seniorUstaId && String(seniorUstaId) !== String(current?.seniorUstaId || '')) {
+      const msg = await assertAssignable(req.tenantId, projectId, seniorUstaId, 'usta');
+      if (msg) return error(res, msg, 400);
+    }
+    if (hasInspector && inspectorId) {
+      const msg = await assertAssignable(req.tenantId, projectId, inspectorId, 'quality_inspector');
+      if (msg) return error(res, msg, 400);
+    }
     const setAssign = {
       tenantId: req.tenantId,
       projectId,

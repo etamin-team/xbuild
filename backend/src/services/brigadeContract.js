@@ -75,22 +75,83 @@ async function resolveUstaName({ tenantId, projectId, zone, floorNumber }) {
   return personName(usta);
 }
 
-function applyHard(doc, { qty, unit, userId, ustaName, cellId, floorNumber }) {
+function applyHard(doc, { qty, unit, userId, ustaName, ustaId, cellId, floorNumber }) {
   doc.hardQty = qty;
   doc.hardAt = new Date();
   doc.hardBy = userId || null;
   if (unit) doc.unit = unit;
   if (ustaName) doc.ustaName = ustaName;
+  if (ustaId) doc.ustaId = ustaId;
   if (cellId) doc.cellId = cellId;
   if (floorNumber != null) doc.floorNumber = floorNumber;
 }
 
-async function stampHardFromNaryad({ tenantId, cell, qty, unit, userId, ustaName }) {
+async function resolveUstaUser({ tenantId, ustaId, projectId }) {
+  if (!ustaId) return null;
+  const usta = await User.findOne({
+    _id: ustaId,
+    tenantId,
+    role: 'usta',
+    isActive: true,
+  }).select('firstName lastName assignedBlocks role').lean();
+  if (!usta) {
+    const err = new Error('Уста топилмади');
+    err.status = 400;
+    throw err;
+  }
+  return usta;
+}
+
+async function bindUstaToBlock(tenantId, usta, projectId) {
+  const already = (usta.assignedBlocks || []).map((b) => String(b._id || b)).includes(String(projectId));
+  if (already) return;
+  await User.updateOne(
+    { _id: usta._id, tenantId },
+    { $addToSet: { assignedBlocks: projectId } },
+  );
+}
+
+async function hasDraftUstaContract(tenantId, projectId, ustaId) {
+  if (!ustaId) return false;
+  const n = await BrigadeContract.countDocuments({
+    tenantId,
+    projectId,
+    ustaId,
+    draftQty: { $gt: 0 },
+  });
+  return n > 0;
+}
+
+async function listContractedUstaIds(tenantId, projectId) {
+  const rows = await BrigadeContract.find({
+    tenantId,
+    projectId,
+    ustaId: { $ne: null },
+    draftQty: { $gt: 0 },
+  }).select('ustaId').lean();
+  return [...new Set(rows.map((r) => String(r.ustaId)).filter(Boolean))];
+}
+
+async function stampHardFromNaryad({ tenantId, cell, qty, unit, userId, ustaName, ustaId }) {
   const projectId = asId(cell.projectId);
   const workTypeId = asId(cell.workTypeId);
   const apartmentId = asId(cell.apartmentId);
   const corridorFloor = cell.corridorFloor ?? null;
   const floorNumber = cell.floorNumber ?? cell.corridorFloor ?? null;
+
+  let resolvedUstaId = ustaId || null;
+  let resolvedName = ustaName || '';
+  if (!resolvedUstaId) {
+    const assign = await WorkJournalZoneAssign.findOne({
+      tenantId,
+      projectId,
+      floorNumber: floorNumber == null ? null : floorNumber,
+    }).select('seniorUstaId').populate('seniorUstaId', 'firstName lastName').lean();
+    if (assign?.seniorUstaId?._id) {
+      resolvedUstaId = assign.seniorUstaId._id;
+      resolvedName = resolvedName || personName(assign.seniorUstaId);
+    }
+  }
 
   let doc = await findByWork(tenantId, {
     cellId: cell._id,
@@ -110,7 +171,8 @@ async function stampHardFromNaryad({ tenantId, cell, qty, unit, userId, ustaName
       corridorFloor: corridorFloor == null ? undefined : corridorFloor,
       floorNumber,
       unit: unit || 'м²',
-      ustaName: ustaName || '',
+      ustaName: resolvedName || '',
+      ustaId: resolvedUstaId || undefined,
     });
   }
 
@@ -118,7 +180,8 @@ async function stampHardFromNaryad({ tenantId, cell, qty, unit, userId, ustaName
     qty,
     unit: unit || doc.unit,
     userId,
-    ustaName,
+    ustaName: resolvedName || doc.ustaName,
+    ustaId: resolvedUstaId || doc.ustaId,
     cellId: cell._id,
     floorNumber,
   });
@@ -151,6 +214,7 @@ async function upsertDraft({
   draftQty,
   unit,
   notes,
+  ustaId,
 }) {
   const qty = Number(draftQty);
   if (!Number.isFinite(qty) || qty <= 0) {
@@ -205,7 +269,13 @@ async function upsertDraft({
     corridorFloor: corridor,
   });
 
+  const usta = await resolveUstaUser({ tenantId, ustaId, projectId });
   if (!doc) {
+    if (!usta) {
+      const err = new Error('Устани танланг — шартнома устага боғланади');
+      err.status = 400;
+      throw err;
+    }
     doc = new BrigadeContract({
       tenantId,
       projectId,
@@ -214,21 +284,31 @@ async function upsertDraft({
       corridorFloor: corridor == null ? undefined : corridor,
       floorNumber,
       createdBy: userId,
+      ustaId: usta._id,
+      ustaName: personName(usta),
     });
   }
 
-  const ustaName = await resolveUstaName({
+  const floorUstaName = await resolveUstaName({
     tenantId,
     projectId,
     zone,
     floorNumber,
   });
 
+  if (usta) {
+    await bindUstaToBlock(tenantId, usta, projectId);
+    doc.ustaId = usta._id;
+    doc.ustaName = personName(usta);
+  } else if (!doc.ustaName) {
+    doc.ustaName = floorUstaName || '';
+  }
+
   doc.unit = String(unit || workType.unit || doc.unit || 'м²').trim() || 'м²';
   doc.draftQty = qty;
   doc.draftAt = new Date();
   doc.draftBy = userId;
-  doc.ustaName = ustaName || doc.ustaName || '';
+  if (!doc.ustaName) doc.ustaName = floorUstaName || '';
   doc.floorNumber = floorNumber;
   if (notes != null) doc.notes = String(notes).trim();
   if (cell?._id) {
@@ -268,4 +348,7 @@ module.exports = {
   clearHardFromNaryad,
   upsertDraft,
   contractStatus,
+  hasDraftUstaContract,
+  listContractedUstaIds,
+  bindUstaToBlock,
 };

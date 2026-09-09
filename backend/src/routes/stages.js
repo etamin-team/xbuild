@@ -29,6 +29,7 @@ const {
   DEFAULT_LIMIT_PCT,
   normalizeLimitPct,
 } = require('../utils/floorLimit');
+const { buildStageProductReport } = require('../utils/productSpendReport');
 
 router.use(authenticate);
 
@@ -451,6 +452,16 @@ router.post('/:id/smeta/revoke', authorize('admin', 'super_admin'), async (req, 
     await stage.save();
     await stage.populate('smetaApprovedBy', 'firstName lastName role');
     return success(res, stage, 'Тасдиқ бекор қилинди — омбор лимити ўчиқ');
+  } catch (err) { next(err); }
+});
+
+router.get('/:id/product-report', async (req, res, next) => {
+  try {
+    const stage = await Stage.findOne({ _id: req.params.id, tenantId: req.tenantId })
+      .populate('smetaItems.materialId', MATERIAL_CARD_SELECT);
+    if (!stage) return notFound(res);
+    const report = await buildStageProductReport(req.tenantId, stage);
+    return success(res, report);
   } catch (err) { next(err); }
 });
 

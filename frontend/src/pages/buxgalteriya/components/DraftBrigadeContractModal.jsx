@@ -17,6 +17,7 @@ export function DraftBrigadeContractModal({ isOpen, onClose, onSave, isSaving, i
   const [apartmentId, setApartmentId] = useState('');
   const [corridorFloor, setCorridorFloor] = useState('');
   const [draftQty, setDraftQty] = useState('100');
+  const [ustaId, setUstaId] = useState('');
   const [error, setError] = useState('');
 
   const { data: options } = useQuery({
@@ -40,12 +41,23 @@ export function DraftBrigadeContractModal({ isOpen, onClose, onSave, isSaving, i
     setApartmentId(initial?.apartmentId ? String(initial.apartmentId) : '');
     setCorridorFloor(initial?.corridorFloor != null ? String(initial.corridorFloor) : '');
     setDraftQty(initial?.draftQty != null ? String(initial.draftQty) : '100');
+    setUstaId(initial?.ustaId ? String(initial.ustaId) : '');
     setError('');
   }, [isOpen, initial]);
 
   const workTypes = works?.workTypes || [];
   const apartments = works?.apartments || [];
   const floors = works?.floors || [];
+  const ustas = useMemo(() => {
+    const list = [...(works?.ustas || [])];
+    if (initial?.ustaId && !list.some((u) => String(u._id) === String(initial.ustaId))) {
+      list.unshift({
+        _id: initial.ustaId,
+        name: initial.ustaName || 'Уста',
+      });
+    }
+    return list;
+  }, [works?.ustas, initial?.ustaId, initial?.ustaName]);
   const selectedType = workTypes.find((t) => String(t._id) === String(workTypeId));
   const isCorridor = selectedType?.zone === 'koridor';
   const unit = selectedType?.unit || 'м²';
@@ -65,11 +77,12 @@ export function DraftBrigadeContractModal({ isOpen, onClose, onSave, isSaving, i
       const qty = Number(draftQty);
       if (!Number.isFinite(qty) || qty <= 0) return setError('Ҳажм 0 дан катта бўлиши керак');
       setError('');
-      onSave({ draftQty: qty, unit: initial?.unit || unit });
+      onSave({ draftQty: qty, unit: initial?.unit || unit, ustaId: ustaId || undefined });
       return;
     }
     if (!projectId) return setError('Блокни танланг');
     if (!workTypeId) return setError('Иш турини танланг');
+    if (!ustaId) return setError('Устани танланг');
     if (isCorridor && corridorFloor === '') return setError('Қаватни танланг');
     if (!isCorridor && !apartmentId) return setError('Хонадонни танланг');
     const qty = Number(draftQty);
@@ -82,6 +95,7 @@ export function DraftBrigadeContractModal({ isOpen, onClose, onSave, isSaving, i
       corridorFloor: isCorridor ? Number(corridorFloor) : undefined,
       draftQty: qty,
       unit,
+      ustaId,
     });
   };
 
@@ -156,6 +170,24 @@ export function DraftBrigadeContractModal({ isOpen, onClose, onSave, isSaving, i
         )}
           </>
         )}
+
+        <label className="block">
+          <span className="mb-1.5 block text-xs font-semibold text-slate-600">Уста</span>
+          <select
+            className="input"
+            value={ustaId}
+            onChange={(e) => setUstaId(e.target.value)}
+            disabled={!isEdit && !projectId}
+          >
+            <option value="">Танланг</option>
+            {ustas.map((u) => (
+              <option key={u._id} value={u._id}>{u.name || `${u.firstName || ''} ${u.lastName || ''}`.trim()}</option>
+            ))}
+          </select>
+          <span className="mt-1 block text-[11px] text-slate-400">
+            Шартномадан кейин бу устани иш жараёнида қаватга бириктириш мумкин
+          </span>
+        </label>
 
         <label className="block">
           <span className="mb-1.5 block text-xs font-semibold text-slate-600">Черновик ҳажм ({unit})</span>

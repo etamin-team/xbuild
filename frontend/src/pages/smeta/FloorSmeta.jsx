@@ -28,6 +28,8 @@ import {
   hasUnlinkedSmetaMaterials,
 } from '../../utils/materialCard';
 import { FLOOR_OMBOR_HELP, OMBOR_REVOKE_MESSAGE } from '../../constants/smetaApprove';
+import { ProductSpendTable } from '../../components/smeta/ProductSpendTable';
+import { canViewProductPrices } from '../../utils/priceVisibility';
 
 const CATS = [
   { value:'materials',  label:'Материаллар', color:'#6366F1', bg:'bg-indigo-100 text-indigo-700' },
@@ -567,6 +569,89 @@ function PlanForm({ floor, onSaved }) {
   );
 }
 
+function ProductTab({ projectId, floor, showPrices }) {
+  const { data, isLoading } = useQuery({
+    queryKey: ['floor-product-report', projectId, floor?.floorNumber],
+    queryFn: () => api.get(`/floor-smeta/project/${projectId}/product-report`, {
+      params: { floorNumber: floor.floorNumber },
+    }),
+    select: (r) => r.data,
+    enabled: !!projectId && floor?.floorNumber != null,
+  });
+
+  if (isLoading) {
+    return (
+      <div className="space-y-3">
+        {[1, 2].map((i) => <div key={i} className="h-24 skeleton-shimmer rounded-2xl" />)}
+      </div>
+    );
+  }
+
+  const row = (data?.floors || []).find((f) => Number(f.floorNumber) === Number(floor.floorNumber))
+    || data?.floors?.[0];
+
+  return (
+    <ProductSpendTable
+      title={`${floor.label} — маҳсулотлар`}
+      subtitle="Қават сметасидаги товарлар: қайсидан қанча ва неча пуллик кетди"
+      products={row?.products}
+      totals={row?.totals}
+      showPrices={showPrices}
+    />
+  );
+}
+
+function BlockProductTab({ projectId, showPrices }) {
+  const { data, isLoading } = useQuery({
+    queryKey: ['floor-product-report', projectId, 'all'],
+    queryFn: () => api.get(`/floor-smeta/project/${projectId}/product-report`),
+    select: (r) => r.data,
+    enabled: !!projectId,
+  });
+
+  if (isLoading) {
+    return (
+      <div className="space-y-3">
+        {[1, 2, 3].map((i) => <div key={i} className="h-24 skeleton-shimmer rounded-2xl" />)}
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-4">
+      <ProductSpendTable
+        title="Блок бўйича жами"
+        subtitle="Барча қаватларга қайси товардан неча пуллик кетди"
+        products={(data?.floors || []).flatMap((f) => (f.products || []).map((p) => ({
+          ...p,
+          key: `${f.floorNumber}:${p.key}`,
+          name: `${p.name} · ${f.label}`,
+        })))}
+        totals={data?.totals}
+        showPrices={showPrices}
+        emptyText="Бу блокда маҳсулот харажати йўқ"
+      />
+      {(data?.floors || []).map((f) => (
+        <ProductSpendTable
+          key={f.floorNumber}
+          title={f.label}
+          products={f.products}
+          totals={f.totals}
+          showPrices={showPrices}
+        />
+      ))}
+      {(data?.general?.products || []).length > 0 && (
+        <ProductSpendTable
+          title={data.general.label}
+          products={data.general.products}
+          totals={data.general.totals}
+          showPrices={showPrices}
+        />
+      )}
+    </div>
+  );
+}
+
 function AnalysisTab({ floor, summary }) {
   if (!floor || !summary) return null;
 
@@ -574,6 +659,7 @@ function AnalysisTab({ floor, summary }) {
   const planned   = floor.totalAmount || 0;
   const actual    = floorRow?.actual || 0;
   const directAct = floorRow?.directActual || 0;
+  const commonAct = floorRow?.commonActual || 0;
   const variance  = actual - planned;
   const isOver    = variance > 0;
   const pct       = planned > 0 ? Math.round((actual / planned) * 100) : 0;
@@ -717,7 +803,7 @@ function AnalysisTab({ floor, summary }) {
   );
 }
 
-function SummaryTab({ projectId, floors, summary, onExport }) {
+function SummaryTab({ projectId, floors, summary, onExport, showPrices }) {
   if (!summary) return <div className="flex items-center justify-center h-48 text-slate-400 text-sm">Маълумот юкланмоқда...</div>;
 
   const { floors: rows, summary: totals, umumiy } = summary;
@@ -864,6 +950,8 @@ function SummaryTab({ projectId, floors, summary, onExport }) {
           </ResponsiveContainer>
         </div>
       </div>
+
+      <BlockProductTab projectId={projectId} showPrices={showPrices} />
     </div>
   );
 }
@@ -1639,7 +1727,7 @@ export default function FloorSmeta() {
                 <FileSpreadsheet size={13}/>XLSX экспорт
               </button>
             </div>
-            <SummaryTab projectId={selectedProjectId} floors={floors} summary={summary} onExport={handleExport}/>
+            <SummaryTab projectId={selectedProjectId} floors={floors} summary={summary} onExport={handleExport} showPrices={canViewProductPrices(user?.role)}/>
           </div>
         ) : !selectedFloor ? (
           <div className="flex flex-col items-center justify-center h-full text-slate-300">
@@ -1735,6 +1823,7 @@ export default function FloorSmeta() {
             <div className="flex items-center gap-1 bg-white border border-slate-200 rounded-2xl p-1 w-fit shadow-sm">
               {[
                 { key:'plan',     label:'Режа (Смета)',      icon:ClipboardEdit },
+                { key:'products', label:'Маҳсулотлар',       icon:Package },
                 { key:'analysis', label:'Таҳлил',            icon:BarChart3 },
                 { key:'log',      label:'Харажатлар журнали', icon:CalendarCheck2 },
               ].map(t => {
@@ -1750,6 +1839,13 @@ export default function FloorSmeta() {
             </div>
 
             {tab==='plan' && <PlanForm floor={selectedFloor} onSaved={()=>qc.invalidateQueries({queryKey:['floor-smeta']})}/>}
+            {tab==='products' && (
+              <ProductTab
+                projectId={selectedProjectId}
+                floor={selectedFloor}
+                showPrices={canViewProductPrices(user?.role)}
+              />
+            )}
             {tab==='analysis' && <AnalysisTab floor={selectedFloor} summary={summary}/>}
             {tab==='log' && <ExpenseLogTab projectId={selectedProjectId} floor={selectedFloor}/>}
           </div>

@@ -9,6 +9,7 @@ const BrigadeContract = require('../models/BrigadeContract');
 const WorkType = require('../models/WorkType');
 const Apartment = require('../models/Apartment');
 const Project = require('../models/Project');
+const User = require('../models/User');
 const WorkJournalCell = require('../models/WorkJournalCell');
 const BuxgalteriyaPayroll = require('../models/BuxgalteriyaPayroll');
 const { listProjectFloorNumbers } = require('../utils/floors');
@@ -19,6 +20,7 @@ const {
   contractStatus,
   resolveUstaName,
   stampHardFromNaryad,
+  personName,
 } = require('../services/brigadeContract');
 const { success, created, notFound, error } = require('../utils/response');
 
@@ -34,7 +36,8 @@ function populateContract(q) {
     .populate('projectId', 'name blockName')
     .populate('apartmentId', 'number floor')
     .populate('workTypeId', 'name unit groupName zone')
-    .populate('cellId', 'naryadQty naryadUnit naryadAt closedAt');
+    .populate('cellId', 'naryadQty naryadUnit naryadAt closedAt')
+    .populate('ustaId', 'firstName lastName');
 }
 
 function sortApts(list) {
@@ -71,7 +74,8 @@ function serialize(doc, extra = {}) {
     workName: workType?.name || '',
     groupName: workType?.groupName || '',
     zone: workType?.zone || '',
-    ustaName: doc.ustaName || '',
+    ustaId: doc.ustaId?._id || doc.ustaId || null,
+    ustaName: personName(doc.ustaId) || doc.ustaName || '',
     unit,
     draftQty,
     draftAt: doc.draftAt,
@@ -135,6 +139,20 @@ router.get('/works', async (req, res, next) => {
       }
     }
 
+    let ustas = await User.find({
+      tenantId: req.tenantId,
+      role: 'usta',
+      isActive: true,
+      assignedBlocks: projectId,
+    }).select('firstName lastName').sort({ firstName: 1, lastName: 1 }).lean();
+    if (!ustas.length) {
+      ustas = await User.find({
+        tenantId: req.tenantId,
+        role: 'usta',
+        isActive: true,
+      }).select('firstName lastName').sort({ firstName: 1, lastName: 1 }).lean();
+    }
+
     return success(res, {
       project: { _id: project._id, name: project.name || project.blockName || '' },
       workTypes: workTypes.map((t) => ({
@@ -147,6 +165,12 @@ router.get('/works', async (req, res, next) => {
       apartments: apartments.map((a) => ({ _id: a._id, number: a.number, floor: a.floor })),
       floors,
       ustaByZoneFloor,
+      ustas: ustas.map((u) => ({
+        _id: u._id,
+        firstName: u.firstName,
+        lastName: u.lastName,
+        name: `${u.firstName || ''} ${u.lastName || ''}`.trim(),
+      })),
     });
   } catch (err) { next(err); }
 });
@@ -236,9 +260,10 @@ router.get('/', async (req, res, next) => {
 router.post('/', requireBuxgalteriyaWrite, async (req, res, next) => {
   try {
     const {
-      projectId, workTypeId, apartmentId, corridorFloor, draftQty, unit, notes,
+      projectId, workTypeId, apartmentId, corridorFloor, draftQty, unit, notes, ustaId,
     } = req.body || {};
     if (!projectId || !workTypeId) return error(res, 'Блок ва иш тури керак', 400);
+    if (!ustaId) return error(res, 'Устани танланг', 400);
     const project = await Project.findOne({ _id: projectId, tenantId: req.tenantId }).lean();
     if (!project) return notFound(res, 'Блок топилмади');
 
@@ -252,6 +277,7 @@ router.post('/', requireBuxgalteriyaWrite, async (req, res, next) => {
       draftQty,
       unit,
       notes,
+      ustaId,
     });
     const populated = await populateContract(BrigadeContract.findById(saved._id)).lean();
     return created(res, serialize(populated), 'Черновик шартнома сақланди');
@@ -272,6 +298,24 @@ router.patch('/:id', requireBuxgalteriyaWrite, async (req, res, next) => {
       doc.draftQty = qty;
       doc.draftAt = new Date();
       doc.draftBy = req.user._id;
+    }
+    if (req.body.ustaId) {
+      const usta = await User.findOne({
+        _id: req.body.ustaId,
+        tenantId: req.tenantId,
+        role: 'usta',
+        isActive: true,
+      }).select('firstName lastName assignedBlocks').lean();
+      if (!usta) return error(res, 'Уста топилмади', 400);
+      const already = (usta.assignedBlocks || []).map((b) => String(b._id || b)).includes(String(doc.projectId));
+      if (!already) {
+        await User.updateOne(
+          { _id: usta._id, tenantId: req.tenantId },
+          { $addToSet: { assignedBlocks: doc.projectId } },
+        );
+      }
+      doc.ustaId = usta._id;
+      doc.ustaName = `${usta.firstName || ''} ${usta.lastName || ''}`.trim();
     }
     if (req.body.notes != null) doc.notes = String(req.body.notes).trim();
     if (req.body.unit) doc.unit = String(req.body.unit).trim();
