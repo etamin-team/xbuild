@@ -1502,14 +1502,14 @@ function ProductView({ stage, project, showPrices }) {
   const floorNumber = stage?.floorNumber;
   const floorBound = floorNumber != null && floorNumber !== '';
 
-  const { data: stageReport, isLoading: stageLoading } = useQuery({
+  const { data: stageReport, isLoading: stageLoading, isError: stageError } = useQuery({
     queryKey: ['stage-product-report', stage?._id],
     queryFn: () => api.get(`/stages/${stage._id}/product-report`),
     select: (r) => r.data,
     enabled: !!stage?._id,
   });
 
-  const { data: floorReport, isLoading: floorLoading } = useQuery({
+  const { data: floorReport, isLoading: floorLoading, isError: floorError } = useQuery({
     queryKey: ['floor-product-report', projectId, floorBound ? floorNumber : 'all'],
     queryFn: () => api.get(`/floor-smeta/project/${projectId}/product-report`, {
       params: floorBound ? { floorNumber } : {},
@@ -1526,9 +1526,18 @@ function ProductView({ stage, project, showPrices }) {
     );
   }
 
-  const floorRows = floorBound
+  if (stageError && floorError) {
+    return (
+      <div className="py-12 text-center text-sm text-rose-600 bg-white rounded-2xl border border-rose-100">
+        Маҳсулот ҳисоботи юкланмади
+      </div>
+    );
+  }
+
+  const floorRows = (floorBound
     ? (floorReport?.floors || []).filter((f) => Number(f.floorNumber) === Number(floorNumber))
-    : (floorReport?.floors || []);
+    : (floorReport?.floors || [])
+  ).filter((f) => (f.products || []).length > 0);
 
   return (
     <div className="space-y-5">
@@ -1541,36 +1550,25 @@ function ProductView({ stage, project, showPrices }) {
         emptyText="Бу босқичда материал қатори йўқ"
       />
 
-      {floorBound ? floorRows.map((f) => (
+      {floorRows.map((f) => (
         <ProductSpendTable
           key={f.floorNumber}
-          title={`${f.label} — қават сметаси`}
-          subtitle="Шу қаватга қайси товардан қанча пуллик кетди"
+          title={floorBound ? `${f.label} — қават сметаси` : f.label}
+          subtitle={floorBound
+            ? 'Шу қаватга қайси товардан қанча пуллик кетди'
+            : `${project?.name || 'Блок'} — қават бўйича маҳсулот`}
           products={f.products}
           totals={f.totals}
           showPrices={showPrices}
         />
-      )) : (
-        <>
-          {floorRows.map((f) => (
-            <ProductSpendTable
-              key={f.floorNumber}
-              title={f.label}
-              subtitle={`${project?.name || 'Блок'} — қават бўйича маҳсулот`}
-              products={f.products}
-              totals={f.totals}
-              showPrices={showPrices}
-            />
-          ))}
-          {(floorReport?.general?.products || []).length > 0 && (
-            <ProductSpendTable
-              title={floorReport.general.label}
-              products={floorReport.general.products}
-              totals={floorReport.general.totals}
-              showPrices={showPrices}
-            />
-          )}
-        </>
+      ))}
+      {(floorReport?.general?.products || []).length > 0 && (
+        <ProductSpendTable
+          title={floorReport.general.label}
+          products={floorReport.general.products}
+          totals={floorReport.general.totals}
+          showPrices={showPrices}
+        />
       )}
     </div>
   );

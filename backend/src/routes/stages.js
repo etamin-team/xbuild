@@ -458,8 +458,12 @@ router.post('/:id/smeta/revoke', authorize('admin', 'super_admin'), async (req, 
 router.get('/:id/product-report', async (req, res, next) => {
   try {
     const stage = await Stage.findOne({ _id: req.params.id, tenantId: req.tenantId })
+      .populate('projectId', PROJECT_FLOOR_SELECT)
       .populate('smetaItems.materialId', MATERIAL_CARD_SELECT);
     if (!stage) return notFound(res);
+    if (!canAccessBlock(req.user, stage.projectId)) {
+      return error(res, 'Бу блок сизга бириктирилмаган', 403);
+    }
     const report = await buildStageProductReport(req.tenantId, stage);
     return success(res, report);
   } catch (err) { next(err); }

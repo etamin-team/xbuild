@@ -874,9 +874,8 @@ export default function WorkJournal() {
             </thead>
             <tbody>
               {floorGroups.map((group) => group.apts.map((apt, idx) => {
-                const hasBlockUsta = (journal.people?.ustas || []).length > 0;
                 const inspectorId = group.inspector?._id;
-                const assigned = !!(hasBlockUsta && inspectorId);
+                const assigned = !!(group.seniorUsta?._id && inspectorId);
                 const rowKey = apt._id;
                 return (
                   <tr key={apt._id} className="hover:bg-slate-50/80">
@@ -983,7 +982,7 @@ export default function WorkJournal() {
                                   {t.name} · {apt.number}
                                 </p>
                                 {!assigned ? (
-                                  <p className="text-[11px] text-amber-700">Қаватга назоратчини қўйинг. Шундан кейин фоиз ёзилади.</p>
+                                  <p className="text-[11px] text-amber-700">Қаватга уста ва назоратчини қўйинг. Уста учун аввал бухгалтерияда шартнома бўлиши керак.</p>
                                 ) : (
                                   <>
                                     {(isUsta || ['admin', 'super_admin'].includes(role)) && (

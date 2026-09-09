@@ -142,11 +142,16 @@ async function stampHardFromNaryad({ tenantId, cell, qty, unit, userId, ustaName
   let resolvedUstaId = ustaId || null;
   let resolvedName = ustaName || '';
   if (!resolvedUstaId) {
-    const assign = await WorkJournalZoneAssign.findOne({
+    const assignFilter = {
       tenantId,
       projectId,
       floorNumber: floorNumber == null ? null : floorNumber,
-    }).select('seniorUstaId').populate('seniorUstaId', 'firstName lastName').lean();
+    };
+    if (cell.stageId) assignFilter.stageId = cell.stageId;
+    const assign = await WorkJournalZoneAssign.findOne(assignFilter)
+      .select('seniorUstaId')
+      .populate('seniorUstaId', 'firstName lastName')
+      .lean();
     if (assign?.seniorUstaId?._id) {
       resolvedUstaId = assign.seniorUstaId._id;
       resolvedName = resolvedName || personName(assign.seniorUstaId);
@@ -180,8 +185,8 @@ async function stampHardFromNaryad({ tenantId, cell, qty, unit, userId, ustaName
     qty,
     unit: unit || doc.unit,
     userId,
-    ustaName: resolvedName || doc.ustaName,
-    ustaId: resolvedUstaId || doc.ustaId,
+    ustaName: doc.ustaName || resolvedName,
+    ustaId: doc.ustaId || resolvedUstaId,
     cellId: cell._id,
     floorNumber,
   });

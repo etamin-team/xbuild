@@ -478,12 +478,14 @@ router.get('/project/:projectId/summary', async (req, res, next) => {
 router.get('/project/:projectId/product-report', async (req, res, next) => {
   try {
     const { projectId } = req.params;
+    if (!mongoose.isValidObjectId(projectId)) return notFound(res, 'Лойиҳа топилмади');
     const project = await Project.findOne({ _id: projectId, tenantId: req.tenantId }).select('_id').lean();
     if (!project) return notFound(res, 'Лойиҳа топилмади');
-    const floorNumber = req.query.floorNumber;
-    const report = await buildFloorProductReport(req.tenantId, projectId, {
-      floorNumber: floorNumber === '' || floorNumber == null ? undefined : floorNumber,
-    });
+    const rawFloor = req.query.floorNumber;
+    const floorNumber = rawFloor === '' || rawFloor == null
+      ? undefined
+      : (Number.isFinite(Number(rawFloor)) ? Number(rawFloor) : undefined);
+    const report = await buildFloorProductReport(req.tenantId, projectId, { floorNumber });
     return success(res, report);
   } catch (err) { next(err); }
 });

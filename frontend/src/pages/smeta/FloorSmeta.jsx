@@ -28,7 +28,7 @@ import {
   hasUnlinkedSmetaMaterials,
 } from '../../utils/materialCard';
 import { FLOOR_OMBOR_HELP, OMBOR_REVOKE_MESSAGE } from '../../constants/smetaApprove';
-import { ProductSpendTable } from '../../components/smeta/ProductSpendTable';
+import { ProductSpendTable, mergeProductRows, productTotals } from '../../components/smeta/ProductSpendTable';
 import { canViewProductPrices } from '../../utils/priceVisibility';
 
 const CATS = [
@@ -570,14 +570,22 @@ function PlanForm({ floor, onSaved }) {
 }
 
 function ProductTab({ projectId, floor, showPrices }) {
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, isError } = useQuery({
     queryKey: ['floor-product-report', projectId, floor?.floorNumber],
     queryFn: () => api.get(`/floor-smeta/project/${projectId}/product-report`, {
       params: { floorNumber: floor.floorNumber },
     }),
     select: (r) => r.data,
-    enabled: !!projectId && floor?.floorNumber != null,
+    enabled: !!projectId && Number.isFinite(Number(floor?.floorNumber)),
   });
+
+  if (isError) {
+    return (
+      <div className="py-12 text-center text-sm text-rose-600 bg-white rounded-2xl border border-rose-100">
+        Маҳсулот ҳисоботи юкланмади
+      </div>
+    );
+  }
 
   if (isLoading) {
     return (
@@ -587,8 +595,7 @@ function ProductTab({ projectId, floor, showPrices }) {
     );
   }
 
-  const row = (data?.floors || []).find((f) => Number(f.floorNumber) === Number(floor.floorNumber))
-    || data?.floors?.[0];
+  const row = (data?.floors || []).find((f) => Number(f.floorNumber) === Number(floor.floorNumber));
 
   return (
     <ProductSpendTable
@@ -617,21 +624,23 @@ function BlockProductTab({ projectId, showPrices }) {
     );
   }
 
+  const floorWithProducts = (data?.floors || []).filter((f) => (f.products || []).length > 0);
+  const merged = mergeProductRows([
+    ...floorWithProducts.flatMap((f) => f.products || []),
+    ...(data?.general?.products || []),
+  ]);
+
   return (
     <div className="space-y-4">
       <ProductSpendTable
         title="Блок бўйича жами"
         subtitle="Барча қаватларга қайси товардан неча пуллик кетди"
-        products={(data?.floors || []).flatMap((f) => (f.products || []).map((p) => ({
-          ...p,
-          key: `${f.floorNumber}:${p.key}`,
-          name: `${p.name} · ${f.label}`,
-        })))}
-        totals={data?.totals}
+        products={merged}
+        totals={productTotals(merged)}
         showPrices={showPrices}
         emptyText="Бу блокда маҳсулот харажати йўқ"
       />
-      {(data?.floors || []).map((f) => (
+      {floorWithProducts.map((f) => (
         <ProductSpendTable
           key={f.floorNumber}
           title={f.label}

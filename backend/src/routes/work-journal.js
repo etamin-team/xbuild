@@ -19,7 +19,7 @@ const BuxgalteriyaPayroll = require('../models/BuxgalteriyaPayroll');
 const WorkJournalEtap = require('../models/WorkJournalEtap');
 const WorkJournalZoneAssign = require('../models/WorkJournalZoneAssign');
 const BrigadeContract = require('../models/BrigadeContract');
-const { hasDraftUstaContract, listContractedUstaIds } = require('../services/brigadeContract');
+const { hasDraftUstaContract, listContractedUstaIds, bindUstaToBlock } = require('../services/brigadeContract');
 const Sale = require('../models/Sale');
 const Stage = require('../models/Stage');
 const { success, created, error, forbidden, notFound } = require('../utils/response');
@@ -897,13 +897,13 @@ async function assertAssignable(tenantId, projectId, userId, expectedRole) {
     .lean();
   if (!u) return 'Фойдаланувчи топилмади';
   if (expectedRole && u.role !== expectedRole) return 'Нотўғри рол';
-  if (u.role === 'usta' && !ustaBelongsToBlock(u, projectId)) {
-    return 'Бу уста бу блокка бириктирилмаган';
-  }
   if (u.role === 'usta') {
     const ok = await hasDraftUstaContract(tenantId, projectId, userId);
     if (!ok) {
       return 'Аввал бухгалтерияда уста билан шартнома (черновик) тузинг, кейин қаватга бириктиринг';
+    }
+    if (!ustaBelongsToBlock(u, projectId)) {
+      await bindUstaToBlock(tenantId, u, projectId);
     }
   }
   if (u.role === 'quality_inspector' && !inJournalPicker(u, projectId)) {

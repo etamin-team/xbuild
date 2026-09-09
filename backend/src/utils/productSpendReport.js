@@ -59,9 +59,11 @@ function finishProduct(row) {
   const leftoverAmount = roundMoney(Math.max(0, (Number(row.planAmount) || 0) - (Number(row.spentAmount) || 0)));
   const planAmount = Number(row.planAmount) || 0;
   const spentAmount = Number(row.spentAmount) || 0;
+  const planQty = Number(row.planQty) || 0;
+  const usedQty = Number(row.usedQty) || 0;
   const pct = planAmount > 0
     ? Math.round((spentAmount / planAmount) * 100)
-    : (spentAmount > 0 ? 999 : 0);
+    : (planQty > 0 ? Math.round((usedQty / planQty) * 100) : (spentAmount > 0 || usedQty > 0 ? 999 : 0));
   return {
     ...row,
     planQty: roundQty(row.planQty),
@@ -71,7 +73,7 @@ function finishProduct(row) {
     leftoverQty,
     leftoverAmount,
     pct,
-    unplanned: !(planAmount > 0) && (spentAmount > 0 || (Number(row.usedQty) || 0) > 0),
+    unplanned: !(planAmount > 0 || planQty > 0) && (spentAmount > 0 || usedQty > 0),
   };
 }
 
@@ -171,12 +173,16 @@ function applyCustody(map, bucket) {
   }
 }
 
-function applyExpenses(map, expenses, { skipMaterialIds } = {}) {
-  const skip = skipMaterialIds || new Set();
+function applyExpenses(map, expenses) {
   for (const e of expenses) {
     const mid = asId(e.materialId);
-    if (mid && skip.has(mid)) continue;
     if ((e.category || '') !== 'materials' && !mid) continue;
+    if (mid) {
+      const existing = map.get(`id:${mid}`);
+      if (existing && ((Number(existing.usedQty) || 0) > 0 || (Number(existing.spentAmount) || 0) > 0)) {
+        continue;
+      }
+    }
     addActual(map, {
       materialId: mid,
       name: e.description,
@@ -200,8 +206,9 @@ async function buildFloorProductReport(tenantId, projectId, { floorNumber } = {}
   const tid = new mongoose.Types.ObjectId(String(tenantId));
   const pid = new mongoose.Types.ObjectId(String(projectId));
   const floorFilter = { tenantId: tid, projectId: pid };
-  const oneFloor = floorNumber != null && floorNumber !== '';
-  if (oneFloor) floorFilter.floorNumber = Number(floorNumber);
+  const floorNum = floorNumber == null || floorNumber === '' ? null : Number(floorNumber);
+  const oneFloor = floorNum != null && Number.isFinite(floorNum);
+  if (oneFloor) floorFilter.floorNumber = floorNum;
 
   const [project, floors, stages, custodies] = await Promise.all([
     loadProject(tenantId, projectId),
@@ -209,7 +216,7 @@ async function buildFloorProductReport(tenantId, projectId, { floorNumber } = {}
     Stage.find({
       tenantId: tid,
       projectId: pid,
-      ...(oneFloor ? { floorNumber: Number(floorNumber) } : {}),
+      ...(oneFloor ? { floorNumber: floorNum } : {}),
     }).select('_id floorNumber').lean(),
     Custody.find({
       tenantId: tid,
@@ -217,7 +224,7 @@ async function buildFloorProductReport(tenantId, projectId, { floorNumber } = {}
       status: 'closed',
       closedReason: { $in: ['transferred', 'site_returned'] },
       transferredToBlock: pid,
-      ...(oneFloor ? { transferredToFloor: Number(floorNumber) } : {}),
+      ...(oneFloor ? { transferredToFloor: floorNum } : {}),
     }).select('itemId quantity transferredToFloor closedReason confirmationStatus materialSnapshot').lean(),
   ]);
 
@@ -258,8 +265,7 @@ async function buildFloorProductReport(tenantId, projectId, { floorNumber } = {}
       (floor.items || []).forEach((it) => addPlan(map, it));
       const fk = String(Number(floor.floorNumber));
       applyCustody(map, custodyByFloor.get(fk));
-      const custodyIds = new Set(Object.keys(custodyByFloor.get(fk)?.transferred || {}));
-      applyExpenses(map, expensesByFloor.get(fk) || [], { skipMaterialIds: custodyIds });
+      applyExpenses(map, expensesByFloor.get(fk) || []);
       const products = [...map.values()].map(finishProduct)
         .filter((p) => p.planAmount > 0 || p.spentAmount > 0 || p.usedQty > 0)
         .sort((a, b) => b.spentAmount - a.spentAmount || a.name.localeCompare(b.name, 'uz'));
@@ -273,8 +279,7 @@ async function buildFloorProductReport(tenantId, projectId, { floorNumber } = {}
 
   const generalMap = new Map();
   applyCustody(generalMap, custodyByFloor.get('general'));
-  const generalCustodyIds = new Set(Object.keys(custodyByFloor.get('general')?.transferred || {}));
-  applyExpenses(generalMap, expensesByFloor.get('general') || [], { skipMaterialIds: generalCustodyIds });
+  applyExpenses(generalMap, expensesByFloor.get('general') || []);
   const generalProducts = [...generalMap.values()].map(finishProduct)
     .filter((p) => p.spentAmount > 0 || p.usedQty > 0)
     .sort((a, b) => b.spentAmount - a.spentAmount || a.name.localeCompare(b.name, 'uz'));
@@ -309,25 +314,36 @@ async function buildStageProductReport(tenantId, stage) {
 
   const progress = withProgress?.smetaProgress?.materials || [];
   const progressByItem = new Map(progress.map((m) => [String(m.itemId), m]));
-  const usedExpenseIds = new Set();
+  const claimed = new Set();
   const products = [];
+
+  const takeExpenses = (it) => {
+    const id = String(it._id);
+    const mid = asId(it.materialId);
+    const byItem = expenses.filter((e) => (
+      !claimed.has(String(e._id)) && e.smetaItemId && String(e.smetaItemId) === id
+    ));
+    if (byItem.length) {
+      byItem.forEach((e) => claimed.add(String(e._id)));
+      return byItem;
+    }
+    if (!mid) return [];
+    const byMat = expenses.filter((e) => (
+      !claimed.has(String(e._id)) && asId(e.materialId) === mid && !e.smetaItemId
+    ));
+    byMat.forEach((e) => claimed.add(String(e._id)));
+    return byMat;
+  };
 
   for (const it of (stage.smetaItems || [])) {
     if ((it.category || '') !== 'materials') continue;
     const id = String(it._id);
     const mid = asId(it.materialId);
     const prog = progressByItem.get(id);
-    const linked = expenses.filter((e) => {
-      if (e.smetaItemId && String(e.smetaItemId) === id) return true;
-      if (mid && asId(e.materialId) === mid) return true;
-      return false;
-    });
-    linked.forEach((e) => usedExpenseIds.add(String(e._id)));
+    const linked = takeExpenses(it);
     const linkedAmount = linked.reduce((s, e) => s + (Number(e.amount) || 0), 0);
     const linkedQty = linked.reduce((s, e) => s + (Number(e.qty) || 0), 0);
     const usedQty = prog?.usedQty != null ? Number(prog.usedQty) : linkedQty;
-    const unitPrice = Number(it.unitPrice) || 0;
-    const spentFromQty = usedQty > 0 && unitPrice > 0 ? usedQty * unitPrice : 0;
     products.push(finishProduct(emptyProduct({
       key: `item:${id}`,
       materialId: mid || null,
@@ -337,12 +353,12 @@ async function buildStageProductReport(tenantId, stage) {
       planQty: Number(it.qty) || 0,
       planAmount: Number(it.amount) || 0,
       usedQty,
-      spentAmount: linkedAmount > 0 ? linkedAmount : spentFromQty,
+      spentAmount: linkedAmount,
     })));
   }
 
   for (const e of expenses) {
-    if (usedExpenseIds.has(String(e._id))) continue;
+    if (claimed.has(String(e._id))) continue;
     if ((e.category || '') !== 'materials' && !e.materialId) continue;
     products.push(finishProduct(emptyProduct({
       key: `exp:${e._id}`,

@@ -6,6 +6,55 @@ function moneyCell(value, showPrices) {
   return formatCurrency(value || 0);
 }
 
+export function mergeProductRows(rows) {
+  const map = new Map();
+  for (const p of rows || []) {
+    const key = p.materialId ? `id:${p.materialId}` : `name:${String(p.name || '').trim().toLowerCase()}`;
+    const row = map.get(key) || {
+      key,
+      materialId: p.materialId || null,
+      name: p.name || 'Маҳсулот',
+      sku: p.sku || '',
+      unit: p.unit || '',
+      planQty: 0,
+      planAmount: 0,
+      usedQty: 0,
+      spentAmount: 0,
+    };
+    row.planQty += Number(p.planQty) || 0;
+    row.planAmount += Number(p.planAmount) || 0;
+    row.usedQty += Number(p.usedQty) || 0;
+    row.spentAmount += Number(p.spentAmount) || 0;
+    if (!row.unit && p.unit) row.unit = p.unit;
+    if (!row.sku && p.sku) row.sku = p.sku;
+    if (row.name === 'Маҳсулот' && p.name) row.name = p.name;
+    map.set(key, row);
+  }
+  return [...map.values()].map((row) => {
+    const leftoverQty = Math.max(0, row.planQty - row.usedQty);
+    const leftoverAmount = Math.max(0, row.planAmount - row.spentAmount);
+    const pct = row.planAmount > 0
+      ? Math.round((row.spentAmount / row.planAmount) * 100)
+      : (row.planQty > 0 ? Math.round((row.usedQty / row.planQty) * 100) : (row.spentAmount > 0 ? 999 : 0));
+    return {
+      ...row,
+      leftoverQty,
+      leftoverAmount,
+      pct,
+      unplanned: !(row.planAmount > 0 || row.planQty > 0) && (row.spentAmount > 0 || row.usedQty > 0),
+    };
+  }).sort((a, b) => b.spentAmount - a.spentAmount || String(a.name).localeCompare(String(b.name), 'uz'));
+}
+
+export function productTotals(rows) {
+  return {
+    planQty: (rows || []).reduce((s, p) => s + (Number(p.planQty) || 0), 0),
+    planAmount: (rows || []).reduce((s, p) => s + (Number(p.planAmount) || 0), 0),
+    usedQty: (rows || []).reduce((s, p) => s + (Number(p.usedQty) || 0), 0),
+    spentAmount: (rows || []).reduce((s, p) => s + (Number(p.spentAmount) || 0), 0),
+  };
+}
+
 function qtyCell(value, unit) {
   if (!(Number(value) > 0) && value !== 0) return <span className="text-slate-300">—</span>;
   return (
